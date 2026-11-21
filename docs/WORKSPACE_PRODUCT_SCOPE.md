@@ -12,12 +12,14 @@ Identity terms (identity domain, linked account, token exchange) mean what `docs
 | gc | The product, and the deployment that runs it. A user signs in to gc and has one or more workspaces there. It is an ordinary deployment with the workspace app installed, not a layer above deployments. |
 | Workspace | A personal space a user owns inside gc: an infinite canvas holding a chosen set of apps, their arrangement, and the open windows. A workspace holds configuration only. A user can have several. |
 | Connection | What gc knows about one deployment it can reach: the web address it frames, the MCP endpoint, and a sign-in method. Connections and sign-in belong to gc, not to a workspace. gc's own deployment counts as a connection, so its apps and agents work the same way as a remote deployment's. |
-| Peer table | The framework's existing design for one deployment naming the others it cooperates with: operator configuration (`GRAPHCORE_PEERS`), not an entity, never changed at runtime. Each peer serves an identity document stating where it is reachable. Specified in `ENTITY_REFERENCE_TDD.md`. |
-| Built-in connection | A connection we ship, available to every user, like a connector that comes with an AI client. It is an entry in gc's peer table. |
-| Custom connection | A connection a user adds for themselves by giving a URL, like adding their own MCP server to an AI client. It is a record the user owns, not a peer: it lets that user's windows and agents reach the deployment and grants nothing else. |
+| Connection table | The framework's way for one deployment to name the others it reaches: operator configuration (`GRAPHCORE_CONNECTIONS`), not an entity, never changed at runtime. An entry says where a deployment is and allows nothing there. Each deployment serves an identity document stating where it is reachable, the issuer it trusts and the audience a token for it must name. Specified in `ENTITY_REFERENCE_TDD.md`. |
+| Built-in connection | A connection we ship, available to every user, like a connector that comes with an AI client. It is an entry in gc's connection table. |
+| Custom connection | A connection a user adds for themselves by giving a URL, like adding their own MCP server to an AI client. It is a record the user owns, not an entry in the connection table: it lets that user's windows and agents reach the deployment and grants nothing else. |
 | Identity domain | The set of people who share accounts: one issuer, one login page. With Keycloak, a realm. Every deployment belongs to exactly one. |
 | Sign-in method | How a connection gets the user access. *Same domain*: the deployment is in gc's identity domain. *Linked domain*: it is in another domain that trusts gc's, and the user has linked their two accounts by signing in there once. *User-authorized*: no trust between domains; the user logs in there and approves access (three-legged OAuth). |
-| Token exchange | gc trading the user's token for one it may present at another deployment, on demand, with no token stored per connection. Within a domain it is one exchange; across linked domains it is an exchange followed by a JWT authorization grant at the other issuer. |
+| Token exchange | gc trading the user's token for one it may present at another deployment, on demand, with no token stored per connection. The result is for that deployment alone; the user's own token never leaves gc. Within a domain it is one exchange; across linked domains it is an exchange followed by a JWT authorization grant at the other issuer. |
+| Pair | (acting deployment, target deployment): what the issuer must hold before it exchanges, one way. Whoever operates the identity domain writes it. No deployment writes its own. |
+| Offline access | The issuer's standing permission for gc's backend to get tokens for a user who is not signed in (OIDC `offline_access`). gc holds one long-lived token per user and uses it only as the subject of a token exchange. |
 | Catalog | The list of apps a deployment publishes: for each, the installed app it comes from, a name, an icon, a web address and an agent address. For a deployment on the framework it is derived from the installed apps' routes, so its HTTP and MCP sides always agree. The owner chooses which apps it publishes. |
 | App | The icon a user clicks. One entry point inside a connection: a name, an icon, a web address, and the matching agent address (for example `/notes`). One connection yields many apps. |
 | Shortcut | An app entry a user adds that points at a deeper page. Same shape as an app. |
@@ -45,7 +47,7 @@ Two outside standards shape the design:
 | Role | What they do |
 | --- | --- |
 | User | Signs in to gc, creates workspaces, opens apps, adds custom connections, arranges icons and shortcuts, talks to agents. |
-| gc admin | Us, as operators of gc. Configures the built-in connections and the default apps of a new workspace. |
+| gc admin | Us, as operators of gc and of its identity domain. Configures the built-in connections, writes the pairs that let gc act at them, and sets the default apps of a new workspace. |
 | Deployment owner | Runs a deployment. Turns on trust in gc with one setting; the framework does the rest. Chooses which apps the catalog publishes. |
 | App developer | Builds an installed app. Its catalog entry and the bridge come from the framework, not from extra work. |
 | Agent | Acts for the user who invoked it, within that user's permissions on each connection. |
@@ -96,11 +98,11 @@ Phase 1a, gc with its built-in apps:
 Phase 1b, the first separate deployment:
 
 - A built-in connection to a separate deployment in gc's identity domain. The first is a mock app.
-- The peer table and identity document, and the token service behind them.
+- The connection table and identity document, and the token service behind them: a token per connection, by exchange, allowed pair by pair at the issuer.
 - The framework setting that allows a configured gc origin to frame a deployment, so connecting one needs no custom work.
 - Several connections on an agent, each its own MCP client.
 - Forwarding to connected deployments. Forwarding to gc's own built-in apps needs nothing: one endpoint already covers every installed app, so an outside agent can work in gc from phase 1a.
-- One stored credential per user, so an agent keeps working after the user's five-minute token expires. No token is stored per connection.
+- Offline access: one stored credential per user, held by gc's backend, so an agent's turn or any other background run reaches a connection when no live token is at hand. No token is stored per connection.
 
 ### Built so later tiers fit
 
@@ -120,12 +122,13 @@ Phase 1 implements only tier 1, but these are fixed from the start so tiers 2 to
 - Shared, collaborative workspaces.
 - Bare mode: a framed app rendering without its own top bar and navigation, so there is no shell inside a shell.
 - gc's agents screen listing a connected deployment's agents alongside the user's own, grouped by deployment.
+- A per-user switch for offline access, and the issuer's consent page for an identity domain that requires consent.
 
 ### Apps talking to each other
 
 Separate from gc reaching apps is app A reaching app B for a user.
 
-- **In one identity domain** this is a framework feature, not a gc feature. The kernel's remote gateway is the port for it, and it uses the same token exchange. Our own apps get it once the gateway is implemented.
+- **In one identity domain** this is a framework feature, not a gc feature. The kernel's remote gateway is the port for it, and it uses the same token exchange and the same pairs. The gateway reaches a connection's catalog, pages and tools today. Reading a connection's entities through it is not built.
 - **Across domains**, direct links would need every pair of domains to trust each other. The simpler shape is gc as the hub: each app links only to gc, and an agent or the bridge in gc carries work between them.
 
 Direct cross-domain links between apps are left open. Nothing in phase 1 depends on the choice.
@@ -158,11 +161,14 @@ Direct cross-domain links between apps are left open. Nothing in phase 1 depends
 | Reaching a deployment through gc | gc forwards. Each connection is a branch of gc's address space, and a window's address is the same address an agent opens. Which connections an agent has is configuration: gc alone, or several directly. Both are supported. |
 | How does an owner allow framing and sign-in? | The framework does it: a deployment on the framework is connectable by configuration, not by custom work. |
 | Is that trust on by default? | No. A deployment owner turns it on with a setting. It then adds gc's issuer to the deployment's own realm as a trusted identity provider and allows gc's origin to frame it. |
-| Peer table | Built as the framework specifies, for built-in connections. gc needs the peer table, the identity document and the token service; it does not need the remote gateway's entity reads. |
-| Token scope | Within an identity domain, one token is accepted by every deployment in it. Only deployments we operate may join gc's domain; another developer's deployment always has its own. |
-| How a framed window gets a token | From gc over the bridge. The browser never exchanges tokens. In tier 1 gc passes the token the user already has; in tier 2 gc's backend exchanges and passes the result. |
-| Framing by another origin | Off by default. The setting that trusts gc also allows gc's origin to frame the deployment. The framework sets the header, not each deployment's proxy. |
-| Agents acting in the background | gc stores one long-lived credential per user for its own sign-in service, and the token service uses it to get a token for any target. Needed as soon as an agent reaches a second deployment (phase 1b). |
+| Connection table | Built in the framework (0.4.0), for built-in connections: the table, the identity document and the token service. Reading a connection's entities through the remote gateway is not built, and gc does not need it. |
+| What lets gc act at a deployment in its own domain? | A pair at the issuer, written by whoever operates the domain: us. gc's connection table only says where the deployment is, and nothing gc sets gives it reach. Without the pair the connection is listed as unavailable. |
+| What the identity document states | Beside the API endpoint: the web address, the MCP endpoint, the issuer, and the audience and scopes a token for the deployment needs. The catalog is not in it; gc reads it from the deployment with a token. |
+| Token scope | A token is for one deployment. Each deployment in gc's domain has an audience of its own, so a sign-in for gc is refused everywhere else, and what gc presents at a connection is an exchanged token addressed to that connection alone. Only deployments we operate may join gc's domain; another developer's deployment always has its own. |
+| How a framed window gets a token | From gc over the bridge. The browser never exchanges tokens. A window on gc's own apps gets the token gc's page holds. A window on a connection gets a token for that connection, which gc's page asks gc's backend to exchange for. Tier 2 adds a second step to that exchange and changes nothing in the window. |
+| Framing by another origin | Off by default. A deployment lists the origins that may frame it in one setting, and its web app accepts only those as a host. The framing header is sent by whatever serves the web frontend, which the framework does not ship: in our deployments, the proxy. |
+| Agents acting in the background | Offline access. gc's backend holds one long-lived token per user, obtained by a silent redirect the first time they open gc's web app, stored encrypted, and used only as the subject of a token exchange. It adds no reach: a pair still decides where gc may act. It is always on, with no per-user switch yet; we end it at the issuer, and the issuer's lifetimes bound it (30 days idle, 60 at most). A user who has only reached gc from an outside agent has none. |
+| Who is the actor in an exchanged token? | The acting backend, as `azp`. The issuer adds no `act` claim. Recording the actor in the receiving deployment's audit trail is not built. |
 | Who owns agents? | The agents app is installed once per deployment. In gc, one set of agents is shared by the workspace and every built-in app, and belongs to the user's account; a workspace only chooses which to show. A connected deployment's agents are its own. |
 | Agents in a connected deployment | Two routes: a gc agent reaching in through the connection, or that deployment's agents app opened as a window. |
 | Can an app use another app? | Yes. The workspace app depends on the agents app, calls its strategies and embeds its views. The deployment decides what is installed. |
@@ -178,11 +184,9 @@ Direct cross-domain links between apps are left open. Nothing in phase 1 depends
 2. How does a user tell gc's agents from a connected deployment's own?
 3. Can a custom connection to a deployment in an unrelated domain work without three-legged OAuth, given that linking needs the other domain to trust gc's issuer?
 4. How does a framed third-party web app that does not speak the bridge sign in reliably, given browser limits on cookies in frames?
-5. Where does a custom connection live? The peer table is deliberately fixed configuration, so a user-added connection must be a record. The agents app and the workspace app both need to read it, and neither should depend on the other.
+5. Where does a custom connection live? The connection table is deliberately fixed configuration, so a user-added connection must be a record. The agents app and the workspace app both need to read it, and neither should depend on the other.
 6. Linking for tier 2: how does a person whose existing account signs in through another provider (for example Google) add a link to gc? Should the linking screen keep "Review profile", which lets a person create a second account under a different email?
 7. Do apps in different identity domains ever link to each other directly, or always through gc?
-8. The identity document states only the API endpoint. What does it add for gc: web address, MCP endpoint, catalog, issuer?
-9. How is the per-user stored credential kept, revoked and limited, and does the user consent to it?
-10. Should an exchanged token carry an `act` claim naming the acting backend, or is `azp` enough for the audit trail?
-11. How is a third-party MCP server, whose tools are not the framework's three, presented through forwarding? One option is a place whose tool list is that server's tools.
-12. Can an outside agent's connection to gc be narrowed to some connections, so that connecting an AI client to gc does not expose everything the user has connected?
+8. How is a third-party MCP server, whose tools are not the framework's three, presented through forwarding? One option is a place whose tool list is that server's tools.
+9. Can an outside agent's connection to gc be narrowed to some connections, so that connecting an AI client to gc does not expose everything the user has connected?
+10. Should a user's background runs reach connections when they have never opened gc's web app, for example someone who uses gc only from an AI client? They have no offline access today.

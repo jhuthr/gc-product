@@ -9,10 +9,10 @@ checked. Paths are written from the workspace root
 
 | Repository | What lands there |
 | --- | --- |
-| `graphcore` | Every kernel change and `Agent.start_address`, in one pull request against `main`, then one release. `Agent.connections` follows later in its own (slice 20). |
-| `gc-product` (new) | The gc project, the Workspace app at `apps/workspace/`, and the mock peer at `mocks/peer/`. The design documents and this plan are in its `docs/`. |
-| `graphcore-deploy` | The frame header, the gc installation, and the mock peer's installation. |
-| Workspace repo | `gc-product` added to the list of repositories. |
+| `graphcore` | The kernel changes, built and tagged as 0.4.0. `Agent.start_address` and the built-in apps' catalog entries follow in one pull request and the next release (slice 8). `Agent.connections` follows later in its own (slice 20). |
+| `gc-product` | The gc project, the Workspace app at `apps/workspace/`, and the mock deployment at `mocks/connection/`. The design documents and this plan are in its `docs/`. |
+| `graphcore-deploy` | The frame header, the `gc` realm's definition, the gc installation, and the mock's installation. |
+| Workspace repo | `gc-product` added to the list of repositories (pull request #5, open). |
 
 Workspace is an app of the gc project, like `wedding` in `toast`. It is
 not a built-in app of the framework.
@@ -24,95 +24,186 @@ not a built-in app of the framework.
    standard library (`distro/backend/graphcore_cli/scaffold_cmd.py:60`),
    and a package name cannot hold a hyphen. The identity domain and the
    handle are `gc`, set explicitly.
-2. **Linked first, pinned as soon as the kernel is released.** gc is
-   generated with `--local-framework` and runs against the `graphcore/`
-   checkout beside it. It stays linked only for stage A, where each
-   kernel feature is proven by the thinnest piece of gc that uses it.
-   The kernel is then released and gc moves to released versions (stage
-   B). Everything after that is built pinned.
-3. **The first peer is a mock app** in gc's identity domain. Toast and
-   Passero Realty each have their own realm. They connect later as linked
-   domains (tier 2), which keeps their users' identities as they are.
+2. **The word is connection.** The kernel calls a deployment it reaches a
+   connection (`GRAPHCORE_CONNECTIONS`, the connection table). "Peer" is
+   not used anywhere.
+3. **gc is built on released versions.** The first plan generated gc
+   linked (`--local-framework`) and proved each kernel feature with the
+   thinnest piece of gc before releasing. The kernel was instead built,
+   checked with throwaway projects, and tagged as 0.4.0 before gc was
+   generated. So gc is generated pinned once 0.4.0 is on the registries.
+   A kernel fix found while building gc is a patch release;
+   `--local-framework` remains the way to try one before it is released.
+4. **The first connection is a mock deployment** in gc's identity domain.
+   Toast and Passero Realty each have their own realm. They connect later
+   as linked domains (tier 2), which keeps their users' identities as they
+   are.
+5. **No deployment grants itself reach.** gc's connection table says where
+   a connection is and allows nothing. The realm's operator writes the
+   pair that lets gc's backend act at it: `graphcore identity allow`
+   locally, the realm's definition in production.
 
 ## Still open
 
-- **A credential for an agent's turn.** See the first finding below. It
-  needs a short design before slice 19, and blocks nothing earlier.
 - **gc's public address**: the domain name gc is served at. Needed only
   at slice 16.
+- **The production realm.** `graphcore-deploy`'s realm template does not
+  yet write an audience scope per deployment, a pair, or the backend
+  client's offline-access entry. Toast, Passero and Terminus are each
+  alone in their realm and need none of it. The `gc` realm needs all
+  three, at slice 16.
 
-## Status (2026-11-20)
+## Status (2026-11-21)
 
-- The kernel slices 2, 4, 6 and 7 are built on the `graphcore` branch
-  `feat/gc-kernel`, in one pull request against `main`, except the parts
-  that change `apps/agents` and `apps/audio`: their catalog entries and
-  slice 8 wait on PR #144, which adds those apps.
-- They were checked end to end with two throwaway projects in one realm:
-  the catalog with a peer, forwarding over a real token exchange, and a
-  peer's web app framed by a test host page.
-- Port 8040 is held by the paused `graphcore-platform` server until it is
-  torn down. Slice 1 uses it once it is free.
+| Slice | State |
+| --- | --- |
+| 1. The gc repository and project | The repository exists with these documents. The project is not generated. Workspace-repo pull request #5 is open. |
+| 2. Catalog | Built, in 0.4.0. The `agents` and `audio` apps declare no entries yet (slice 8). |
+| 3. Workspace definitions | Not started. |
+| 4. The framed side of the bridge | Built, in 0.4.0. |
+| 5. A bare canvas | Not started. |
+| 6. Connections, delegation, framing | Built, in 0.4.0, with more than was planned (below). |
+| 7. Forwarding | Built, in 0.4.0. |
+| 8. `Agent.start_address` and the built-in apps' catalog entries | Not started. PR #144, which it waited on, is merged. |
+| 9. The mock deployment | Not started. |
+| 10. Release | `v0.4.0` is tagged on `graphcore` `main`. The publish stopped at PyPI: `graphcore-audio` is a new project there and `@graphcore/audio-frontend` a new package on npm, and neither has its registry entry yet (`graphcore/docs/RELEASING.md`, Adding a built-in app, step 5). Only `graphcore-agents` 0.4.0 is up. Add the two entries, then `gh run rerun <run> --failed`. |
+| 11 to 18 | Not started. |
+| 19. A credential for an agent's turn | Built, in 0.4.0, as offline access. |
+| 20. Direct connections | Not started. No longer blocked. |
+
+What the kernel gained beyond slices 2, 4, 6 and 7, all in 0.4.0:
+
+- **A token per connection.** A person's own token is never sent to
+  another deployment. Every hop is a token exchange addressed to the
+  connection's backend client alone.
+- **An audience per deployment**, opt-in
+  (`GRAPHCORE_RESOURCE_SCOPES=<project>-audience`), so a sign-in for one
+  deployment of a domain is refused by the others.
+- **Pairs.** The issuer refuses an exchange unless it holds the pair
+  (acting backend, target backend), written by the realm's operator.
+- **A token for a framed connection**:
+  `POST /graphcore/api/connections/<backend id>/token/`.
+- **The remote gateway** (`HttpRemoteGateway`) as the one way to other
+  deployments. Remote entity reads still answer tombstones.
+- **Offline access**: a run with no live token acts for its owner at a
+  connection (`graphcore/docs/IDENTITY.md`, Offline access).
+
+It was checked end to end with two throwaway projects in one realm: the
+catalog with a connection, forwarding over a real token exchange, a
+connection's web app framed by a test host page, default deny and `allow`
+at the issuer, and offline access in a real browser with two accounts.
+
+Port 8040 is held by the paused `graphcore-platform` server until it is
+torn down. Slice 1 uses it once it is free.
 
 ## Findings that shape the build
 
-Checked against the code on 2026-11-20. The first four corrected the TDD.
+Checked against `graphcore` `main` on 2026-11-21.
 
 | Finding | Consequence |
 | --- | --- |
-| A strategy the executor runs has no token: `StrategyExecutorService.py:194` and `:339` build `Principal(principal_entity_id=request.owner)`. An agent's turn is such a strategy. | An agent running in gc cannot get a delegated token, so it cannot reach a peer. A browser window and an agent connected over MCP can. Nothing before slice 19 depends on this. Slices 19 and 20 do. |
-| The agent frontend has three tools, `open`, `find` and `call`. `act` was folded into `call` in #183. | Forwarding relays three tools. The TDD and the scope now say three. |
-| Addresses are written in about ten places in the agent frontend (`render.py`, `tools.py`, `base/views.py`, `context.py`), and app views write raw ids. | Forwarding starts with a refactor that routes them through one formatter (slice 7). |
-| The distro has no frontend server. Nothing in `graphcore` sets `X-Frame-Options`. Caddy in `graphcore-deploy` does (`deployments/shared-services/caddy/Caddyfile:13`). | The frame header is a `graphcore-deploy` change (slice 15) and a line in the production guide. Locally, Vite sends no such header, so framing works. |
-| A full placement of a route address renders that page, without its tools (`render.py:186-195`). A tool's result is data only. | The workspace view can show the focused window's page inline. `open_window` returns the window's id and address, and the agent opens the address to read it. No kernel change. |
-| `GraphCoreProvider` already accepts an outside token (`getToken`, `principalEntityId`), and the HTTP client already skips its own renewal when one is supplied (`entityApi.js:51`). | The framed side of the bridge extends this path instead of adding a second one. |
-| A view name is registered once per layer, and nothing forces an app prefix (`viewRegistry.ts:43`, `agent_frontend/registry.py:14`). | The Workspace app can register `home` on both clients. No second app in gc may. |
-| The identity document has `backend_id`, `deployment_entity_id`, `handle`, `endpoint` (`transport/views.py:59-72`). | Slice 4 adds `web_url`, `mcp_url`, `issuer`. `GRAPHCORE_WEB_URL` already exists. |
-| No code performs a token exchange. The `<project>-backend` client is only provisioned. | Slice 5 writes the first runtime use of it. |
-| The kernel has no HTTP client dependency and no MCP client over HTTP. It does depend on `mcp`. | Slices 4, 5 and 7 add one HTTP client dependency and use the MCP SDK's HTTP client. Check the SDK's names when writing it. |
-| Kernel web tests run on Jest. Playwright exists only in the devshell. A project's apps are npm workspaces. | The bridge is unit-tested in Jest and exercised in a devshell Playwright spec. `@xyflow/react` goes in the Workspace app's own `package.json`. |
+| A host's page does not hand a framed connection its own token. It asks its backend (`entityApi.getConnectionToken(backendId)`), which exchanges and answers `{token, expires_at}`, 403 with the cause, or 502. | The host side of the bridge (slice 5) answers `gc/initialize` and `gc/token` from that call for a connection's window, and from gc's own session for a home window. |
+| `graphcore identity allow` refuses a target that shares the domain's audience: any backend of the domain can already act there. | gc and the mock each take an audience of their own (slices 1 and 9). |
+| The web app obtains offline access by one silent redirect after sign-in, when the deployment has connections. A hosted app does not; its host does, for itself. A person who has only used the CLI or MCP has none. | An agent's turn in gc reaches a connection for anyone who has opened gc's web app. Nothing to build in gc. The Playwright spec must expect the one redirect after sign-in. |
+| `agents` and `audio` declare no catalog entries, and Workspace declares none by design. | gc's own catalog is empty until slice 8 is released. Slices 3 and 5 are proven with a route of gc's own or against `graphcore` `main`. |
+| `/graphcore/api/catalog/` answers `{deployments, entries}`. A deployment is `{backend_id, handle, web_url, home, available, cause?}`. An entry is `{address, route, backend_id, handle, app_id, label, icon}`. | Workspace reads `web_url` and availability from `deployments` and never fetches an identity document itself. |
+| The agent frontend has three tools, `open`, `find` and `call`. | Forwarding relays three tools. |
+| The distro has no frontend server. Nothing in `graphcore` sets `X-Frame-Options`. Caddy in `graphcore-deploy` does (`deployments/shared-services/caddy/Caddyfile:13`). | The frame header is a `graphcore-deploy` change (slice 15). Locally, Vite sends no such header, so framing works. |
+| A full placement of a route address renders that page, without its tools. A tool's result is data only. | The workspace view can show the focused window's page inline. `open_window` returns the window's id and address, and the agent opens the address to read it. |
+| A view name is registered once per layer, and nothing forces an app prefix (`viewRegistry.ts`, `agent_frontend/registry.py`). | The Workspace app can register `home` on both clients. No second app in gc may. |
+| Kernel web tests run on Jest. Playwright exists only in the devshell. A project's apps are npm workspaces. | `@xyflow/react` goes in the Workspace app's own `package.json`. gc carries its own Playwright spec. |
+| A new built-in app is a new project on PyPI and a new package on npm, and each needs its registry entry before the tag. | Slice 10 stopped there for `audio`. |
 
-## Stage A — the kernel, with gc linked
+## Stage A — the kernel
 
-The kernel slices are commits on one `graphcore` branch, merged as one
-pull request at the end of this stage; their paths are inside
-`graphcore/`. With no peers configured, none of them changes
-how an existing deployment behaves. Each kernel slice is followed by the
-piece of gc that proves it. gc is linked, so it runs whatever branch
-`graphcore/` has checked out.
+Built and merged to `graphcore` `main` (pull requests #187, #188, #190,
+#192 and #194). With no connections configured, none of it changes how an
+existing deployment behaves. What follows records what each slice
+delivered.
+
+**2. Catalog.** Built.
+- `routes.add(pattern, view_name, catalog=Catalog(label, icon))`, refused
+  on a pattern with `{`.
+- `GraphAPI.catalog()`, `GET /graphcore/api/catalog/` (signed in),
+  `useCatalog()` on the web side, `catalog()` on the agent side, and
+  labels in the agent home view.
+- `/c/<own id>` resolves locally, so a stored window address can be
+  opened and placed.
+- Each connection's entries, under its mount, fetched with a delegated
+  token and cached for a minute. A connection that does not answer leaves
+  out its entries and fails nothing else.
+
+**4. The framed side of the bridge.** Built, in
+`kernel/react_frontend/src/host/`.
+- JSON-RPC over `postMessage`: `gc/initialize` with the half-second
+  timeout and the allowed-origin check, `gc/token`, `gc/navigate`,
+  `gc/open-window`, `gc/notifications/navigated`.
+- `HostedSession`, the third branch of `GraphCoreProvider`: the token
+  comes from the handshake, renewed through `gc/token` a minute before
+  expiry and on a refused request. No sign-in, no renewal, no offline
+  access of its own.
+- `useHost()` and `HostRouting`, exported from `@graphcore/react`. No
+  sign-out in a hosted app's top bar.
+
+**6. Connections, delegation, framing.** Built.
+- *Connections.* `GRAPHCORE_CONNECTIONS`; the connection table, which
+  fetches and caches identity documents; the document's `web_url`,
+  `mcp_url`, `issuer`, `audience` and `scopes`.
+- *Delegation.* The `Delegation` port; `SameDomainDelegation`: RFC 8693
+  at the issuer as the backend client, asking for the connection's
+  audience and scopes, cached per person and connection. A connection in
+  another domain is `other-domain`.
+- *Pairs.* `graphcore identity allow <a>-backend <b>-backend`
+  (`--remove`; no names lists them). `graphcore identity apply` creates
+  none.
+- *Framing.* `GRAPHCORE_FRAME_ORIGINS`, returned by
+  `GET /graphcore/api/auth/client/`; the `frame-ancestors` requirement in
+  the production guide; the connection token address.
+
+**7. Forwarding.** Built.
+- One address formatter in the agent frontend.
+- `/c/<connection id>`: `open` and `call` go to the connection's MCP
+  endpoint with a delegated token. The mount travels as the
+  `X-GraphCore-Mount` header. `find` takes `at`. Only what the
+  connection's tool list declares is relayed.
+
+**19. A credential for an agent's turn.** Built, as offline access. The
+backend client holds an offline token per person, obtained silently in
+their browser, stored encrypted, and refreshed into the subject of the
+same exchange a live request makes. No new setting. The design and what
+was verified are in `graphcore/docs/IDENTITY.md`.
+
+**8. `Agent.start_address` and the built-in apps' catalog entries.**
+`graphcore`, not started. In `apps/agents/backend/agents/`: the field
+(`entities/agent.py`), a migration, the create and update strategies, and
+opening it at the start of a turn (`runtime/loop.py`). In `apps/agents`
+and `apps/audio`: a `catalog=` on each app's entry route, with an icon.
+One pull request, then the next release.
+
+## Stage B — release
+
+**10. Release.** `graphcore`. The version is set and the tag is pushed.
+Finish the publish (Status), then check with `scripts/smoke-published`.
+
+## Stage C — gc
+
+Each slice is built on the released versions.
 
 **1. The gc repository and project.** `gc-product`.
-- Create `graphcore-org/gc-product`, private, and push the local
-  repository that holds the documents.
-- From the workspace root:
-  `graphcore startproject gc_product gc-product --local-framework`, then
-  `graphcore startapp workspace` inside it.
+- From the workspace root: `graphcore startproject gc_product gc-product`,
+  then `graphcore startapp workspace` inside it. The repository already
+  holds `docs/`.
 - `.env`: backend port 8040, frontend port 3040 (8000, 8001, 8002, 8020,
   3000, 3002 and 3020 are taken), `GRAPHCORE_IDENTITY_DOMAIN=gc`,
-  `GRAPHCORE_OIDC_AUDIENCE=gc`, `GRAPHCORE_HANDLE=gc`. `.mcp.json` to
-  match.
-- Workspace repo: `repos.txt`, `.gitignore`, `AGENTS.md`, `README.md`,
-  `graphcore.code-workspace`, `.vscode/settings.json`.
+  `GRAPHCORE_HANDLE=gc`, and an audience of its own:
+  `GRAPHCORE_OIDC_AUDIENCE=gc_product`,
+  `GRAPHCORE_RESOURCE_SCOPES=gc_product-audience`. `.mcp.json` to match.
+- `graphcore identity apply`, which registers `gc_product-backend`.
+- Copy `tests.yml`, `publish-images.yml` and the frontend `Dockerfile`
+  and `Caddyfile` from `toast`, so gc has CI from its first commit.
+- Workspace repo: merge pull request #5.
 
-**2. Catalog.** `graphcore`.
-- `kernel/backend/graphcore/routes/__init__.py`: a `Catalog(label, icon)`
-  value; `Route` gains `catalog`; `add(pattern, view_name, catalog=None)`,
-  refused on a pattern with `{`.
-- `api/graph_api.py`: `GraphAPI.catalog()` beside `routes()`.
-  `transport/urls.py`, `transport/views.py`: `GET /api/catalog/`, signed
-  in.
-- Agent side: `catalog()` on `GraphClient` (`agent_frontend/client.py`),
-  `InProcessGraphClient` and `Context`; labels in `routes_section`
-  (`agent_frontend/base/views.py:97`).
-- Web side: `getCatalog()` in `kernel/react_frontend/src/api/entityApi.js`
-  and a `useCatalog` hook.
-- `/c/<own id>` resolves locally (`agent_frontend/render.py:152`), so a
-  stored window address can be opened and placed.
-- `apps/agents` and `apps/audio` declare their entries, once PR #144 is
-  merged.
-- The routes user guide.
-
-**3. Workspace definitions.** `gc-product`, `apps/workspace/backend/`. Proves
-slice 2.
+**3. Workspace definitions.** `apps/workspace/backend/`.
 - The two entity types, models, a migration, persistence, the TDD's
   policy block, the seven strategies, `WORKSPACE_DEFAULT_APPS`, the
   `/workspaces` route.
@@ -124,110 +215,49 @@ slice 2.
   view.
 - Usable through the CLI and MCP.
 
-**4. The framed side of the bridge.** `graphcore`, in
-`kernel/react_frontend/src/`.
-- A new `host/` module: JSON-RPC over `postMessage`, `gc/initialize` with
-  the half-second timeout, the allowed-origin check, `gc/token`,
-  `gc/navigate`, and `useHost`, exported from `lib/index.ts`.
-- `lib/GraphCoreProvider.tsx:229`: a third branch beside `TokenInjector`
-  and `OidcSession`. When hosted it takes the token from the handshake,
-  reads `/auth/me/` for the principal, and asks `gc/token` before expiry
-  and on a refused request. No `UserManager` is created.
-- `state/graphCoreBridge/bridge.ts`: the socket re-authenticates with the
-  host's token.
-- A location listener inside the router (`GraphCoreApp.tsx`) sends
-  `navigated`. Entity pages render outside the top bar and must report
-  too.
-- `components/TopBar/TopBar.tsx:103`: no sign-out when hosted.
-- Tests: Jest for the module and the provider branch.
-
-**5. A bare canvas.** `gc-product`, `apps/workspace/react_frontend/`. Proves
-slice 4.
+**5. A bare canvas.** `apps/workspace/react_frontend/`.
 - `home` and `workspace.workspace` with React Flow: windows as frames,
   move and resize, nothing else.
 - The host side of the bridge: answers only frames it created, at the
-  origin their address resolves to; the token from gc's own session;
-  `gc/open-window` runs `OpenWindow`; `navigated` is debounced into
-  `NavigateWindow`; `gc/navigate` when a window's address changed
-  elsewhere.
-- The address to URL step at the frame's edge.
+  origin their address resolves to; the token from gc's own session for
+  a home window; `gc/open-window` runs `OpenWindow`; `navigated` is
+  debounced into `NavigateWindow`; `gc/navigate` when a window's address
+  changed elsewhere.
+- The address to URL step at the frame's edge, with `web_url` from the
+  catalog's `deployments`.
 - A Playwright spec: open two built-in apps, move one, reload, navigate
   inside a window, open a window from inside an app, and stay signed in
   past one token lifetime.
 
-**6. Peers, delegation, framing.** `graphcore`.
-- *Peers.* `GRAPHCORE_PEERS`; a peer table that fetches and caches
-  identity documents; `transport/views.py:59`: `web_url`, `mcp_url`,
-  `issuer`. Follows the peer table in
-  `kernel/backend/graphcore/docs/ENTITY_REFERENCE_TDD.md`; correct that
-  document's wording on token scope.
-- *Delegation.* The `Delegation` port and a default that refuses, wired
-  in `runtime.py` beside the remote gateway. The same-domain adapter:
-  RFC 8693 at the issuer's token endpoint as the backend client, cached
-  per principal and peer. Peers' entries in `GraphAPI.catalog()`,
-  fetched with a delegated token and cached for a minute; one
-  unreachable peer leaves out its entries and does not fail the rest.
-  Correct the `act` claim statement in `docs/IDENTITY.md`: the exchange
-  returns `azp` and no `act`.
-- *Framing.* `GRAPHCORE_FRAME_ORIGINS`; `api_auth_client`
-  (`transport/views.py:93`) returns the list; the framed side reads it
-  before the handshake when its parent is another origin. The
-  `frame-ancestors` requirement in
-  `distro/backend/graphcore_user_guides/production.md`.
-- Tests: a fake token endpoint and a fake identity document fetcher.
-
-**7. Forwarding.** `graphcore`.
-- First, one address formatter for the agent frontend, with no change in
-  output.
-- Then `/c/<peer id>` in `agent_frontend/tools.py`: sent to the peer's
-  MCP endpoint with a delegated token. The mount prefix travels as a
-  request header, and the peer's formatter applies it to route
-  addresses. `find` gains `at`. The peer's tool list is cached with its
-  identity document, and only what it declares is relayed.
-- Tests: two in-process frontends relaying to each other, and a relay
-  against the previous release's recorded tool list.
-- `AGENT_FRONTEND_TDD.md` gains the mounts.
-
-**8. `Agent.start_address`.** `graphcore`, after PR #144,
-`apps/agents/backend/agents/`: the field (`entities/agent.py`), a
-migration, the create and update strategies, and opening it at the start
-of a turn (`runtime/loop.py:289`).
-
-**9. The mock peer.** `gc-product`. Proves slices 6 and 7.
-- A second small project in the same repository, `mocks/peer/`, with one
-  app that has a page, an entity and a tool. Backend port 8041, frontend
-  port 3041. It is in the `gc` realm, lists gc's origin in
-  `GRAPHCORE_FRAME_ORIGINS`, and is named in gc's `GRAPHCORE_PEERS`.
-- A peer window on the bare canvas, signed in with no prompt.
-- The peer's entries from gc's `/api/catalog/`.
+**9. The mock deployment.** `gc-product`.
+- A second small project in the same repository, `mocks/connection/`,
+  with one app that has a page, an entity, a tool and a catalog entry.
+  Backend port 8041, frontend port 3041. It is in the `gc` realm with an
+  audience of its own, and lists gc's origin in
+  `GRAPHCORE_FRAME_ORIGINS`.
+- gc's `GRAPHCORE_CONNECTIONS` names it, and
+  `graphcore identity allow gc_product-backend <mock>-backend` writes
+  the pair. Before the pair, check that the mock is listed as `refused`.
+- A connection's window on the bare canvas, signed in with no prompt, on
+  a token from the connection token address.
+- The mock's entries from gc's `/graphcore/api/catalog/`.
 - An outside agent through gc: connect Claude to gc's `/mcp`, then read
   and act in the mock at `/c/<mock id>/…`.
-
-## Stage B — release and pin
-
-**10. Release.** `graphcore`: merge the kernel pull request, then
-`scripts/release set-version 0.4.0` in its own pull request, then the
-tag. No new packages, so nothing to publish by
-hand first.
-
-**11. Pin gc.** `gc-product`: replace the links with `graphcore-distro~=0.4.0`
-and `@graphcore/react ^0.4.0`, in gc and in the mock. Copy `tests.yml`,
-`publish-images.yml` and the frontend `Dockerfile` and `Caddyfile` from
-`toast`. From here gc has CI, and a kernel fix means a patch release.
-
-## Stage C — finish gc
+- A background run: a strategy the executor runs in gc reaches the mock
+  after the person has signed in to gc's web app once.
 
 **12. The canvas, complete.** The dock, settings, `workspace.home` with
 the switcher, `workspace.window`, the live window cap, the render-count
 test (Vitest).
 
-**13. Peers in a workspace.** Peers listed as connections; their catalog
-entries with the same-app rule and handle labels.
+**13. Connections in a workspace.** Connections listed with whether they
+answered; their catalog entries with the same-app rule and handle labels.
 
 **14. Agents.** A manifest agent `workspace.assistant` (the pattern in
 `graphcore/graphcore_projects/devshell/apps/execution_testbed/backend/execution_testbed/manifests.py`)
 and its panel in the workspace view. Provider keys go in gc's `.env`,
-which is not committed. The agent works in gc's own apps until slice 19.
+which is not committed. With offline access the agent reaches the mock by
+forwarding.
 
 ## Stage D — ship
 
@@ -239,10 +269,14 @@ origins set, the behaviour is the same as today.
 **16. The gc installation.** `graphcore-deploy`:
 `deployments/graphcore/gc/` copied from `toast`, an entry in
 `scripts/validate`, the secret in Secret Manager, DNS, and the Google
-redirect for the `gc` realm.
+redirect for the `gc` realm. The realm's definition gains what
+`graphcore identity render` shows for gc: the audience scope, and the
+backend client's offline-access entry with gc's callback address
+(`GRAPHCORE_PUBLIC_URL`).
 
-**17. The mock peer in production.** A second installation in the `gc`
-realm, in gc's peer table, with gc's origin in its frame origins.
+**17. The mock in production.** A second installation in the `gc` realm,
+with its own audience, in gc's connection table, with gc's origin in its
+frame origins. The pair gc to mock is an entry in the realm's definition.
 
 **18. Check in production.** Sign in at gc's address, open each built-in
 app and the mock in windows, talk to the workspace agent, and reach the
@@ -250,29 +284,26 @@ mock from an outside agent through gc.
 
 Slices 16 to 18 are done with your go-ahead at the time.
 
-## Stage E — agents that reach peers
-
-**19. A credential for an agent's turn.** Design first, then build.
+## Stage E — direct connections
 
 **20. Direct connections.** `Agent.connections` in
-`graphcore/apps/agents`. Needs slice 19.
+`graphcore/apps/agents`.
 
 ## Verification
 
 - **Kernel slices:** `scripts/test` for the kernel (SQLite after each
   slice, Postgres before the pull request); `cd kernel/react_frontend && npm test`;
-  `scripts/test agents` for slice 8; `scripts/smoke-generation` for
-  slice 6, which adds settings and a dependency.
+  `scripts/test agents` for slice 8.
 - **gc slices:** `graphcore test -- workspace` and the root `npm test`.
   Slice 3 over MCP: open `/`, create a workspace, open a window, read
   it. Slices 5, 9, 12, 13 and 14 in the browser, with the Playwright
   spec.
-- **Stage B:** `scripts/smoke-published` in `graphcore`; in gc, the
-  whole suite and the Playwright spec again on the released versions.
+- **Release:** `scripts/smoke-published` in `graphcore`.
 - **Shipping:** `scripts/validate` in `graphcore-deploy`, then slice 18.
 
 ## Not in this plan
 
 Rendering a hosted app without its top bar, suspended windows, shared
-workspaces, peers in another identity domain, and the lowercase
-"graphcore" rename outside these documents.
+workspaces, connections in another identity domain, a person's consent as
+the writer of a pair, the acting backend in a connection's audit trail,
+and the lowercase "graphcore" rename outside these documents.

@@ -13,15 +13,16 @@ Phase 1 has two parts:
 - **1a.** gc with its built-in apps installed in the same deployment:
   workspaces, the canvas, windows, the catalog, the bridge, and
   agents that see the canvas.
-- **1b.** The first separate deployment, in gc's identity domain: peers,
-  the identity document, delegated tokens, framing by another origin, and
-  forwarding an agent's calls through gc.
+- **1b.** The first separate deployment, in gc's identity domain:
+  connections, the identity document, delegated tokens, offline access,
+  framing by another origin, and forwarding an agent's calls through gc.
 
 Workspace is an app of the gc project, in the `gc-product` repository at
 `apps/workspace/`, with the app id `workspace`: entity types, strategies,
 a policy, a route, web views and agent views. Most of what it
 needs from other deployments is not Workspace code. It is kernel work that
-every deployment on the framework then has, listed under Kernel changes.
+every deployment on the framework then has, listed under Kernel changes
+and released in 0.4.0.
 
 Phase 1 does not provide linked-domain or user-authorized connections,
 custom connections added by a user, widgets through MCP Apps, shared
@@ -36,13 +37,15 @@ forwarding) keep their meaning. This document adds:
 | ---- | ------- |
 | Workspace | A `workspace.Workspace`: a person's canvas. Owns its windows and records which apps it shows. |
 | Window | A `workspace.Window`: one framed page on a canvas: its address and where it sits. |
-| Home connection | The deployment Workspace is installed in. |
-| Peer | A deployment named in this deployment's peer table (`ENTITY_REFERENCE_TDD.md`). A built-in connection other than the home connection is a peer. A peer is identified by its backend id and shown by its handle. |
+| Home connection | The deployment Workspace is installed in. The kernel's catalog marks it `home`. |
+| Connection table | The kernel's list of the other deployments this one reaches (`GRAPHCORE_CONNECTIONS`, `ENTITY_REFERENCE_TDD.md`). Each is a built-in connection. In this document "a connection" with no qualifier is one of these, identified by its backend id and shown by its handle. |
 | Catalog entry | A route an app has declared as an app: a place worth an icon, with a label. |
 | Host | The page that frames a window and answers its bridge messages. In gc, the workspace view. |
 | Framed app | A deployment's web frontend running inside a window. |
 | Address | A path that names a place and the deployment it is on: `/c/<backend_id>/notes` for a page an app declared, `/e/<backend_id>/<local_id>` for an entity. |
-| Delegated token | A token a backend obtains to act for a person at a peer. |
+| Delegated token | A token a backend obtains to act for a person at a connection, addressed to that connection alone. |
+| Pair | (acting backend, target backend): what the issuer must hold before it issues a delegated token, one way. Written by the realm's operator (`docs/IDENTITY.md`). |
+| Offline access | What lets a backend get a delegated token for a person who is away: an offline token per person, held by the backend's own client (`docs/IDENTITY.md`). |
 
 ## Requirements
 
@@ -78,11 +81,12 @@ without an app writing anything beyond its routes. Its owner chooses which
 are published.
 
 **R9 — A separate deployment (1b).** A deployment in gc's identity domain
-is connected by configuration. Its apps appear in the catalog, open in
-windows signed in, and are reachable by an agent through gc.
+is connected by configuration, and by a pair the realm's operator
+writes. Its apps appear in the catalog, open in windows signed in, and are
+reachable by an agent through gc, in a live request or a background run.
 
 **R10 — One window model.** A window on the home connection and a window
-on a peer are the same entity, framed and bridged the same way.
+on a connection are the same entity, framed and bridged the same way.
 
 ## Architecture
 
@@ -163,8 +167,8 @@ different view state (Open items).
 | `DeleteEntity` | Window, Workspace | Closes a window; deletes a workspace and its windows. |
 
 An address on the home connection is valid when the route table resolves
-it. An address on a peer is valid when its backend id is in the peer
-table; the peer decides the rest when the window loads. `OpenWindow`
+it. An address on a connection is valid when its backend id is in the
+connection table; the connection decides the rest when the window loads. `OpenWindow`
 refuses an address that would frame a workspace (Invariants).
 
 Opening the same address twice makes two windows. The scope asks for
@@ -187,25 +191,31 @@ def configure(routes):
   unlisted. Nothing is inferred from a route's other properties.
 - `Catalog` takes a required `label` and an optional `icon`. It is refused
   on a route with an `{entity}` parameter, which names no single place.
-- An entry is `{address, app_id, label, icon}`, identified by its address. `app_id` is the
-  installed app that declared the route, which the same-app rule uses.
+- An entry is `{address, route, backend_id, handle, app_id, label, icon}`,
+  identified by its address. `app_id` is the installed app that declared
+  the route, which the same-app rule uses.
 - The kernel serves it from one source, the way it serves the route
-  table: `GraphAPI.catalog()`, `GET /api/catalog/` for the web client, and
-  the agent frontend's home view, whose route list shows each entry's
-  label. It is not a strategy. The catalog is a fact about the deployment,
+  table: `GraphAPI.catalog()`, `GET /graphcore/api/catalog/` and
+  `useCatalog()` for the web client, and the agent frontend's home view,
+  whose route list shows each entry's label. It is not a strategy. The catalog is a fact about the deployment,
   like its routes, and Workspace adds nothing to it.
 
 `icon` is a URL path to an image, or null. A null icon renders as the
 label's first letter.
 
-When a deployment has peers, the kernel's catalog also lists each peer's
-entries, since the peer table and the mounts are the kernel's. It fetches a peer's
-`/api/catalog/` with a delegated token, caches it for a minute, and
-returns each entry with its mounted address and the peer's backend id and
-handle. Workspace applies the same-app rule to what it reads: a peer
-entry whose `app_id` is installed on the home connection is left out of a
-new workspace's apps and offered in settings. An icon on a peer is shown
-with the peer's handle ("Agents · Stacks").
+The catalog is `{deployments, entries}`. `deployments` lists the home
+connection first, then each connection: `{backend_id, handle, web_url,
+home, available}`, with a `cause` when it is not available. When a
+deployment has connections, the kernel's catalog also lists each one's
+entries, since the connection table and the mounts are the kernel's. It
+fetches a connection's catalog with a delegated token, caches it for a
+minute, and returns each entry with its mounted address and the
+connection's backend id and handle. A connection that does not answer, or
+that the person cannot be delegated for, leaves out its entries and fails
+nothing else. Workspace applies the same-app rule to what it reads: a
+connection's entry whose `app_id` is installed on the home connection is
+left out of a new workspace's apps and offered in settings. An icon on a
+connection is shown with its handle ("Agents · Stacks").
 
 ### Addresses
 
@@ -229,8 +239,9 @@ Inside a frame, an app uses its own routes, as it does when it runs alone:
 `/notes`, not `/c/…/notes`. The frame's edge is the one place the two
 meet, and the host converts the same way for every window:
 
-- to load a frame, it takes the deployment's `web_url` (its own origin for
-  the home connection) and appends the address without its `/c/<backend_id>`;
+- to load a frame, it takes the deployment's `web_url` from the catalog's
+  `deployments` (its own origin for the home connection) and appends the
+  address without its `/c/<backend_id>`;
 - when the framed app reports or requests a route, it prepends that
   frame's `/c/<backend_id>`.
 
@@ -246,7 +257,7 @@ The workspace view draws the canvas with React Flow (`@xyflow/react`), as
 title bar, and resize.
 
 - **A window is an iframe.** Its `src` is the web form of its address. The
-  title bar shows the window's title and, for a peer, the peer's handle.
+  title bar shows the window's title and, for a connection, its handle.
 - **Writes happen when a gesture ends.** Drag stop and resize end run
   `MoveWindow`; nothing is written during the gesture. The local position
   is used until the stored one arrives.
@@ -310,13 +321,20 @@ so every app on the framework speaks it without app code.
   source is a frame the host created and its origin is the one that frame's
   address resolves to.
 - **Sign-in.** A hosted app takes its token from the handshake and does
-  not run its own sign-in or renewal. It asks `gc/token` shortly before
+  not run its own sign-in or renewal. It asks `gc/token` a minute before
   `expires_at` and when a request is refused as expired. This keeps one
   renewer per session: two windows renewing one refresh token would race.
-- **The token.** For the home connection and for a peer in gc's identity
-  domain the host returns the token gc's own page holds, which every
-  deployment in the domain accepts. The host renews it as it always does.
-  Nothing is exchanged and nothing is stored.
+  A hosted app does not obtain offline access either; its host deployment
+  does, for itself.
+- **The token.** A window gets a token for its own deployment and no
+  other. For the home connection that is the token gc's page holds, which
+  the host renews as it always does. For a connection the host asks gc's
+  backend, `POST /graphcore/api/connections/<backend_id>/token/`
+  (`entityApi.getConnectionToken`), which answers a delegated token and
+  when it expires. A connection that cannot be delegated to answers 403
+  with the cause, and one that does not answer, 502; the window shows the
+  reason in place of the frame. The token gc's page holds never reaches a
+  connection's window.
 - **Current page.** The kernel's router sends `navigated` on every
   location change. The host debounces it and runs `NavigateWindow`.
 - **Sending a window somewhere.** When a window's stored `address` differs
@@ -394,14 +412,14 @@ with one more `open`.
 Rendering every window in full is not done. A workspace is often an
 agent's standing context, re-read whenever it changes, and a dozen pages
 inline would cost every turn and pass the render size limit. If the
-focused window cannot be rendered in full (too large, or its peer does not
-answer), it falls back to the compact line with the reason.
+focused window cannot be rendered in full (too large, or its connection
+does not answer), it falls back to the compact line with the reason.
 
 To work in a window, an agent opens the window's address. That address
 is the app's own place, so what comes back is the app's agent view of it,
 written by the app, with the tools the app lists there; the agent then
-uses `call` at the same address. For a window on a peer both calls are
-forwarded. Workspace renders and knows nothing of what an app shows. A
+uses `call` at the same address. For a window on a connection both calls
+are forwarded. Workspace renders and knows nothing of what an app shows. A
 full placement carries a place's content and not its tools, so acting in
 the focused window still takes that one `open`.
 
@@ -431,12 +449,17 @@ Workspace depends on the agents app and adds two things to it.
 An agent connected over MCP needs nothing new in 1a: gc's one endpoint
 covers the workspace app and every built-in app.
 
-### Peers and the identity document (1b)
+An agent's turn is a strategy the executor runs, with no live token. It
+reaches a connection on the person's offline access (Offline access,
+below).
 
-The peer table is built as `ENTITY_REFERENCE_TDD.md` specifies:
-`GRAPHCORE_PEERS` maps a backend id to an identity document URL. The
-identity document, served at `/.well-known/graphcore/`, gains what a host
-needs beside its API `endpoint`:
+### Connections and the identity document (1b)
+
+The connection table is built as `ENTITY_REFERENCE_TDD.md` specifies:
+`GRAPHCORE_CONNECTIONS` maps a backend id to an identity document URL. An
+entry says where a connection is and allows nothing there. The identity
+document, served at `/graphcore/.well-known/graphcore/`, states what a
+host needs beside its API `endpoint`:
 
 ```json
 {
@@ -446,69 +469,111 @@ needs beside its API `endpoint`:
   "endpoint": "https://stacks.example.com/graphcore/",
   "web_url": "https://stacks.example.com",
   "mcp_url": "https://stacks.example.com/mcp",
-  "issuer": "https://id.example.com/realms/gc"
+  "issuer": "https://id.example.com/realms/gc",
+  "audience": "stacks-backend",
+  "scopes": ["stacks-audience"]
 }
 ```
 
-A connection's sign-in method is not stored: it follows from comparing the
-peer's `issuer` with this deployment's own. In phase 1 a peer whose issuer
-differs is listed as unavailable.
+`audience` is the deployment's backend client, which a token for it must
+name. `scopes` is what such a token is asked for with.
+
+A connection's sign-in method is not stored: it follows from comparing its
+`issuer` with this deployment's own. In phase 1 a connection whose issuer
+differs is listed as unavailable (`other-domain`).
 
 ### Delegated tokens (1b)
 
-One kernel port answers "a token for this principal at this peer":
+One kernel port answers "a token for this principal at this connection":
 
 ```python
 class Delegation(ABC):
     @abstractmethod
     async def token_for(self, principal: Principal, backend_id: str) -> DelegatedToken:
-        """A token `principal` may be acted for with at the peer, or raise
+        """A token `principal` may be acted for with at the connection, or raise
         `Undelegated` with the cause."""
 ```
 
 - The same-domain adapter exchanges the principal's token at the issuer
-  (RFC 8693) as this deployment's backend client. The result is for the
-  same subject, names the backend in `azp`, and is accepted across the
-  domain.
-- Results are cached per `(principal, peer)` until shortly before they
+  (RFC 8693) as this deployment's backend client, asking for the
+  connection's `audience` and `scopes`. The result is for the same
+  subject, names the acting backend in `azp`, and is accepted by that
+  connection alone. The person's own token is never sent to a connection.
+- **A token per deployment.** Each deployment in gc's domain takes an
+  audience of its own (`GRAPHCORE_RESOURCE_SCOPES=<project>-audience`), so
+  a sign-in for gc is refused by a connection and the reverse.
+- **Pairs.** The issuer exchanges only when it holds the pair (this
+  backend, that connection), one way. Nothing gc sets creates it: the
+  realm's operator writes it, with `graphcore identity allow` locally and
+  in the realm's definition in production. A pair protects only a
+  connection with its own audience.
+- Results are cached per person and connection until shortly before they
   expire.
-- A principal with no subject token cannot be delegated for, and the
-  adapter raises `Undelegated`.
-- The remote gateway, catalog fetching and forwarding all call this port.
-  A framed window does not: it uses the token the page already holds.
+- A principal with no live token is delegated for on its offline access
+  (below).
+- `Undelegated` carries the cause: `undelegated` (no subject token),
+  `refused` (the issuer said no, as without the pair), `other-domain`,
+  `unconfigured` (no backend client), or `unavailable`.
+- The remote gateway, catalog fetching, forwarding and the connection
+  token address all call this port, through `GraphAPI.delegated_token`.
+
+### Offline access (1b)
+
+A strategy the executor runs has no token: it must be able to retry, run
+in a worker or start from a schedule. An agent's turn is one. To let such
+a run reach a connection, gc's backend client holds offline access for
+each person, as `docs/IDENTITY.md` designs. Nothing in Workspace does any
+of it.
+
+- gc's web app obtains it by one silent redirect through the issuer after
+  sign-in, when gc has connections and holds none for the person. There is
+  no form. A hosted app does not do this.
+- The offline token is stored encrypted in a kernel table, one row per
+  person, and is refreshed into the subject of the same exchange a live
+  request makes. It adds no reach: the pair still decides.
+- A person who has only used gc from the CLI or an outside agent has
+  none. Their live requests reach connections; their background runs end
+  as `undelegated`, naming the web app to open once.
+- It ends at the issuer, by the realm's operator or by its lifetimes (30
+  days idle, 60 at most). There is no switch in gc.
 
 ### Framing by another origin (1b)
 
 A deployment allows other origins to frame it with one setting,
 `GRAPHCORE_FRAME_ORIGINS`, empty by default.
 
-- The backend returns it from `GET /api/auth/client/`, so the framed app
+- The backend returns it from `GET /graphcore/api/auth/client/`, so the framed app
   knows which origins may be its host.
 - Whatever serves the web frontend sends
   `Content-Security-Policy: frame-ancestors 'self' <origins>` and no
   `X-Frame-Options`. The distro ships no frontend server, so this is a
-  requirement on the deployment, stated in the production guide. In our
+  requirement on the deployment, stated in the production guide. Locally
+  the Vite dev server sends no framing header. In our
   deployments it is Caddy in `graphcore-deploy`, which sends
   `X-Frame-Options: SAMEORIGIN` today.
 - The issuer's login page stays unframeable. A hosted app never shows it.
 
 ### Forwarding (1b)
 
-gc's agent frontend mounts each peer at `/c/<backend_id>`, the same
+gc's agent frontend mounts each connection at `/c/<backend_id>`, the same
 prefix a window's address carries. Its own backend id is mounted too and
 resolves locally, so an agent opens a home window's address as it is.
 
-- `open` and `call` at a mounted address are sent to the peer's MCP
-  endpoint with a delegated token, and the result is returned.
-- The peer writes addresses in what it returns. gc sends its mount prefix
-  with the call, and the peer's frontend prefixes route addresses with it.
-  The agent frontend writes addresses in several places today (page
-  headers, placements, call results, errors), so forwarding first routes
-  them all through one formatter. Entity addresses are left alone: their
-  backend segment already routes them.
-- `find` takes an optional `at`, a mount prefix, and searches that peer.
-- The peer applies its own permissions to the delegated subject. gc
+- `open` and `call` at a mounted address are sent to the connection's MCP
+  endpoint with a delegated token, and the result is returned. So is a
+  call on an entity the connection owns.
+- The connection writes addresses in what it returns. gc sends its mount
+  prefix with the call, as the `X-GraphCore-Mount` header, and the
+  connection's frontend writes route addresses under it. Every address
+  the agent frontend writes (page headers, placements, call results,
+  errors) goes through one formatter. Entity addresses are left alone:
+  their backend segment already routes them.
+- `find` takes an optional `at`, a mount prefix, and searches that
+  connection.
+- The connection applies its own permissions to the delegated subject. gc
   computes none.
+- gc's home view lists each connection under `## Deployments`, with its
+  catalog entries or the reason it is unavailable.
 
 The agent always sees gc's three tools (`open`, `find`, `call`), whatever
 is behind a mount. An
@@ -517,11 +582,11 @@ the `tool` and `params` of `call`, which gc passes on without reading.
 Only the three tools themselves must be understood on both sides, and gc
 absorbs the difference:
 
-- gc asks each peer which tools it offers (MCP's tool listing) and caches
-  the answer with the peer's identity document.
-- gc relays only what the peer offers. A parameter the peer does not
+- gc asks each connection which tools it offers (MCP's tool listing) and
+  caches the answer for five minutes.
+- gc relays only what the connection offers. A parameter it does not
   declare is left out; a tool it lacks is refused with an error naming the
-  peer and the tool.
+  connection and the tool.
 - A change to the three tools is additive and optional, as on the bridge.
   A test relays between the current frontend and the previous release's.
 
@@ -530,28 +595,37 @@ its own adapter behind the same mount: `open` renders the server's tool
 list as a place, `call` runs the named tool, and `find` is refused.
 
 An agent in gc may also hold connections directly. `Agent.connections` is
-a list of peer backend ids; the runtime opens one MCP client per entry,
-with a delegated token, and offers each one's tools under the peer's
-handle (`stacks__open`). An empty list is the default: gc alone, with
-peers reached by forwarding.
+a list of connection backend ids; the runtime opens one MCP client per
+entry, with a delegated token, and offers each one's tools under the
+connection's handle (`stacks__open`). An empty list is the default: gc
+alone, with connections reached by forwarding.
 
 ### Kernel changes
 
-The design relies on these additions to the kernel. They are built first,
-all of them, before the app (Build order).
+The design relies on these additions to the kernel. They were built
+first, before the app, and are in the framework's 0.4.0.
 
 - **Catalog.** The `catalog` argument on `routes.add`; `GraphAPI.catalog()`;
-  `GET /api/catalog/`; labels in the agent home view; peers' entries.
+  `GET /graphcore/api/catalog/`; `useCatalog()`; labels in the agent home
+  view; connections' entries.
 - **The framed side of the bridge.** The handshake before first render,
   taking the token from the host in place of sign-in and renewal, the
   `navigated` notification from the router, `gc/navigate`, and `useHost`.
 - **No sign-out in a hosted app's top bar.**
-- **Peer table**, and the identity document's added fields.
-- **The `Delegation` port** and its same-domain adapter.
+- **The connection table**, and the identity document's added fields.
+- **The `Delegation` port** and its same-domain adapter, with a token per
+  connection, an audience per deployment, and pairs at the issuer.
+- **The connection token address**, for a host's page.
+- **Offline access**, for runs with no live token.
 - **`GRAPHCORE_FRAME_ORIGINS`**: the setting, its list in
-  `GET /api/auth/client/`, and the `frame-ancestors` header.
+  `GET /graphcore/api/auth/client/`, and the `frame-ancestors`
+  requirement.
 - **Mounts in the agent frontend**: forwarding, the address prefix, `at`
   on `find`.
+
+Not built yet, both in the framework: `Agent.start_address` and
+`Agent.connections` in the agents app, and catalog entries on the
+`agents` and `audio` apps' routes.
 
 ### Settings
 
@@ -560,13 +634,16 @@ all of them, before the app (Build order).
 | `WORKSPACE_DEFAULT_APPS` | Addresses of the catalog entries a new workspace shows. A bare route means the home connection | every entry of the home connection |
 | `WORKSPACE_MAX_LIVE_WINDOWS` | Frames loaded at once in one workspace view | 8 |
 | `GRAPHCORE_FRAME_ORIGINS` | Origins that may frame this deployment and host its bridge | none |
-| `GRAPHCORE_PEERS` | Backend id to identity document URL | none |
+| `GRAPHCORE_CONNECTIONS` | Backend id to identity document URL. Allows nothing at them | none |
+| `GRAPHCORE_RESOURCE_SCOPES` | The scope that carries this deployment's own audience, `<project>-audience` | unset: the domain's audience is shared |
 
 ### Invariants
 
 1. A window stores an address, never a URL and never a token.
 2. No token is written to an entity, a strategy's parameters or result, or
-   a broadcast. A token crosses the bridge and nothing else.
+   a broadcast. A token reaches a window over the bridge and nothing else.
+   The one stored token is the kernel's offline access, encrypted in its
+   own table.
 3. A hosted app runs no sign-in and no renewal of its own.
 4. A framed app sends bridge messages only to origins its deployment
    allows. A host answers only frames it created, from the origin it
@@ -575,11 +652,16 @@ all of them, before the app (Build order).
    `NavigateWindow` refuse `/`, `/workspaces` and any workspace's or
    window's own address, and `workspace.home` renders a notice when
    hosted.
-6. A window on the home connection and a window on a peer run the same
-   code. Only how the frame's `src` is formed differs.
-7. gc decides no permission for an entity a peer owns.
+6. A window on the home connection and a window on a connection run the
+   same code. Only how the frame's `src` is formed and where its token
+   comes from differ.
+7. gc decides no permission for an entity a connection owns.
 8. Workspace code never reads another app's entities. It frames addresses
    and reads the catalog.
+9. A token is for one deployment. The token gc's page holds is never given
+   to a connection's window or sent to a connection.
+10. gc grants itself no reach. Its settings say where a connection is; the
+    pair that lets it act there is the realm operator's.
 
 ### Worked examples
 
@@ -609,13 +691,23 @@ appears on her canvas through the entity broadcast.
 asks what she was working on. The agent opens `/`, which is the workspace
 home, opens her workspace, and reads the same window list.
 
-**A peer (1b).** gc's peer table names Stacks, in gc's identity domain.
-The catalog includes Stacks' entries, fetched with a delegated token, and "Guests
-· Stacks" is offered in workspace settings. Alice adds it and opens it.
-The frame loads `https://stacks.example.com/guests`; Stacks allows gc's
-origin to frame it; the handshake hands over the token Alice's gc page
-holds, which Stacks accepts. An agent reads the same page at
-`/c/7k2m9q4x1c/guests`, the address the window stores, forwarded by gc.
+**A connection (1b).** gc's connection table names Stacks, in gc's
+identity domain, and the realm holds the pair that lets gc's backend act
+at Stacks. The catalog includes Stacks' entries, fetched with a delegated
+token, and "Guests · Stacks" is offered in workspace settings. Alice adds
+it and opens it. The frame loads `https://stacks.example.com/guests`;
+Stacks allows gc's origin to frame it. The host asks gc's backend for a
+token for Stacks and hands it over in the handshake. Stacks accepts it,
+and would refuse the token Alice's gc page holds. An agent reads the same
+page at `/c/7k2m9q4x1c/guests`, the address the window stores, forwarded
+by gc.
+
+**While Alice is away (1b).** Alice asks the workspace agent to tidy the
+guest list and closes the tab. The turn runs in the executor with no
+token. gc's backend refreshes Alice's offline access into a subject
+token, exchanges it for one addressed to Stacks, and the agent's forwarded
+calls go through as Alice. Without the pair they would be refused, with
+or without her.
 
 ### Trade-offs
 
@@ -627,9 +719,14 @@ holds, which Stacks accepts. An agent reads the same page at
 - **Built-in apps are framed although they could be placed directly.**
   Placing them with `EntityView` would be lighter and share state.
   Accepted so that a window behaves the same wherever its app lives.
-- **In an identity domain one token works everywhere.** The host hands a
-  framed app a token valid at every deployment in the domain. Accepted
-  because only deployments we operate join gc's domain.
+- **A connection's window costs an exchange.** The host asks gc's backend
+  for a token per connection, in place of handing over the one it holds.
+  Accepted so that a token is for one deployment; the backend caches the
+  result until shortly before it expires.
+- **Offline access is always on.** gc's backend holds a long-lived token
+  for everyone who has opened gc's web app, with no per-person switch.
+  Accepted because it adds no reach beyond the pairs and we operate the
+  realm; bounded by the issuer's lifetimes and ended there.
 - **On the home connection the frame and the host share an origin.** A
   built-in app's page can reach the workspace page's script and storage.
   Accepted because built-in apps are our own code in our own deployment.
@@ -647,19 +744,16 @@ holds, which Stacks accepts. An agent reads the same page at
 
 ### Open items
 
-- **A credential for an agent's turn.** A delegated token needs the
-  person's live token, which lasts minutes and which no executed strategy
-  carries: the executor runs a strategy as an identity-only principal, so
-  an agent's turn has no token even while the person is present. A
-  browser window and an agent connected over MCP do carry one. Until this
-  is settled an agent running in gc cannot reach a peer. The scope calls
-  for one stored credential per person. How it is obtained, stored,
-  limited and revoked is undecided, and depends on what the issuer's
-  token exchange can return.
+- **Offline access for people who never open the web app.** Someone who
+  uses gc only from an outside agent has none, so a background run of
+  theirs cannot reach a connection. Their live requests can.
+- **A switch for offline access.** A person cannot turn it off for good,
+  and the issuer's consent page is not shown when a realm requires
+  consent.
 - **Icons.** Where an app's icon file is served from, and whether a fixed
   icon set would be simpler than image URLs.
-- **Forwarding `find` across every peer.** Whether a `find` with no `at`
-  searches peers too, and how results are merged and limited.
+- **Forwarding `find` across every connection.** Whether a `find` with no
+  `at` searches connections too, and how results are merged and limited.
 - **Tool names for direct connections.** Whether `<handle>__open` suits
   every model provider's naming rules.
 - **Sharing between windows of one deployment.** Windows of the same
@@ -674,34 +768,36 @@ holds, which Stacks accepts. An agent reads the same page at
   out; `useHost().hosted` is what it would switch on.
 - **Suspended windows.** Whether a suspended window keeps a snapshot image
   in place of a card.
-- **Peers in another identity domain.** Listed as unavailable in phase 1.
-  Tier 2 adds an adapter behind the `Delegation` port and a token for the
-  frame that the host must fetch from its backend without it being stored
-  (Invariant 2).
+- **Connections in another identity domain.** Listed as unavailable
+  (`other-domain`) in phase 1. Tier 2 adds an adapter behind the
+  `Delegation` port. The frame already gets its token from the host's
+  backend, so the bridge does not change.
 
 ### Build order
 
 Each slice ends with its tests green and is usable before the next begins.
-The kernel changes come first, for both parts of the phase. With no peers
-configured they change nothing for an existing deployment.
+The kernel changes came first, for both parts of the phase, and are built
+(the framework's 0.4.0). With no connections configured they change
+nothing for an existing deployment.
 
-Kernel:
+Kernel, built:
 
 1. **Catalog.** `catalog` on routes, `GraphAPI.catalog()`, the endpoint,
    labels in the agent home view.
 2. **The framed side.** The handshake, token from the host, `navigated`,
    `gc/navigate`, `useHost`, no sign-out when hosted, in the kernel's web
    frontend, with a test host page.
-3. **Peers.** `GRAPHCORE_PEERS` and the identity document with its added
-   fields.
-4. **Delegation.** The port and the same-domain adapter; peers' entries
-   in the catalog.
+3. **Connections.** `GRAPHCORE_CONNECTIONS` and the identity document
+   with its added fields.
+4. **Delegation.** The port and the same-domain adapter, a token per
+   connection, pairs, offline access; connections' entries in the
+   catalog.
 5. **Framing.** `GRAPHCORE_FRAME_ORIGINS`, its list in
-   `GET /api/auth/client/`, the header.
+   `GET /graphcore/api/auth/client/`, the header.
 6. **Forwarding.** Mounts in the agent frontend, the address prefix, `at`
    on `find`.
 
-Phase 1a:
+Phase 1a, not started:
 
 7. **The gc project.** The `gc-product` repository and its project, with the
    built-in apps installed and an empty Workspace app.
@@ -714,13 +810,14 @@ Phase 1a:
 10. **Agents.** `Agent.start_address`; the workspace agent in the
     manifest and its panel in the workspace view.
 
-Phase 1b:
+Phase 1b, not started:
 
-11. **Peers in a workspace.** Peers listed as connections; their catalog
-    entries with the same-app rule and handle labels; peer windows.
+11. **Connections in a workspace.** Connections listed with whether they
+    answered; their catalog entries with the same-app rule and handle
+    labels; their windows, each on its own token.
 12. **Direct connections.** `Agent.connections`.
-13. **The first peer.** A mock app deployed in gc's identity domain and
-    connected, end to end. Our existing deployments have their own
+13. **The first connection.** A mock app deployed in gc's identity domain
+    with its own audience, connected and paired, end to end. Our existing deployments have their own
     realms and connect later as linked domains.
 
 `WORKSPACE_IMPL_PLAN.md` gives the order of work per repository.
