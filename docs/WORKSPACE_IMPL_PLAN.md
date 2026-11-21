@@ -99,7 +99,7 @@ piece of gc that proves it. gc is linked, so it runs whatever branch
   refused on a pattern with `{`.
 - `api/graph_api.py`: `GraphAPI.catalog()` beside `routes()`.
   `transport/urls.py`, `transport/views.py`: `GET /api/catalog/`, signed
-  in. `GRAPHCORE_CATALOG_HIDDEN`.
+  in.
 - Agent side: `catalog()` on `GraphClient` (`agent_frontend/client.py`),
   `InProcessGraphClient` and `Context`; labels in `routes_section`
   (`agent_frontend/base/views.py:97`).

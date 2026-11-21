@@ -189,8 +189,6 @@ def configure(routes):
   on a route with an `{entity}` parameter, which names no single place.
 - An entry is `{address, app_id, label, icon}`, identified by its address. `app_id` is the
   installed app that declared the route, which the same-app rule uses.
-- `GRAPHCORE_CATALOG_HIDDEN` lists addresses the deployment's owner does
-  not publish.
 - The kernel serves it from one source, the way it serves the route
   table: `GraphAPI.catalog()`, `GET /api/catalog/` for the web client, and
   the agent frontend's home view, whose route list shows each entry's
@@ -543,8 +541,7 @@ The design relies on these additions to the kernel. They are built first,
 all of them, before the app (Build order).
 
 - **Catalog.** The `catalog` argument on `routes.add`; `GraphAPI.catalog()`;
-  `GET /api/catalog/`; labels in the agent home view;
-  `GRAPHCORE_CATALOG_HIDDEN`; peers' entries.
+  `GET /api/catalog/`; labels in the agent home view; peers' entries.
 - **The framed side of the bridge.** The handshake before first render,
   taking the token from the host in place of sign-in and renewal, the
   `navigated` notification from the router, `gc/navigate`, and `useHost`.
@@ -562,7 +559,6 @@ all of them, before the app (Build order).
 | ------- | ------- | ------- |
 | `WORKSPACE_DEFAULT_APPS` | Addresses of the catalog entries a new workspace shows. A bare route means the home connection | every entry of the home connection |
 | `WORKSPACE_MAX_LIVE_WINDOWS` | Frames loaded at once in one workspace view | 8 |
-| `GRAPHCORE_CATALOG_HIDDEN` | Addresses left out of the catalog | none |
 | `GRAPHCORE_FRAME_ORIGINS` | Origins that may frame this deployment and host its bridge | none |
 | `GRAPHCORE_PEERS` | Backend id to identity document URL | none |
 
@@ -692,7 +688,7 @@ configured they change nothing for an existing deployment.
 Kernel:
 
 1. **Catalog.** `catalog` on routes, `GraphAPI.catalog()`, the endpoint,
-   labels in the agent home view, `GRAPHCORE_CATALOG_HIDDEN`.
+   labels in the agent home view.
 2. **The framed side.** The handshake, token from the host, `navigated`,
    `gc/navigate`, `useHost`, no sign-out when hosted, in the kernel's web
    frontend, with a test host page.
