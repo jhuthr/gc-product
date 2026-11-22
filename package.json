@@ -1,0 +1,5 @@
+{
+  "name": "gc_product",
+  "private": true,
+  "workspaces": ["react_frontend", "apps/*/react_frontend"]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "workspace-frontend",
+  "private": true,
+  "type": "module",
+  "graphcore": {
+    "app": "workspace"
+  },
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./style.css": "./style.css"
+  },
+  "peerDependencies": {
+    "@graphcore/react-kernel": "^0.4.0",
+    "react": "^19.2.5"
+  }
+}
