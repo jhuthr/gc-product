@@ -70,6 +70,7 @@ not a built-in app of the framework.
 | 12. The canvas, complete | Built: dock, settings, switcher, the live window cap, and the render-count test (Vitest). The cap is a constant (8) in the web app, not the `WORKSPACE_MAX_LIVE_WINDOWS` setting. |
 | 13. Connections in a workspace | Built, in the settings panel: each connection with whether it answered, its entries labelled with its handle, an entry of an app also installed here marked. |
 | 14. Agents | Built: `workspace.assistant` in Workspace's manifest and its panel beside the canvas. Workspace depends on `graphcore-agents`. |
+| A refresh keeps the audience (found in slice 12) | See the last finding. The fix is `graphcore` 0.4.2. |
 | 15 to 18 | Not started. |
 | 19. A credential for an agent's turn | Built, in 0.4.0, as offline access. |
 | 20. Direct connections | Not started. No longer blocked. |
@@ -121,6 +122,7 @@ Checked against `graphcore` `main` on 2026-11-21.
 | `@graphcore/react-kernel` exports neither the bridge's channel nor `getConnectionToken` and `getApiUrl`. | gc's host side has its own channel (`bridge.ts`), posts to the connection token address itself, and reads `VITE_API_URL`. A kernel export would remove the copies. |
 | A framed app asks for a token 60 seconds before expiry, the moment gc's own page renews. | The host waits for gc's renewal when its token has less than 90 seconds left, except in the handshake, which must answer within half a second. |
 | A spec stack installs the app and the apps its `pyproject.toml` lists, so `/agents` is not there. | Workspace's scenarios open the person's own entity as a window's address. |
+| Keycloak's token answer names `openid email profile` and leaves out the audience scope it granted. oidc-client-ts refreshes with the stored scope, so through 0.4.1 the first refresh got a token without the deployment's audience, and the page lost its session after one token lifetime. Only deployments with `GRAPHCORE_RESOURCE_SCOPES` were affected. | Fixed in `graphcore` 0.4.2: a refresh asks for the scopes the session signed in with. gc and the mock move to `~=0.4.2`; the Playwright token-lifetime spec (`INTEGRATION_SLOW=1`) checks it. |
 
 ## Stage A — the kernel
 
