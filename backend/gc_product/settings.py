@@ -240,3 +240,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Workspace: the addresses of the apps a new workspace shows, comma-separated
+# (a bare route is on this deployment). Unset, every app in its catalog.
+WORKSPACE_DEFAULT_APPS = os.environ.get('WORKSPACE_DEFAULT_APPS') or None

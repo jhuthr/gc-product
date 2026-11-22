@@ -10,8 +10,6 @@ class WorkspaceConfig(GraphCoreAppConfig):
     # Stable graphcore identity: namespaces this app's entity type ids and keys
     # its per-user mount folder. Safe to move the package; never change this.
     graphcore_app_id = 'workspace'
-    # Uncomment to give this app addresses; see routes.py.
-    # graphcore_routes = 'workspace.routes.configure'
+    graphcore_routes = 'workspace.routes.configure'
     graphcore_authorization = 'workspace.authorization.configure'
-    # Uncomment once this app has typed entities with their own columns.
-    # graphcore_persistence = 'workspace.persistence.configure'
+    graphcore_persistence = 'workspace.persistence.configure'

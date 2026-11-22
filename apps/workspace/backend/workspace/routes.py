@@ -1,3 +1,3 @@
 def configure(routes):
-    # routes.add('/boards', 'workspace.boards')
-    pass
+    # No catalog entry: the workspace is the shell, not an app inside it.
+    routes.add('/workspaces', 'workspace.home')
