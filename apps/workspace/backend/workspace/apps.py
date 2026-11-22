@@ -13,3 +13,4 @@ class WorkspaceConfig(GraphCoreAppConfig):
     graphcore_routes = 'workspace.routes.configure'
     graphcore_authorization = 'workspace.authorization.configure'
     graphcore_persistence = 'workspace.persistence.configure'
+    graphcore_manifests = 'workspace.manifests.configure'

@@ -74,11 +74,27 @@ export async function runStrategy(page: Page, name: string, target: string | nul
   return reply.results[0];
 }
 
-/** The workspace `/` shows. */
+/** The workspace the page shows. */
 export async function shownWorkspace(page: Page): Promise<string> {
+  return (await page.locator('[data-workspace]').getAttribute('data-workspace')) ?? '';
+}
+
+/** The signed-in person's workspaces. */
+export async function myWorkspaces(page: Page): Promise<string[]> {
   const me = await principalId(page);
   const { entities } = await api(page, 'POST', 'list_entities/', {
     type_ids: ['workspace.Workspace'], where: { equal: { field: 'owner', value: me } },
   });
-  return entities[0].entity_id;
+  return entities.map((e: any) => e.entity_id);
+}
+
+/** Leave only the shown workspace, named "My workspace", with no windows, apps or shortcuts chosen. */
+export async function resetWorkspaces(page: Page): Promise<string> {
+  await closeAll(page);
+  const shown = await shownWorkspace(page);
+  for (const id of await myWorkspaces(page)) {
+    if (id !== shown) await runStrategy(page, 'DeleteEntity', id, {});
+  }
+  await runStrategy(page, 'UpdateWorkspace', shown, { name: 'My workspace', apps: null, shortcuts: [] });
+  return shown;
 }

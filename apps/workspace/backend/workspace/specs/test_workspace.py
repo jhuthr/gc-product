@@ -100,3 +100,12 @@ async def _(w: WorkspaceDsl):
 
     assert '## My workspaces' in home
     assert 'Studio' in home
+
+
+@scenario('R6', 'Everyone may talk to the workspace assistant')
+async def _(w: WorkspaceDsl):
+    ana = w.as_('Ana')
+
+    agents = await ana.find('agents.Agent', key='workspace.assistant')
+
+    assert [a['name'] for a in agents] == ['Workspace assistant']

@@ -69,3 +69,30 @@ export function useFlash(): [string | null, (message: string) => void] {
 }
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export interface AppEntry {
+  address: string;
+  label: string;
+  icon: string | null;
+  /** The connection's handle; null on the home deployment. */
+  handle: string | null;
+  appId: string | null;
+}
+
+/** Every catalog entry, home first, each named with its connection's handle. */
+export function catalogEntries(catalog: Catalog | null): AppEntry[] {
+  if (!catalog) return [];
+  const home = new Set(catalog.deployments.filter((d) => d.home).map((d) => d.backend_id));
+  return catalog.entries
+    .map((e) => ({ address: e.address, label: e.label, icon: e.icon, handle: home.has(e.backend_id) ? null : e.handle, appId: e.app_id }))
+    .sort((a, b) => Number(a.handle !== null) - Number(b.handle !== null));
+}
+
+/** The entries a workspace shows, in its order; null shows the home deployment's. An address with no entry is left out. */
+export function shownApps(catalog: Catalog | null, workspace: WorkspaceEntity): AppEntry[] {
+  const entries = catalogEntries(catalog);
+  if (workspace.apps == null) return entries.filter((e) => e.handle === null);
+  return workspace.apps.map((address) => entries.find((e) => e.address === address)).filter((e): e is AppEntry => !!e);
+}
+
+export const labelOf = (entry: AppEntry) => (entry.handle ? `${entry.label} · ${entry.handle}` : entry.label);

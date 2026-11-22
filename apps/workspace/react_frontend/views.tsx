@@ -1,24 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Viewport } from '@xyflow/react';
 import {
   EntityView,
   defineView,
+  entityPath,
   equal,
   useAuth,
+  useEntities,
   useEntity,
   useEntityQuery,
   useHost,
   useViewState,
+  webPath,
 } from '@graphcore/react-kernel';
 
 import { Canvas } from './Canvas';
+import { Dock } from './Dock';
+import { Settings } from './Settings';
 import { WorkspaceStrategies } from './generated/strategies';
-import { ShellProvider, WORKSPACE, errorText, useFlash, useRun, useShell, type WindowEntity, type WorkspaceEntity } from './shared';
+import { ShellProvider, WORKSPACE, errorText, useRun, type WindowEntity, type WorkspaceEntity } from './shared';
 import { TokenSource } from './tokens';
 import { WindowFrame } from './WindowFrame';
 
 function Notice({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full min-h-[50vh] items-center justify-center p-8 text-center text-sm text-gray-500">{children}</div>;
+}
+
+/** Shows another workspace in place: the home view's, else that workspace's own page. */
+const SwitchContext = createContext<(id: string) => void>((id) => window.location.assign(webPath(entityPath(id))));
+
+function useMyWorkspaces(enabled = true) {
+  const { principalEntityId: me } = useAuth();
+  return useEntityQuery({ typeIds: [WORKSPACE], where: equal('owner', me), all: true, enabled: !!me && enabled });
 }
 
 /** The last workspace the person had open; with none, a new "My workspace". */
@@ -28,14 +41,15 @@ function WorkspaceHome() {
   const run = useRun();
   const [state, update] = useViewState<{ last: string | null }>({ last: null });
   const [problem, setProblem] = useState<string | null>(null);
-  const { ids, loading } = useEntityQuery({
-    typeIds: [WORKSPACE],
-    where: equal('owner', me),
-    all: true,
-    enabled: !!me && !hosted,
-  });
+  const { ids, loading } = useMyWorkspaces(!hosted);
   const creating = useRef(false);
-  const shown = state.last && ids.includes(state.last) ? state.last : ids[0] ?? null;
+  // Chosen here, a new workspace shows before the query lists it.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const shown = chosen ?? (state.last && ids.includes(state.last) ? state.last : ids[0] ?? null);
+  const switchTo = useCallback((id: string) => {
+    setChosen(id);
+    void update({ last: id });
+  }, [update]);
 
   useEffect(() => {
     if (hosted || !me || loading || ids.length > 0 || creating.current) return;
@@ -46,44 +60,60 @@ function WorkspaceHome() {
   }, [hosted, me, loading, ids.length, run, update]);
 
   useEffect(() => {
-    if (shown && shown !== state.last) void update({ last: shown });
-  }, [shown, state.last, update]);
+    if (!chosen && !loading && shown && shown !== state.last) void update({ last: shown });
+  }, [chosen, loading, shown, state.last, update]);
 
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (problem) return <Notice>{problem}</Notice>;
   if (!shown) return <Notice>Opening your workspace…</Notice>;
-  return <EntityView entityId={shown} />;
+  return (
+    <SwitchContext.Provider value={switchTo}>
+      <EntityView entityId={shown} />
+    </SwitchContext.Provider>
+  );
 }
 
 export const HomeView = defineView('home', WorkspaceHome);
 export const WorkspaceHomeView = defineView('workspace.home', WorkspaceHome, { label: 'Workspaces' });
 
-function AppBar({ workspace }: { workspace: WorkspaceEntity }) {
-  const { catalog, run } = useShell();
-  const [flash, setFlash] = useFlash();
-  const apps = useMemo(() => {
-    const entries = catalog?.entries ?? [];
-    const addresses = workspace.apps ?? entries.filter((e) => catalog?.deployments.find((d) => d.backend_id === e.backend_id)?.home).map((e) => e.address);
-    return addresses.map((address) => ({ address, label: entries.find((e) => e.address === address)?.label ?? address }));
-  }, [catalog, workspace.apps]);
+function Switcher({ workspace }: { workspace: WorkspaceEntity }) {
+  const switchTo = useContext(SwitchContext);
+  const run = useRun();
+  const { ids } = useMyWorkspaces();
+  const workspaces = (useEntities(ids) as WorkspaceEntity[]).filter((w) => w && !w.deleted && !w.forbidden);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
 
-  const open = useCallback((address: string, title: string) => {
-    run(WorkspaceStrategies.openWindow(workspace.entity_id, { address, title })).catch((error) => setFlash(errorText(error)));
-  }, [run, workspace.entity_id, setFlash]);
+  const create = () => {
+    if (!name.trim()) return;
+    run<{ workspace_id: string }>(WorkspaceStrategies.createWorkspace(null, { name: name.trim() }))
+      .then((made) => { setName(''); setOpen(false); switchTo(made.workspace_id); })
+      .catch((error) => setProblem(errorText(error)));
+  };
 
   return (
-    <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col gap-2">
-      <div className="pointer-events-auto flex items-center gap-1 rounded-lg border border-gray-200 bg-white/95 p-1 shadow">
-        <span data-testid="workspace-name" className="px-2 text-sm font-semibold text-gray-700">{workspace.name || 'Workspace'}</span>
-        {apps.map((app) => (
-          <button key={app.address} type="button" data-testid="open-app" data-address={app.address} onClick={() => open(app.address, app.label)} title={app.address}
-            className="rounded px-2 py-1 text-sm text-gray-700 hover:bg-gray-100">
-            {app.label}
-          </button>
-        ))}
-        {catalog && apps.length === 0 && <span className="px-2 text-sm text-gray-400">No apps</span>}
-      </div>
-      {flash && <div className="pointer-events-auto rounded bg-red-50 px-3 py-1 text-sm text-red-700 shadow">{flash}</div>}
+    <div data-workspace={workspace.entity_id} className="absolute left-3 top-3 z-10 text-sm">
+      <button type="button" data-testid="workspace-name" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white/95 px-3 py-1.5 font-semibold text-gray-700 shadow hover:bg-gray-50">
+        {workspace.name || 'Workspace'} <span className="text-gray-400">▾</span>
+      </button>
+      {open && (
+        <div data-testid="switcher" className="mt-1 w-64 space-y-1 rounded-lg border border-gray-200 bg-white p-2 shadow-xl">
+          {workspaces.map((w) => (
+            <button key={w.entity_id} type="button" data-testid="switch-workspace" onClick={() => { setOpen(false); if (w.entity_id !== workspace.entity_id) switchTo(w.entity_id); }}
+              className={`block w-full truncate rounded px-2 py-1 text-left hover:bg-gray-100 ${w.entity_id === workspace.entity_id ? 'font-semibold' : ''}`}>
+              {w.name || 'Workspace'}
+            </button>
+          ))}
+          <form className="flex gap-1 border-t border-gray-100 pt-2" onSubmit={(e) => { e.preventDefault(); create(); }}>
+            <input aria-label="New workspace name" placeholder="New workspace" value={name} onChange={(e) => setName(e.target.value)}
+              className="min-w-0 flex-1 rounded border px-2 py-1" />
+            <button type="submit" disabled={!name.trim()} className="rounded bg-gray-900 px-2 text-white disabled:opacity-30">New</button>
+          </form>
+          {problem && <p className="text-red-700">{problem}</p>}
+        </div>
+      )}
     </div>
   );
 }
@@ -91,18 +121,30 @@ function AppBar({ workspace }: { workspace: WorkspaceEntity }) {
 function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const workspace = useEntity(entityId) as WorkspaceEntity | null;
   const { hosted } = useHost();
-  const [state, update] = useViewState<{ viewport: Viewport | null }>({ viewport: null });
+  const [state, update] = useViewState<{ viewport: Viewport | null; panel: boolean }>({ viewport: null, panel: false });
   const onViewport = useCallback((viewport: Viewport) => void update({ viewport }), [update]);
+  const togglePanel = useCallback(() => void update({ panel: !state.panel }), [update, state.panel]);
+  const [settings, setSettings] = useState(false);
+  const toggleSettings = useCallback(() => setSettings((open) => !open), []);
 
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (!entityId || !workspace) return <Notice>Loading the workspace…</Notice>;
   return (
     <ShellProvider>
       <TokenSource>
-        <div className="h-[calc(100vh-3.5rem)] w-full">
-          <Canvas workspaceId={entityId} viewport={state.viewport} onViewport={onViewport}>
-            <AppBar workspace={workspace} />
-          </Canvas>
+        <div className="flex h-[calc(100vh-3.5rem)] w-full">
+          <div className="min-w-0 flex-1">
+            <Canvas key={entityId} workspaceId={entityId} viewport={state.viewport} onViewport={onViewport}>
+              <Switcher workspace={workspace} />
+              <Dock workspace={workspace} onSettings={toggleSettings} onAssistant={togglePanel} assistantOpen={state.panel} />
+              {settings && <Settings workspace={workspace} onClose={toggleSettings} />}
+            </Canvas>
+          </div>
+          {state.panel && (
+            <aside aria-label="Workspace assistant" data-testid="assistant" className="w-[440px] shrink-0 overflow-hidden border-l border-gray-200 bg-white">
+              <EntityView entityKey="workspace.assistant" context={[entityId]} />
+            </aside>
+          )}
         </div>
       </TokenSource>
     </ShellProvider>

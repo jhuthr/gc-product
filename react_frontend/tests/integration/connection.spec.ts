@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { api, closeAll, frameOf, openWorkspace, runStrategy, shownWorkspace, windowIds, windows } from './workspace';
+import { api, resetWorkspaces, frameOf, openWorkspace, runStrategy, shownWorkspace, windowIds, windows } from './workspace';
 
 // The mock connection (mocks/connection) runs beside gc, in its realm, with an audience of its own.
 
@@ -12,7 +12,7 @@ async function mock(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await openWorkspace(page);
-  await closeAll(page);
+  await resetWorkspaces(page);
 });
 
 test('lists the connection and its apps in the catalog', async ({ page }) => {

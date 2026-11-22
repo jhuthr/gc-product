@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { closeAll, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
+import { resetWorkspaces, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
 
 const AGENTS = (page: Page) => page.locator('[data-testid="open-app"]', { hasText: 'Agents' });
 
@@ -21,7 +21,7 @@ async function expectAgentsSignedIn(page: Page, id: string) {
 
 test.beforeEach(async ({ page }) => {
   await openWorkspace(page);
-  await closeAll(page);
+  await resetWorkspaces(page);
 });
 
 test('opens apps in windows, signed in', async ({ page }) => {
@@ -128,10 +128,12 @@ test('a window stays signed in past one token lifetime', async ({ page }) => {
   const id = await openAgents(page);
   await expectAgentsSignedIn(page, id);
   const frame = page.frame({ url: (url) => url.pathname === '/agents' })!;
+  const entityAddress = `/e/${(await principalId(page)).replace('gc://', '')}`;
 
   await page.waitForTimeout(6 * 60_000);
 
-  const entityAddress = `/e/${(await principalId(page)).replace('gc://', '')}`;
+  // The workspace's own session was renewed, and so was the window's.
+  expect(await principalId(page)).toBeTruthy();
   const answered = page.waitForResponse((r) => r.frame() === frame && r.url().includes('/graphcore/api/') && r.request().headers().authorization !== undefined);
   await frame.evaluate((to) => {
     history.pushState({}, '', to);
