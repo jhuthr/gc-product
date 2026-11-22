@@ -1,5 +1,16 @@
 {
   "name": "gc_product",
   "private": true,
-  "workspaces": ["react_frontend", "apps/*/react_frontend"]
+  "workspaces": [
+    "react_frontend",
+    "apps/*/react_frontend"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:integration": "npm -w gc_product-frontend run test:integration"
+  },
+  "devDependencies": {
+    "jsdom": "^30.1.3",
+    "vitest": "^5.1.1"
+  }
 }

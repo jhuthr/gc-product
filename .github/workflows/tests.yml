@@ -43,6 +43,9 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - run: python manage.py test
         working-directory: backend
+      # Each app's spec scenarios, against a throwaway stack on the services above.
+      - run: python -m graphcore.testing.live workspace
+        working-directory: apps/workspace/backend
 
   frontend:
     runs-on: ubuntu-24.04

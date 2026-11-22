@@ -2,3 +2,8 @@
    `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
    root — the project's Tailwind compilation (not this package's) scans it. */
 @source "./";
+
+/* While the canvas pans or a window moves, frames let the pointer through to it. */
+.gc-gesture iframe {
+  pointer-events: none;
+}
