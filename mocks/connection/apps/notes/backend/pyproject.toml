@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graphcore-notes"
+version = "0.1.0"
+description = "GraphCore app: notes"
+requires-python = ">=3.13"
+dependencies = ["graphcore-kernel>=0.4.1,<1"]
+
+[project.entry-points."graphcore.apps"]
+notes = "notes"
+
+[project.entry-points."graphcore.agent_frontends"]
+notes = "notes_agent_frontend"
+
+[tool.setuptools.packages.find]
+include = ["notes*"]

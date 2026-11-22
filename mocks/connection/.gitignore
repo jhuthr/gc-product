@@ -1,0 +1,10 @@
+backups/
+.env
+.graphcore/local/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+*.egg-info/
+build/

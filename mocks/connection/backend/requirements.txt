@@ -1,0 +1,2 @@
+graphcore-distro~=0.4.1
+-e ./apps/notes/backend
