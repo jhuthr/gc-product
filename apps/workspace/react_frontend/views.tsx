@@ -59,10 +59,6 @@ function WorkspaceHome() {
       .catch((error) => setProblem(errorText(error)));
   }, [hosted, me, loading, ids.length, run, update]);
 
-  useEffect(() => {
-    if (!chosen && !loading && shown && shown !== state.last) void update({ last: shown });
-  }, [chosen, loading, shown, state.last, update]);
-
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (problem) return <Notice>{problem}</Notice>;
   if (!shown) return <Notice>Opening your workspace…</Notice>;
