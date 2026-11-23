@@ -109,3 +109,39 @@ export async function resetWorkspaces(page: Page): Promise<string> {
   await runStrategy(page, 'UpdateWorkspace', shown, { name: 'My workspace', apps: null, shortcuts: [] });
   return shown;
 }
+
+/**
+ * Puts the page and its frames on a fake clock, so a spec can reach a token's renewal at
+ * once (`reachRenewal`). Renewals then run for real, at the issuer and at each backend.
+ */
+export async function useFakeClock(page: Page): Promise<void> {
+  await page.clock.install();
+  await page.reload();
+  await expect(page.getByTestId('windows-loaded')).toBeAttached();
+}
+
+/** Moves the page to where its tokens are due for renewal: within a minute of a five-minute token's expiry. */
+export async function reachRenewal(page: Page): Promise<void> {
+  await page.clock.fastForward('04:30');
+}
+
+/** The bearer token of the last request this page sent to `origin`. */
+export function lastTokenTo(page: Page, origin: string): () => string | null {
+  let token: string | null = null;
+  page.on('request', (r) => {
+    const header = r.headers().authorization;
+    if (r.url().startsWith(`${origin}/graphcore/api/`) && header) token = header.replace('Bearer ', '');
+  });
+  return () => token;
+}
+
+/** A token's claims. */
+export const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+
+/** The access token of the page's own session. */
+export async function sessionToken(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find((k) => k.startsWith('oidc.user:'));
+    return key ? JSON.parse(sessionStorage.getItem(key)!).access_token : null;
+  });
+}

@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { EMAIL, resetWorkspaces, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
+import { expect, test, type Page, type Request } from '@playwright/test';
+import { claimsOf, EMAIL, resetWorkspaces, sessionToken, reachRenewal, useFakeClock, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
 
 const AGENTS = (page: Page) => page.locator('[data-testid="open-app"]', { hasText: 'Agents' });
 
@@ -122,28 +122,38 @@ test('another tab follows: a move, and a page set elsewhere', async ({ page, con
   await other.close();
 });
 
-test('a window stays signed in past one token lifetime', async ({ page }) => {
-  test.skip(!process.env.INTEGRATION_SLOW, 'Takes one token lifetime (5 minutes locally); set INTEGRATION_SLOW=1');
-  test.setTimeout(9 * 60_000);
+test('a window’s token is renewed before it expires, and the API accepts the new one', async ({ page }) => {
+  await useFakeClock(page);
   const id = await openAgents(page);
   await expectAgentsSignedIn(page, id);
   const frame = page.frame({ url: (url) => url.pathname === '/agents' })!;
   const entityAddress = `/e/${(await principalId(page)).replace('gc://', '')}`;
+  const session = await sessionToken(page);
+  await frame.evaluate(() => addEventListener('message', (e) => {
+    if (typeof e.data?.result?.token === 'string') (window as any).__renewed = e.data.result.token;
+  }));
 
-  await page.waitForTimeout(6 * 60_000);
+  await reachRenewal(page);
 
-  // The workspace's own session was renewed, and so was the window's.
-  expect(await principalId(page)).toBeTruthy();
-  const answered = page.waitForResponse((r) => r.frame() === frame && r.url().includes('/graphcore/api/') && r.request().headers().authorization !== undefined);
+  // The workspace's own session renews, then the window is handed the new token.
+  const issued = (token: string | null) => (token ? claimsOf(token).iat : 0);
+  await expect.poll(async () => issued(await sessionToken(page)), { timeout: 15_000 }).toBeGreaterThan(issued(session));
+  await expect.poll(async () => issued(await frame.evaluate(() => (window as any).__renewed ?? null)), { timeout: 15_000 }).toBeGreaterThan(issued(session));
+
+  // Every request the window sends from now on carries a renewed token, and the API accepts it.
+  const sent: Request[] = [];
+  page.on('request', (r) => { if (r.frame() === frame && r.url().includes('/graphcore/api/') && r.headers().authorization) sent.push(r); });
   await frame.evaluate((to) => {
     history.pushState({}, '', to);
     dispatchEvent(new PopStateEvent('popstate'));
   }, entityAddress);
-  const response = await answered;
-  expect(response.status()).toBe(200);
-  const token = response.request().headers().authorization.replace('Bearer ', '');
-  const exp = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp;
-  expect(exp * 1000).toBeGreaterThan(Date.now());
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  for (const request of sent) {
+    const token = request.headers().authorization.replace('Bearer ', '');
+    expect(issued(token)).toBeGreaterThan(issued(session));
+    expect([claimsOf(token).aud].flat()).toContain('gc_product-backend');
+    expect((await request.response())?.status()).toBe(200);
+  }
   await expect(frameOf(page, id).getByText(EMAIL)).toBeVisible();
   await expect(frameOf(page, id).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });

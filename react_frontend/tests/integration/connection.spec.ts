@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { api, resetWorkspaces, frameOf, openWorkspace, runStrategy, shownWorkspace, windowIds, windows } from './workspace';
+import { api, claimsOf, lastTokenTo, resetWorkspaces, reachRenewal, useFakeClock, frameOf, openWorkspace, runStrategy, shownWorkspace, windowIds, windows } from './workspace';
 
 // The mock connection (mocks/connection) runs beside gc, in its realm, with an audience of its own.
 
@@ -61,21 +61,19 @@ test('opens a connection’s app in a window, signed in with no prompt', async (
   await expect(frameOf(page, noteWindow).getByTestId('note-title')).toHaveText(title);
 });
 
-test('a connection’s window stays signed in past one token lifetime', async ({ page }) => {
-  test.skip(!process.env.INTEGRATION_SLOW, 'Takes one token lifetime (5 minutes locally); set INTEGRATION_SLOW=1');
-  test.setTimeout(9 * 60_000);
+test('a connection’s window gets a renewed token, for the connection alone', async ({ page }) => {
+  await useFakeClock(page);
+  const sent = lastTokenTo(page, 'http://localhost:8043');
   const id = await openNotes(page);
   await addNote(page, id);
+  const before = sent();
+  expect(before).toBeTruthy();
 
-  await page.waitForTimeout(6 * 60_000);
+  await reachRenewal(page);
 
-  // The window's token was renewed through gc's backend: a fresh token for the mock's audience alone.
-  const sent = page.waitForRequest((r) => r.url().startsWith('http://localhost:8043/graphcore/api/') && r.headers().authorization !== undefined);
-  await addNote(page, id);
-  const token = (await sent).headers().authorization.replace('Bearer ', '');
-  const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-  expect(claims.exp * 1000).toBeGreaterThan(Date.now());
-  expect([claims.aud].flat()).toContain('gc_mock');
-  expect([claims.aud].flat()).not.toContain('gc_product');
+  // The window's token is renewed through gc's backend: a new token, for the mock alone.
+  await expect.poll(async () => { await addNote(page, id); return sent(); }, { timeout: 20_000 }).not.toBe(before);
+  const token = sent()!;
+  expect([claimsOf(token).aud].flat()).toEqual(['gc_mock-backend']);
   await expect(frameOf(page, id).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });

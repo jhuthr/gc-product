@@ -45,9 +45,10 @@ export function TokenSource({ children }: { children: ReactNode }) {
   const current = useRef<string | null>(token);
   const waiting = useRef<Array<() => void>>([]);
 
+  // Any new token is the renewal a window waits on, however short its life.
   useEffect(() => {
+    if (token === current.current) return;
     current.current = token;
-    if (!fresh(token)) return;
     waiting.current.splice(0).forEach((wake) => wake());
   }, [token]);
 

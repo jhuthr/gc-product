@@ -60,13 +60,13 @@ else, see `graphcore docs distro/readme`.
 With gc on 8042/3042 and the mock (`mocks/connection/README.md`) on 8043/3043:
 
 ```bash
-npm run test:integration                     # Playwright, headless
-INTEGRATION_SLOW=1 npm run test:integration  # adds the token-lifetime specs (~6 min each)
+npm run test:integration    # Playwright, headless, about a minute
 ```
 
 They sign in as `integration@example.com`, registering it in the local realm
 on the first run, and reset its workspaces before each spec. Don't use that
-account by hand.
+account by hand. The token specs put the page on a fake clock and jump to the
+renewal point; the renewals themselves are real.
 
 ## Agent Skills
 
