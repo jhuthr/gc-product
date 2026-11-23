@@ -155,6 +155,7 @@ test('a window’s token is renewed before it expires, and the API accepts the n
     expect([claimsOf(token).aud].flat()).toContain('gc_product-backend');
     expect((await request.response())?.status()).toBe(200);
   }
-  await expect(frameOf(page, id).getByRole('button', { name: 'New agent' }).first()).toBeVisible();
+  // The window is on the person's own entity page now, which shows their email.
+  await expect(frameOf(page, id).getByText(EMAIL)).toBeVisible();
   await expect(frameOf(page, id).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });
