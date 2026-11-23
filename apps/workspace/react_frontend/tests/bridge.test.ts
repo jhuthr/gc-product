@@ -39,10 +39,10 @@ describe('the host side of the bridge', () => {
     const { iframe, contentWindow, posted } = frame();
     channel = new FrameChannel(iframe, ORIGIN);
     const handler = vi.fn(() => ({}));
-    channel.handle('gc/open-window', handler);
+    channel.handle('gc/open', handler);
 
-    deliver({ jsonrpc: '2.0', id: 1, method: 'gc/open-window', params: { address: '/x' } }, 'https://evil.test', contentWindow);
-    deliver({ jsonrpc: '2.0', id: 2, method: 'gc/open-window', params: { address: '/x' } }, ORIGIN, window);
+    deliver({ jsonrpc: '2.0', id: 1, method: 'gc/open', params: { address: '/x' } }, 'https://evil.test', contentWindow);
+    deliver({ jsonrpc: '2.0', id: 2, method: 'gc/open', params: { address: '/x' } }, ORIGIN, window);
     await flush();
 
     expect(handler).not.toHaveBeenCalled();
@@ -52,10 +52,10 @@ describe('the host side of the bridge', () => {
   it('answers an unknown method with method-not-found, and a failure with its message', async () => {
     const { iframe, contentWindow, posted } = frame();
     channel = new FrameChannel(iframe, ORIGIN);
-    channel.handle('gc/open-window', () => { throw new Error('This window is not in a workspace'); });
+    channel.handle('gc/open', () => { throw new Error('This window is not in a workspace'); });
 
     deliver({ jsonrpc: '2.0', id: 1, method: 'gc/unknown' }, ORIGIN, contentWindow);
-    deliver({ jsonrpc: '2.0', id: 2, method: 'gc/open-window', params: {} }, ORIGIN, contentWindow);
+    deliver({ jsonrpc: '2.0', id: 2, method: 'gc/open', params: {} }, ORIGIN, contentWindow);
     await flush();
 
     expect(posted.map((p) => p.message.error)).toEqual([

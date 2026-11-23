@@ -303,7 +303,7 @@ so every app on the framework speaks it without app code.
 | ------ | --------- | ---- | ------- |
 | `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, token, expires_at}`. |
 | `gc/token` | framed app → host | request | A current token: `{token, expires_at}`. |
-| `gc/open-window` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
+| `gc/open` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
 | `gc/notifications/navigated` | framed app → host | notification | `{address, title}`: the page the window is now on. |
 | `gc/navigate` | host → framed app | request | `{address}`: go to this page. |
 
@@ -341,24 +341,25 @@ so every app on the framework speaks it without app code.
   from the last page its frame reported, someone else changed it (an
   agent, another tab), and the host sends `gc/navigate`.
 
-The kernel exposes this to app code as one hook:
+App code raises intents and never asks whether it is framed (kernel
+0.5, `graphcore docs distro/frontend`, Opening, selecting and pinning):
 
 ```tsx
-const { hosted, openWindow } = useHost();
-<button onClick={() => openWindow('/notes/new')}>New note</button>
+const { open } = useHost();
+<OpenLink to={entityPath(id)}>{name}</OpenLink>
 ```
 
-Outside a host, `openWindow` navigates the page instead, so an app written
-for gc behaves sensibly alone.
+`open` goes to the nearest `Host` in the app's own page that handles it,
+then to gc across the frame (`gc/open`), then to the app's own fallback;
+alone, the page navigates. So an app written for gc behaves sensibly alone.
 
 ### The app's own shell
 
-A hosted app renders as it does alone, top bar included. A window shows
-the app's title and its links inside the frame. One control changes: a
-hosted app does not own its session (Sign-in, above), so its top bar
-offers no sign-out. Signing out is done in gc.
-
-Rendering without the top bar when hosted is left for later (Open items).
+Each app draws its own header in its views, with the kernel's `UserMenu`;
+the kernel draws no bar above an app's pages. A hosted app does not own its
+session (Sign-in, above), so its `UserMenu` renders nothing: a window shows
+the app's own header under the window's title bar, and the user and
+sign-out are gc's.
 
 ### Routes and addresses
 
@@ -611,7 +612,7 @@ first, before the app, and are in the framework's 0.4.0.
 - **The framed side of the bridge.** The handshake before first render,
   taking the token from the host in place of sign-in and renewal, the
   `navigated` notification from the router, `gc/navigate`, and `useHost`.
-- **No sign-out in a hosted app's top bar.**
+- **No user menu in a hosted app** (`UserMenu` renders nothing when framed).
 - **The connection table**, and the identity document's added fields.
 - **The `Delegation` port** and its same-domain adapter, with a token per
   connection, an audience per deployment, and pairs at the issuer.
@@ -678,7 +679,7 @@ the window at `/e/…/n7`, and the handshake signs it in again. She is on
 the same note and sees no login page.
 
 **An app opens a window.** In the note, Alice clicks a linked contact. The
-notes app calls `openWindow('/e/…/c3')`. The host runs `OpenWindow`, and a
+notes app's link calls `open('/e/…/c3')`. The host runs `OpenWindow`, and a
 second window appears beside the first.
 
 **An agent on the canvas.** Alice asks the workspace agent to summarize
@@ -733,9 +734,6 @@ or without her.
 - **The handshake delays first paint when framed.** A framed app waits up
   to half a second for a host before running standalone. Accepted because
   a hosted app must not start its own sign-in.
-- **A window shows a shell inside a shell.** Each framed app draws its own
-  top bar under the window's title bar. Accepted to keep the first version
-  small.
 - **Window positions are not transactional across tabs.** Two tabs moving
   one window resolve to the last write. Accepted for a personal canvas.
 - **A workspace's apps are a list of ids, not a copy of the catalog.** A
@@ -764,8 +762,6 @@ or without her.
 - **Shared views for a shared workspace.** Out of scope. A shared
   workspace would need its windows to resolve to views the workspace
   holds, not each person's own.
-- **Bare mode.** A hosted app rendering without its own top bar. Left
-  out; `useHost().hosted` is what it would switch on.
 - **Suspended windows.** Whether a suspended window keeps a snapshot image
   in place of a card.
 - **Connections in another identity domain.** Listed as unavailable

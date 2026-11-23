@@ -54,7 +54,7 @@ test('opens a connection’s app in a window, signed in with no prompt', async (
   const title = await addNote(page, id);
 
   // The connection's app opens another window, on its own deployment.
-  await frame.getByTestId('note').filter({ hasText: title }).getByRole('button', { name: 'Open in a window' }).click();
+  await frame.getByTestId('note').getByRole('link', { name: title }).click();
   await expect(windows(page)).toHaveCount(before.length + 2);
   const [noteWindow] = (await windowIds(page)).filter((w) => w !== id && !before.includes(w));
   await expect(page.locator(`[data-window="${noteWindow}"]`)).toHaveAttribute('data-address', /^\/e\/[0-9a-z]{10}\/[0-9a-z]{12}$/);

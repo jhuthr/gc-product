@@ -4,7 +4,7 @@
  */
 
 export const PROTOCOL = 1;
-export const HOST_COMMANDS = ['gc/token', 'gc/open-window', 'gc/notifications/navigated'];
+export const HOST_COMMANDS = ['gc/token', 'gc/open', 'gc/notifications/navigated'];
 
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;

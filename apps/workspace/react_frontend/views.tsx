@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Viewport } from '@xyflow/react';
 import {
   EntityView,
+  UserMenu,
   defineView,
   entityPath,
   equal,
@@ -128,10 +129,13 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   return (
     <ShellProvider>
       <TokenSource>
-        <div className="flex h-[calc(100vh-3.5rem)] w-full">
+        <div className="flex h-full w-full">
           <div className="min-w-0 flex-1">
             <Canvas key={entityId} workspaceId={entityId} viewport={state.viewport} onViewport={onViewport}>
               <Switcher workspace={workspace} />
+              <div className="absolute right-3 top-3 z-10">
+                <UserMenu className="rounded-lg border border-gray-200 bg-white/95 shadow" />
+              </div>
               <Dock workspace={workspace} onSettings={toggleSettings} onAssistant={togglePanel} assistantOpen={state.panel} />
               {settings && <Settings workspace={workspace} onClose={toggleSettings} />}
             </Canvas>
@@ -157,9 +161,10 @@ function WindowAlone({ entityId }: { entityId?: string | null }) {
   return (
     <ShellProvider>
       <TokenSource>
-        <div className="flex h-[calc(100vh-3.5rem)] w-full flex-col">
-          <div className="flex h-8 shrink-0 items-center border-b border-gray-200 bg-gray-50 px-3 text-sm font-medium text-gray-700">
-            {win.title || win.address}
+        <div className="flex h-full w-full flex-col">
+          <div className="flex h-10 shrink-0 items-center border-b border-gray-200 bg-gray-50 px-3 text-sm font-medium text-gray-700">
+            <span className="flex-1 truncate">{win.title || win.address}</span>
+            <UserMenu />
           </div>
           <div className="min-h-0 flex-1">
             <WindowFrame windowId={entityId} workspaceId={win.parent_id ?? null} />

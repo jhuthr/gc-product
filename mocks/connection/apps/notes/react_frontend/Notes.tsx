@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import {
+  OpenLink,
+  UserMenu,
   defineView,
   entityPath,
   equal,
@@ -18,14 +20,17 @@ type Note = Entity & { title: string; body: string };
 function NotesHome() {
   const { principalEntityId: me } = useAuth();
   const { sendStrategyRequest } = useWebSocketConsumer();
-  const { openWindow, hosted } = useHost();
+  const { hosted } = useHost();
   const [title, setTitle] = useState('');
   const { ids } = useEntityQuery({ typeIds: ['notes.Note'], where: equal('owner', me), all: true, enabled: !!me });
   const notes = useEntities(ids) as Note[];
 
   return (
     <div className="mx-auto max-w-xl space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">Notes</h1>
+      <header className="flex items-center gap-3">
+        <h1 className="flex-1 text-2xl font-semibold">Notes</h1>
+        <UserMenu />
+      </header>
       <p className="text-sm text-gray-500" data-testid="hosted">{hosted ? 'In a workspace' : 'On its own'}</p>
       <form
         className="flex gap-2"
@@ -42,10 +47,7 @@ function NotesHome() {
       <ul className="divide-y">
         {notes.map((note) => (
           <li key={note.entity_id} className="flex items-center gap-2 py-2" data-testid="note">
-            <span className="flex-1">{note.title}</span>
-            <button type="button" className="text-sm text-blue-600" onClick={() => void openWindow(entityPath(note.entity_id))}>
-              Open in a window
-            </button>
+            <OpenLink to={entityPath(note.entity_id)} className="flex-1 text-blue-600 hover:underline">{note.title}</OpenLink>
           </li>
         ))}
       </ul>

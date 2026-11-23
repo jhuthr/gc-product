@@ -85,8 +85,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId }: 
       return { protocol: PROTOCOL, commands: HOST_COMMANDS, token, expires_at: expires_at || expiryOf(token) };
     });
     bridge.handle('gc/token', () => tokenFor(true));
-    bridge.handle('gc/open-window', async (params) => {
-      if (typeof params?.address !== 'string' || !params.address.startsWith('/')) throw new Error('gc/open-window needs an address');
+    bridge.handle('gc/open', async (params) => {
+      if (typeof params?.address !== 'string' || !params.address.startsWith('/')) throw new Error('gc/open needs an address');
       if (!workspaceId) throw new Error('This window is not in a workspace');
       const opened = await run<{ window_id: string }>(
         WorkspaceStrategies.openWindow(workspaceId, { address: addressOn(frame.backendId, params.address) }),

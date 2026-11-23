@@ -11,12 +11,13 @@ async function openAgents(page: Page): Promise<string> {
   return (await windowIds(page)).find((id) => !before.includes(id))!;
 }
 
-/** An app's own page in a window, signed in from the workspace: no sign-in page inside. */
+/** An app's own page in a window, signed in from the workspace: no sign-in page, and no user menu, inside. */
 async function expectAgentsSignedIn(page: Page, id: string) {
   const frame = frameOf(page, id);
   await expect(frame.getByRole('heading', { name: 'Agents' }).first()).toBeVisible();
-  await expect(frame.getByText(EMAIL)).toBeVisible();
+  await expect(frame.getByRole('button', { name: 'New agent' }).first()).toBeVisible();
   await expect(frame.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+  await expect(frame.getByRole('button', { name: EMAIL })).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -78,14 +79,14 @@ test('lets an app open another window', async ({ page }) => {
 
   const frame = page.frame({ url: (url) => url.pathname === '/agents' })!;
   await frame.evaluate(() => {
-    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open-window', params: { address: '/agents' } }, '*');
+    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/agents' } }, '*');
   });
   await expect(windows(page)).toHaveCount(2);
 });
 
 test('ignores a page that is not one of its frames', async ({ page }) => {
   await page.evaluate(() => {
-    window.postMessage({ jsonrpc: '2.0', id: 'x', method: 'gc/open-window', params: { address: '/agents' } }, '*');
+    window.postMessage({ jsonrpc: '2.0', id: 'x', method: 'gc/open', params: { address: '/agents' } }, '*');
   });
   await page.waitForTimeout(1000);
   await expect(windows(page)).toHaveCount(0);
@@ -154,6 +155,6 @@ test('a window’s token is renewed before it expires, and the API accepts the n
     expect([claimsOf(token).aud].flat()).toContain('gc_product-backend');
     expect((await request.response())?.status()).toBe(200);
   }
-  await expect(frameOf(page, id).getByText(EMAIL)).toBeVisible();
+  await expect(frameOf(page, id).getByRole('button', { name: 'New agent' }).first()).toBeVisible();
   await expect(frameOf(page, id).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });
