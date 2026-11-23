@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-const EMAIL = process.env.INTEGRATION_EMAIL ?? 'test@example.com';
-// The local realm's test user (local only).
+// A user of the local realm for these specs alone: they close its windows and delete its other workspaces.
+export const EMAIL = process.env.INTEGRATION_EMAIL ?? 'integration@example.com';
 const PASSWORD = process.env.INTEGRATION_PASSWORD ?? 'testpass123';
 const API_URL = process.env.INTEGRATION_API_URL ?? 'http://localhost:8042';
 
@@ -18,12 +18,23 @@ export async function openWorkspace(page: Page): Promise<void> {
       await page.getByRole('textbox', { name: 'Email' }).fill(EMAIL);
       await page.getByRole('textbox', { name: 'Password' }).fill(PASSWORD);
       await page.getByRole('textbox', { name: 'Password' }).press('Enter');
+      await page.waitForLoadState();
+      if (new URL(page.url()).port === '8180' && await page.getByRole('link', { name: 'Register' }).isVisible()) await register(page);
     }
     await page.waitForURL((url) => url.port !== '8180' && !url.pathname.startsWith('/auth/'));
     await page.goto('/');
   }
   await expect(name).toBeVisible();
   await expect(page.getByTestId('windows-loaded')).toBeAttached();
+}
+
+/** The first run on a machine: the realm has no such user yet, so sign up as it. */
+async function register(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'Register' }).click();
+  await page.getByRole('textbox', { name: 'Email' }).fill(EMAIL);
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(PASSWORD);
+  await page.getByRole('textbox', { name: 'Confirm password' }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Register' }).click();
 }
 
 export const windows = (page: Page): Locator => page.getByTestId('window');

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resetWorkspaces, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
+import { EMAIL, resetWorkspaces, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
 
 const AGENTS = (page: Page) => page.locator('[data-testid="open-app"]', { hasText: 'Agents' });
 
@@ -15,7 +15,7 @@ async function openAgents(page: Page): Promise<string> {
 async function expectAgentsSignedIn(page: Page, id: string) {
   const frame = frameOf(page, id);
   await expect(frame.getByRole('heading', { name: 'Agents' }).first()).toBeVisible();
-  await expect(frame.getByText('test@example.com')).toBeVisible();
+  await expect(frame.getByText(EMAIL)).toBeVisible();
   await expect(frame.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 }
 
@@ -144,6 +144,6 @@ test('a window stays signed in past one token lifetime', async ({ page }) => {
   const token = response.request().headers().authorization.replace('Bearer ', '');
   const exp = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp;
   expect(exp * 1000).toBeGreaterThan(Date.now());
-  await expect(frameOf(page, id).getByText('test@example.com')).toBeVisible();
+  await expect(frameOf(page, id).getByText(EMAIL)).toBeVisible();
   await expect(frameOf(page, id).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });

@@ -55,6 +55,19 @@ once after `graphcore infra up`, beside `graphcore db create`. For the host
 (non-Docker) dev loop, debug mode, `graphcore startapp`, and everything
 else, see `graphcore docs distro/readme`.
 
+## Browser specs
+
+With gc on 8042/3042 and the mock (`mocks/connection/README.md`) on 8043/3043:
+
+```bash
+npm run test:integration                     # Playwright, headless
+INTEGRATION_SLOW=1 npm run test:integration  # adds the token-lifetime specs (~6 min each)
+```
+
+They sign in as `integration@example.com`, registering it in the local realm
+on the first run, and reset its workspaces before each spec. Don't use that
+account by hand.
+
 ## Agent Skills
 
 `.agents/skills/graphcore-*/` and `.claude/skills/graphcore-*/` are
