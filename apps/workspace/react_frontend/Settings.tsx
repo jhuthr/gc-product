@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useEntity } from '@graphcore/react-kernel';
+import { useState } from 'react';
+import { UserMenu, useEntity } from '@graphcore/react-kernel';
 
 import { WorkspaceStrategies } from './generated/strategies';
 import {
@@ -10,13 +10,11 @@ import {
 const section = 'space-y-2 border-t border-gray-200 pt-4';
 const quiet = 'rounded px-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800 disabled:opacity-30';
 
-/** A workspace's name, apps and shortcuts, and the connections its catalog reaches. */
+/** A workspace's apps, shortcuts and the connections its catalog reaches, and the person's account. */
 export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; onClose: () => void }) {
   const { catalog, run } = useShell();
-  const [name, setName] = useState(workspace.name);
   const [problem, setProblem] = useState<string | null>(null);
   const focused = useEntity(workspace.focused_window_id) as WindowEntity | null;
-  useEffect(() => setName(workspace.name), [workspace.name]);
 
   const update = (params: Parameters<typeof WorkspaceStrategies.updateWorkspace>[1]) =>
     run(WorkspaceStrategies.updateWorkspace(workspace.entity_id, params)).then(() => setProblem(null), (e) => setProblem(errorText(e)));
@@ -38,19 +36,16 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
 
   return (
     <aside aria-label="Workspace settings" data-testid="settings"
-      className="absolute bottom-24 right-3 top-3 z-20 w-80 space-y-4 overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-xl">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">Settings</h2>
+      className="absolute bottom-24 right-3 top-14 z-20 flex w-80 flex-col rounded-xl border border-gray-200 bg-white text-sm shadow-xl">
+      <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2">
+        <h2 className="flex-1 text-base font-semibold">Settings</h2>
+        <UserMenu className="-mr-1" />
         <button type="button" aria-label="Close settings" onClick={onClose} className={quiet}>×</button>
       </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       {problem && <p className="rounded bg-red-50 px-2 py-1 text-red-700">{problem}</p>}
 
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim() && name !== workspace.name) void update({ name: name.trim() }); }}>
-        <input aria-label="Workspace name" value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1 rounded border px-2 py-1" />
-        <button type="submit" disabled={!name.trim() || name === workspace.name} className="rounded bg-gray-900 px-2 text-white disabled:opacity-30">Rename</button>
-      </form>
-
-      <div className={section}>
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="font-medium">Apps</h3>
           {workspace.apps != null && <button type="button" onClick={() => void setApps(null)} className={quiet}>Reset</button>}
@@ -115,6 +110,7 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
           </ul>
         </div>
       )}
+      </div>
     </aside>
   );
 }

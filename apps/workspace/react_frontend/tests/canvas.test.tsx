@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -82,7 +82,10 @@ beforeAll(() => {
   globalThis.DOMMatrixReadOnly ??= class { m22 = 1; constructor() {} } as any;
 });
 
-afterEach(() => kernel.reset());
+afterEach(() => {
+  cleanup();
+  kernel.reset();
+});
 
 /** Which of the three windows rendered since the last check. */
 function rendered() {
@@ -129,5 +132,51 @@ describe('one window changing', () => {
 
     expect(rendered()).toEqual({ w1: false, w2: false, w3: false });
     expect(kernel.reads.get('w4')).toBeGreaterThan(0);
+  });
+});
+
+describe('focusing a window', () => {
+  const windowNode = (id: string) => document.querySelector(`[data-window="${id}"]`)!;
+  const canvasMode = () => screen.getByTestId('canvas').getAttribute('data-mode');
+
+  it('gives that window the view and its app the input, and renders no other window', async () => {
+    await canvasWithThreeWindows();
+    expect(canvasMode()).toBe('canvas');
+    expect(windowNode('w2').querySelector('[data-testid="window-content"]')!.hasAttribute('inert')).toBe(true);
+
+    await act(async () => { fireEvent.doubleClick(windowNode('w2').querySelector('[data-testid="window-shield"]')!); });
+
+    expect(canvasMode()).toBe('focus');
+    expect(windowNode('w2').hasAttribute('data-focused')).toBe(true);
+    expect(windowNode('w2').querySelector('[data-testid="window-shield"]')).toBeNull();
+    expect(windowNode('w2').querySelector('[data-testid="window-content"]')!.hasAttribute('inert')).toBe(false);
+    expect(windowNode('w1').hasAttribute('data-focused')).toBe(false);
+    expect(rendered()).toEqual({ w1: false, w2: true, w3: false });
+  });
+
+  it('ends when the window’s own button is pressed, or when the window goes away', async () => {
+    await canvasWithThreeWindows();
+    await act(async () => { fireEvent.doubleClick(windowNode('w1').querySelector('[data-testid="window-titlebar"]')!); });
+    expect(canvasMode()).toBe('focus');
+    await act(async () => { fireEvent.click(screen.getByTestId('leave-focus')); });
+    expect(canvasMode()).toBe('canvas');
+
+    await act(async () => { fireEvent.click(windowNode('w3').querySelector('[data-testid="focus-window"]')!); });
+    expect(windowNode('w3').hasAttribute('data-focused')).toBe(true);
+    await act(async () => kernel.put({ ...windowAt('w3'), deleted: true }));
+    expect(canvasMode()).toBe('canvas');
+  });
+
+  it('is where ⌃Space returns to after a look around', async () => {
+    await canvasWithThreeWindows();
+    await act(async () => { fireEvent.click(windowNode('w2').querySelector('[data-testid="focus-window"]')!); });
+
+    await act(async () => { fireEvent.keyDown(document.body, { ctrlKey: true, code: 'Space' }); });
+    expect(canvasMode()).toBe('navigate');
+    expect(screen.getByTestId('mode-indicator')).toBeTruthy();
+
+    await act(async () => { fireEvent.keyDown(document.body, { ctrlKey: true, code: 'Space' }); });
+    expect(canvasMode()).toBe('focus');
+    expect(windowNode('w2').hasAttribute('data-focused')).toBe(true);
   });
 });

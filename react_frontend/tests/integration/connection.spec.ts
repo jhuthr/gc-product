@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { api, claimsOf, lastTokenTo, resetWorkspaces, reachRenewal, useFakeClock, frameOf, openWorkspace, runStrategy, shownWorkspace, windowIds, windows } from './workspace';
+import { api, claimsOf, focusWindow, lastTokenTo, resetWorkspaces, reachRenewal, useFakeClock, frameOf, openWorkspace, runStrategy, shownWorkspace, windowIds, windowOf, windows } from './workspace';
 
 // The mock connection (mocks/connection) runs beside gc, in its realm, with an audience of its own.
 
@@ -50,21 +50,31 @@ test('opens a connection’s app in a window, signed in with no prompt', async (
   await expect(frame.getByTestId('hosted')).toHaveText('In a workspace');
   await expect(frame.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 
-  // Acting there works on the connection's own token.
+  // Acting there works on the connection's own token, once the window is focused.
+  await focusWindow(page, id);
   const title = await addNote(page, id);
 
-  // The connection's app opens another window, on its own deployment.
+  // The connection's app opens another window, on its own deployment, and focus follows it there.
   await frame.getByTestId('note').getByRole('link', { name: title }).click();
   await expect(windows(page)).toHaveCount(before.length + 2);
   const [noteWindow] = (await windowIds(page)).filter((w) => w !== id && !before.includes(w));
+  await expect(windowOf(page, noteWindow)).toHaveAttribute('data-focused', '');
   await expect(page.locator(`[data-window="${noteWindow}"]`)).toHaveAttribute('data-address', /^\/e\/[0-9a-z]{10}\/[0-9a-z]{12}$/);
   await expect(frameOf(page, noteWindow).getByTestId('note-title')).toHaveText(title);
+
+  // ⌃Space typed inside the connection's app, a page on another origin, still reaches the workspace.
+  await frameOf(page, noteWindow).getByTestId('note-title').click();
+  await page.keyboard.press('Control+Space');
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-mode', 'navigate');
+  await page.keyboard.press('Control+Space');
+  await expect(windowOf(page, noteWindow)).toHaveAttribute('data-focused', '');
 });
 
 test('a connection’s window gets a renewed token, for the connection alone', async ({ page }) => {
   await useFakeClock(page);
   const sent = lastTokenTo(page, 'http://localhost:8043');
   const id = await openNotes(page);
+  await focusWindow(page, id);
   await addNote(page, id);
   const before = sent();
   expect(before).toBeTruthy();

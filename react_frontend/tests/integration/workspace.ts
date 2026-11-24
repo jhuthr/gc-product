@@ -48,6 +48,47 @@ export async function closeAll(page: Page): Promise<void> {
   }
 }
 
+export const canvas = (page: Page): Locator => page.getByTestId('canvas');
+
+/** The window `id`, and the canvas node that carries its place and size. */
+export const windowOf = (page: Page, id: string): Locator => page.locator(`[data-window="${id}"]`);
+export const nodeOf = (page: Page, id: string): Locator => page.locator(`.react-flow__node[data-id="${id}"]`);
+
+/** Focus the window `id`: it fills the view, and only then does its app take input. */
+export async function focusWindow(page: Page, id: string): Promise<void> {
+  // Wherever the camera was left, bring the window into view first.
+  await page.getByTestId('show-all').click();
+  await windowOf(page, id).getByTestId('focus-window').click();
+  await expect(windowOf(page, id)).toHaveAttribute('data-focused', '');
+}
+
+/** Leave focus by the window's own button, back to the canvas. */
+export async function leaveFocus(page: Page): Promise<void> {
+  await page.getByTestId('leave-focus').click();
+  await expect(canvas(page)).toHaveAttribute('data-mode', 'canvas');
+}
+
+/** Drag the window `id` by its title bar, `dx` and `dy` screen pixels; `during` runs before the pointer lifts. */
+export async function dragWindow(page: Page, id: string, dx: number, dy: number, during?: () => Promise<void>): Promise<void> {
+  const box = (await windowOf(page, id).getByTestId('window-title').boundingBox())!;
+  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  // The drag starts at the first move, so that move is not part of the distance.
+  await page.mouse.move(from.x + 3, from.y);
+  await page.mouse.move(from.x + 3 + dx, from.y + dy, { steps: 10 });
+  await during?.();
+  await page.mouse.up();
+}
+
+/** Where the window `id` sits on the canvas, in canvas coordinates. */
+export async function placeOf(page: Page, id: string): Promise<{ x: number; y: number; width: number; height: number }> {
+  return nodeOf(page, id).evaluate((node: HTMLElement) => {
+    const [x, y] = (node.style.transform.match(/-?[\d.]+/g) ?? ['0', '0']).map(Number);
+    return { x, y, width: parseFloat(node.style.width), height: parseFloat(node.style.height) };
+  });
+}
+
 /** The frame of the window `id`. */
 export const frameOf = (page: Page, id: string) => page.frameLocator(`[data-window="${id}"] iframe`);
 

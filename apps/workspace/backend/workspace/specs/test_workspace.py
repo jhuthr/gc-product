@@ -108,4 +108,4 @@ async def _(w: WorkspaceDsl):
 
     agents = await ana.find('agents.Agent', key='workspace.assistant')
 
-    assert [a['name'] for a in agents] == ['Workspace assistant']
+    assert [a['name'] for a in agents] == ['Kai']

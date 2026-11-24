@@ -3,6 +3,8 @@ import { useCatalog, useWebSocketConsumer, type Catalog, type Entity } from '@gr
 
 export const WORKSPACE = 'workspace.Workspace';
 export const WINDOW = 'workspace.Window';
+/** The workspace assistant's name, as people say it. */
+export const ASSISTANT_NAME = 'Kai';
 
 export type WorkspaceEntity = Entity & {
   name: string;

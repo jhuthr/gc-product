@@ -1,0 +1,271 @@
+import { createContext, useContext } from 'react';
+import type { Node, ReactFlowInstance, Viewport } from '@xyflow/react';
+import { StrategyRequests } from '@graphcore/react-kernel';
+
+import { CanvasState } from './canvasState';
+import { WorkspaceStrategies } from './generated/strategies';
+import {
+  center, findNeighbor, findSlotAround, findSlotNear, intersects, nearestTo, panToShow, visibleRect,
+  type Direction, type Point, type Rect, type RectEntry,
+} from './layout';
+import type { LiveWindows } from './live';
+import type { Run } from './shared';
+
+export type WindowNode = Node<{ windowId: string }, 'window'>;
+
+export const ANIM_MS = 250;
+// Unbounded in effect; a literal 0 or Infinity breaks React Flow's maths.
+export const MIN_ZOOM = 0.005;
+export const MAX_ZOOM = 50;
+/** Space kept clear around a focused window. */
+export const FOCUS_INSET = 16;
+/** Leaving focus for navigate zooms out until the window takes about this share of the view. */
+export const NAVIGATE_FILL = 0.2;
+export const ZOOM_STEP = 1.6;
+export const NEW_WINDOW = { width: 1280, height: 720 };
+
+const REVEAL_MARGIN = 32;
+const NODE_WAIT_MS = 5000;
+
+export function rectOf(node: Pick<Node, 'position' | 'width' | 'height' | 'measured'>): Rect {
+  return {
+    x: node.position.x,
+    y: node.position.y,
+    width: node.width ?? node.measured?.width ?? NEW_WINDOW.width,
+    height: node.height ?? node.measured?.height ?? NEW_WINDOW.height,
+  };
+}
+
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+interface Parts {
+  workspaceId: string;
+  flow: ReactFlowInstance<WindowNode>;
+  state: CanvasState;
+  live: LiveWindows;
+  container: () => HTMLElement | null;
+  run: Run;
+}
+
+/**
+ * Everything the canvas can be asked to do. Made once per canvas, so handing
+ * it to a window never re-renders the window.
+ */
+export function createController({ workspaceId, flow, state, live, container, run }: Parts) {
+  // The camera to return to when focus ends.
+  let before: Viewport | null = null;
+  // The window navigate was entered from, opened again by ⌃Space when no other is highlighted.
+  let navigateReturn: string | null = null;
+  // The zoom chosen with + / − in navigate, used the next time it is entered from focus.
+  let navigateZoom: number | null = null;
+  let animating: ReturnType<typeof setTimeout> | undefined;
+
+  const entries = (): RectEntry[] => flow.getNodes().map((n) => ({ id: n.id, rect: rectOf(n) }));
+  const rectFor = (id: string) => entries().find((e) => e.id === id)?.rect;
+  const selectedId = () => flow.getNodes().find((n) => n.selected)?.id ?? null;
+  const size = () => ({ width: container()?.clientWidth ?? 0, height: container()?.clientHeight ?? 0 });
+
+  /** Lets window sizes move with the camera for one animation; a resize by hand must not lag. */
+  const animate = () => {
+    const el = container();
+    if (!el) return;
+    el.classList.add('gc-anim');
+    clearTimeout(animating);
+    animating = setTimeout(() => el.classList.remove('gc-anim'), ANIM_MS + 80);
+  };
+
+  const blur = () => (document.activeElement as HTMLElement | null)?.blur?.();
+
+  const viewCentre = (): Point => {
+    const bounds = container()?.getBoundingClientRect();
+    return bounds ? flow.screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }) : { x: 0, y: 0 };
+  };
+
+  const whenNode = (id: string, then: () => void, waited = 0) => {
+    if (flow.getNode(id)) then();
+    else if (waited < NODE_WAIT_MS) setTimeout(() => whenNode(id, then, waited + 50), 50);
+  };
+
+  const select = (id: string | null) => {
+    flow.setNodes((nodes) => nodes.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
+  };
+
+  /** Puts a window on top and makes it the workspace's focused one, unless it already is. */
+  const raise = (id: string) => {
+    const nodes = flow.getNodes();
+    const top = Math.max(0, ...nodes.map((n) => n.zIndex ?? 0));
+    const node = nodes.find((n) => n.id === id);
+    if (node && ((node.zIndex ?? 0) < top || nodes.filter((n) => (n.zIndex ?? 0) === top).length > 1)) {
+      run(WorkspaceStrategies.focusWindow(id)).catch(() => undefined);
+    }
+  };
+
+  const centreOn = (id: string) => {
+    const rect = rectFor(id);
+    if (rect) void flow.setCenter(center(rect).x, center(rect).y, { zoom: flow.getZoom(), duration: ANIM_MS });
+  };
+
+  /** Pans, never zooms, just far enough to show `rect`. */
+  const reveal = (rect: Rect, origin?: Rect) => {
+    const viewport = flow.getViewport();
+    const view = size();
+    if (!view.width || !view.height) return;
+    const to = panToShow(visibleRect(viewport, view), rect, REVEAL_MARGIN / viewport.zoom, origin);
+    if (to) void flow.setViewport({ x: -to.x * viewport.zoom, y: -to.y * viewport.zoom, zoom: viewport.zoom }, { duration: ANIM_MS });
+  };
+
+  const typeInto = (id: string, tries = 0) => {
+    if (state.get().focusedId !== id) return;
+    const frame = container()?.querySelector<HTMLIFrameElement>(`[data-window="${id}"] iframe`);
+    if (frame) frame.focus();
+    else if (tries < 20) setTimeout(() => typeInto(id, tries + 1), 150);
+  };
+
+  const enterFocus = (id: string) => {
+    const rect = rectFor(id);
+    if (!rect) return;
+    if (!state.get().focusedId) before = flow.getViewport();
+    navigateReturn = null;
+    animate();
+    state.set({ focusedId: id, navigating: false });
+    select(id);
+    raise(id);
+    void flow.setViewport({ x: FOCUS_INSET - rect.x, y: FOCUS_INSET - rect.y, zoom: 1 }, { duration: ANIM_MS });
+    setTimeout(() => typeInto(id), ANIM_MS + 30);
+  };
+
+  /** Leaves focus: back to the camera it was entered from, or zoomed out around the window for the arrow keys. */
+  const exitFocus = (to: 'canvas' | 'navigate' = 'canvas') => {
+    const id = state.get().focusedId;
+    if (!id) return;
+    blur();
+    animate();
+    state.set({ focusedId: null });
+    const rect = rectFor(id);
+    const view = size();
+    if (!rect) return;
+    if (to === 'navigate') {
+      const fill = view.width ? Math.min((view.width * NAVIGATE_FILL) / rect.width, (view.height * NAVIGATE_FILL) / rect.height) : 0.6;
+      void flow.setCenter(center(rect).x, center(rect).y, { zoom: navigateZoom ?? clamp(fill, MIN_ZOOM, 1), duration: ANIM_MS });
+    } else if (before && intersects(visibleRect(before, view), rect)) {
+      void flow.setViewport(before, { duration: ANIM_MS });
+    } else {
+      void flow.fitBounds(rect, { padding: 0.25, duration: ANIM_MS });
+    }
+  };
+
+  const leaveNavigate = () => {
+    navigateReturn = null;
+    state.set({ navigating: false });
+  };
+
+  /** ⌃Space. From the canvas or a focused window: navigate. In navigate: open the highlighted window. */
+  const toggleNavigate = () => {
+    const mode = state.mode;
+    if (mode === 'navigate') {
+      const target = selectedId() ?? navigateReturn;
+      leaveNavigate();
+      if (target && flow.getNode(target)) enterFocus(target);
+      return;
+    }
+    let target: string | null;
+    if (mode === 'focus') {
+      target = state.get().focusedId;
+      exitFocus('navigate');
+      navigateReturn = target;
+    } else {
+      navigateReturn = null;
+      target = selectedId() ?? nearestTo(viewCentre(), entries());
+      if (target) centreOn(target);
+    }
+    blur();
+    if (target) select(target);
+    state.set({ navigating: true });
+  };
+
+  const move = (dir: Direction) => {
+    const all = entries();
+    const from = all.find((e) => e.id === selectedId());
+    const next = from ? findNeighbor(from.rect, all.filter((e) => e !== from), dir) : nearestTo(viewCentre(), all);
+    if (!next) return;
+    select(next);
+    centreOn(next);
+  };
+
+  const zoomBy = (dir: 1 | -1, remember = false) => {
+    const zoom = clamp(flow.getZoom() * (dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP), MIN_ZOOM, MAX_ZOOM);
+    if (remember) navigateZoom = zoom;
+    void flow.zoomTo(zoom, { duration: ANIM_MS });
+  };
+
+  /**
+   * Opens a window where there is room: beside the window it was opened from,
+   * else in the middle of the view. Opened from the focused window, it takes
+   * focus.
+   */
+  const open = async (address: string, title?: string, originId?: string): Promise<string> => {
+    const all = entries();
+    const origin = originId ? all.find((e) => e.id === originId)?.rect : undefined;
+    const obstacles = [...all.map((e) => e.rect), ...state.get().ghosts.map((g) => g.rect)];
+    const rect = origin ? findSlotNear(origin, NEW_WINDOW, obstacles) : findSlotAround(viewCentre(), NEW_WINDOW, obstacles);
+    const key = `${Date.now()}:${Math.random()}`;
+    const drop = () => state.set({ ghosts: state.get().ghosts.filter((g) => g.key !== key) });
+    const follows = originId !== undefined && state.get().focusedId === originId;
+    state.set({ ghosts: [...state.get().ghosts, { key, rect, label: title ?? '' }] });
+    setTimeout(drop, NODE_WAIT_MS);
+    if (!state.get().focusedId) reveal(rect, origin);
+    try {
+      const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address, title, ...rect }));
+      whenNode(opened.window_id, () => {
+        drop();
+        if (follows && state.get().focusedId === originId) enterFocus(opened.window_id);
+        else if (!state.get().focusedId) select(opened.window_id);
+      });
+      return opened.window_id;
+    } catch (error) {
+      drop();
+      throw error;
+    }
+  };
+
+  const close = (id: string) => {
+    if (state.get().focusedId === id) exitFocus();
+    run(StrategyRequests.deleteEntity(id)).catch(() => undefined);
+  };
+
+  const moved = (id: string, to: Partial<Rect>) => {
+    run(WorkspaceStrategies.moveWindow(id, to)).catch(() => undefined);
+  };
+
+  /** The windows on the canvas changed: a focused window that is gone ends focus. */
+  const windowsChanged = (ids: Set<string>) => {
+    const id = state.get().focusedId;
+    if (!id || ids.has(id)) return;
+    state.set({ focusedId: null });
+    if (before) void flow.setViewport(before, { duration: ANIM_MS });
+  };
+
+  return {
+    workspaceId, state, live, entries, select, raise, enterFocus, exitFocus, leaveNavigate, toggleNavigate, move, zoomBy,
+    open, close, moved, windowsChanged,
+    toggleFocus: (id: string) => (state.get().focusedId === id ? exitFocus() : enterFocus(id)),
+    openSelected: () => {
+      const id = selectedId();
+      if (!id) return;
+      leaveNavigate();
+      enterFocus(id);
+    },
+    resetZoom: () => void flow.zoomTo(1, { duration: ANIM_MS }),
+    showAll: () => void flow.fitView({ padding: 0.2, maxZoom: 1, duration: ANIM_MS }),
+  };
+}
+
+export type CanvasController = ReturnType<typeof createController>;
+
+export const CanvasContext = createContext<CanvasController | null>(null);
+
+export function useCanvas(): CanvasController {
+  const canvas = useContext(CanvasContext);
+  if (!canvas) throw new Error('useCanvas needs a Canvas above it');
+  return canvas;
+}

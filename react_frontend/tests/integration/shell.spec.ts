@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { myWorkspaces, openWorkspace, resetWorkspaces, runStrategy, shownWorkspace, windows } from './workspace';
+import { openWorkspace, resetWorkspaces, windows } from './workspace';
 
 const dockApp = (page: Page, label: string) => page.getByRole('navigation', { name: 'Dock' }).locator('[data-testid="open-app"]', { hasText: label });
 
@@ -49,32 +49,69 @@ test('a shortcut opens the page it was made from', async ({ page }) => {
   expect(new Set(addresses).size).toBe(1);
 });
 
-test('renames the workspace, and switches to a new one and back', async ({ page }) => {
-  await dockApp(page, 'Agents').click();
-  await expect(windows(page)).toHaveCount(1);
-  const first = await shownWorkspace(page);
-
-  await openSettings(page);
-  await page.getByLabel('Workspace name').fill('Studio');
-  await page.getByRole('button', { name: 'Rename' }).click();
+test('the workspace is renamed in place, and the name is kept', async ({ page }) => {
+  await expect(page.getByTestId('switcher')).toHaveCount(0);
+  await page.getByTestId('workspace-name').click();
+  await page.getByTestId('workspace-name-input').fill('Studio');
+  await page.getByTestId('workspace-name-input').press('Enter');
   await expect(page.getByTestId('workspace-name')).toContainText('Studio');
 
+  // Esc leaves the name as it was.
   await page.getByTestId('workspace-name').click();
-  await page.getByLabel('New workspace name').fill('Second');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
-  await expect(page.getByTestId('workspace-name')).toContainText('Second');
-  await expect(windows(page)).toHaveCount(0);
+  await page.getByTestId('workspace-name-input').fill('Not this');
+  await page.getByTestId('workspace-name-input').press('Escape');
+  await expect(page.getByTestId('workspace-name')).toContainText('Studio');
 
   await page.reload();
-  await expect(page.getByTestId('workspace-name')).toContainText('Second');
-
-  await page.getByTestId('workspace-name').click();
-  await page.getByTestId('switch-workspace').filter({ hasText: 'Studio' }).click();
   await expect(page.getByTestId('workspace-name')).toContainText('Studio');
-  await expect(windows(page)).toHaveCount(1);
+});
 
-  expect(await shownWorkspace(page)).toBe(first);
-  expect(await myWorkspaces(page)).toHaveLength(2);
+test('the account and sign-out are behind the settings button', async ({ page }) => {
+  await expect(page.getByRole('button', { name: /integration@example\.com/ })).toHaveCount(0);
+  await openSettings(page);
+  await page.getByTestId('settings').getByRole('button', { name: /integration@example\.com/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Logout' })).toBeVisible();
+  await page.getByTestId('open-settings').click();
+  await expect(page.getByTestId('settings')).toHaveCount(0);
+});
+
+test('Kai opens beside the canvas, resizes from its edge, and closes from itself', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.getByTestId('open-assistant').click();
+  const panel = page.getByTestId('assistant');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByPlaceholder('Message Kai')).toBeVisible();
+  const before = (await panel.boundingBox())!.width;
+
+  const edge = (await page.getByTestId('assistant-resize').boundingBox())!;
+  const y = edge.y + 200;
+  await page.mouse.move(edge.x + edge.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(edge.x - 150, y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(Math.round(before + 150 + edge.width / 2));
+  const wider = (await panel.boundingBox())!.width;
+
+  await page.getByTestId('close-assistant').click();
+  await expect(panel).toHaveCount(0);
+  // It comes back at the width it was left at, after a reload too.
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.getByTestId('open-assistant').click();
+  await expect.poll(async () => (await page.getByTestId('assistant').boundingBox())!.width).toBeCloseTo(wider, 0);
+
+  // Dragged nearly shut, it closes.
+  const again = (await page.getByTestId('assistant-resize').boundingBox())!;
+  await page.mouse.move(again.x + again.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(again.x + wider - 100, y, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('assistant')).toHaveCount(0);
+
+  await page.getByTestId('open-assistant').click();
+  await expect(page.getByTestId('assistant')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await expect(page.getByTestId('assistant')).toHaveCount(0);
 });
 
 test('loads at most eight windows, the most recently focused', async ({ page }) => {

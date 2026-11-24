@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
-import { WorkspaceStrategies } from './generated/strategies';
-import { errorText, labelOf, shownApps, useFlash, useShell, type AppEntry, type WorkspaceEntity } from './shared';
+import { useCanvas } from './controller';
+import { ASSISTANT_NAME, errorText, labelOf, shownApps, useFlash, useShell, type AppEntry, type WorkspaceEntity } from './shared';
 
 function Icon({ entry }: { entry: AppEntry }) {
   if (entry.icon) return <img src={entry.icon} alt="" className="h-8 w-8 rounded-lg" />;
@@ -13,19 +13,19 @@ function Icon({ entry }: { entry: AppEntry }) {
 }
 
 /** The workspace's apps and shortcuts; each opens a window. */
-export function Dock({ workspace, onSettings, onAssistant, assistantOpen }: {
+export function Dock({ workspace, onAssistant, assistantOpen }: {
   workspace: WorkspaceEntity;
-  onSettings: () => void;
   onAssistant: () => void;
   assistantOpen: boolean;
 }) {
-  const { catalog, run } = useShell();
+  const { catalog } = useShell();
+  const canvas = useCanvas();
   const [flash, setFlash] = useFlash();
   const apps = shownApps(catalog, workspace);
 
   const open = useCallback((address: string, title: string) => {
-    run(WorkspaceStrategies.openWindow(workspace.entity_id, { address, title })).catch((error) => setFlash(errorText(error)));
-  }, [run, workspace.entity_id, setFlash]);
+    canvas.open(address, title).catch((error) => setFlash(errorText(error)));
+  }, [canvas, setFlash]);
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex flex-col items-center gap-2">
@@ -51,15 +51,10 @@ export function Dock({ workspace, onSettings, onAssistant, assistantOpen }: {
           </button>
         ))}
         <span className="mx-1 h-10 w-px self-center bg-gray-200" />
-        <button type="button" aria-label="Workspace assistant" aria-pressed={assistantOpen} data-testid="open-assistant" onClick={onAssistant}
-          className={`flex w-14 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs hover:bg-gray-100 ${assistantOpen ? 'text-gray-900' : 'text-gray-500'}`}>
+        <button type="button" aria-label={assistantOpen ? `Hide ${ASSISTANT_NAME}` : `Ask ${ASSISTANT_NAME}`} aria-pressed={assistantOpen} data-testid="open-assistant" onClick={onAssistant}
+          className={`flex w-14 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs hover:bg-gray-100 ${assistantOpen ? 'bg-gray-100 text-gray-900' : 'text-gray-500'}`}>
           <span className="flex h-8 w-8 items-center justify-center text-lg">✦</span>
-          <span>Assistant</span>
-        </button>
-        <button type="button" aria-label="Workspace settings" data-testid="open-settings" onClick={onSettings}
-          className="flex w-12 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs text-gray-500 hover:bg-gray-100">
-          <span className="flex h-8 w-8 items-center justify-center text-lg">⚙</span>
-          <span>Settings</span>
+          <span>{ASSISTANT_NAME}</span>
         </button>
       </nav>
     </div>

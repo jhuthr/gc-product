@@ -3,6 +3,7 @@ import { useEntity } from '@graphcore/react-kernel';
 
 import { addressOn, placeOf, webUrlOf } from './addresses';
 import { FrameChannel, HOST_COMMANDS, PROTOCOL } from './bridge';
+import { HOST_KEYS } from './keyboard';
 import { WorkspaceStrategies } from './generated/strategies';
 import { useShell, type WindowEntity } from './shared';
 import { expiryOf, useTokens, type Token } from './tokens';
@@ -23,7 +24,14 @@ interface Frame {
  * deployment; after that the window's page changes by `gc/navigate`, so the
  * framed app keeps its state.
  */
-export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId }: { windowId: string; workspaceId: string | null }) {
+export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, open, onLeader }: {
+  windowId: string;
+  workspaceId: string | null;
+  /** Opens a window for the framed app and answers its id; the canvas places it. Without one, the workspace's own placement applies. */
+  open?: (address: string) => Promise<string>;
+  /** ⌃Space pressed inside the framed app. Without one, the app keeps the key. */
+  onLeader?: () => void;
+}) {
   const win = useEntity(windowId) as WindowEntity | null;
   const { catalog, run } = useShell();
   const tokens = useTokens();
@@ -82,15 +90,18 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId }: 
     bridge.handle('gc/initialize', async (params) => {
       framedCommands.current = Array.isArray(params?.commands) ? params.commands : [];
       const { token, expires_at } = await tokenFor(false);
-      return { protocol: PROTOCOL, commands: HOST_COMMANDS, token, expires_at: expires_at || expiryOf(token) };
+      return { protocol: PROTOCOL, commands: HOST_COMMANDS, keys: onLeader ? HOST_KEYS : [], token, expires_at: expires_at || expiryOf(token) };
+    });
+    bridge.handle('gc/notifications/key', (params) => {
+      if (params?.code === HOST_KEYS[0].code && params?.ctrl === true) onLeader?.();
     });
     bridge.handle('gc/token', () => tokenFor(true));
     bridge.handle('gc/open', async (params) => {
       if (typeof params?.address !== 'string' || !params.address.startsWith('/')) throw new Error('gc/open needs an address');
       if (!workspaceId) throw new Error('This window is not in a workspace');
-      const opened = await run<{ window_id: string }>(
-        WorkspaceStrategies.openWindow(workspaceId, { address: addressOn(frame.backendId, params.address) }),
-      );
+      const address = addressOn(frame.backendId, params.address);
+      if (open) return { window_id: await open(address) };
+      const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address }));
       return { window_id: opened.window_id };
     });
     bridge.handle('gc/notifications/navigated', (params) => {
@@ -111,7 +122,7 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId }: 
       bridge.dispose();
       if (channel.current === bridge) channel.current = null;
     };
-  }, [frame, tokens, run, windowId, workspaceId]);
+  }, [frame, tokens, run, windowId, workspaceId, open, onLeader]);
 
   const previous = useRef(address);
   useEffect(() => {

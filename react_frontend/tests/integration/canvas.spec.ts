@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { claimsOf, EMAIL, resetWorkspaces, sessionToken, reachRenewal, useFakeClock, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
+import { claimsOf, dragWindow, EMAIL, resetWorkspaces, sessionToken, reachRenewal, useFakeClock, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
 
 const AGENTS = (page: Page) => page.locator('[data-testid="open-app"]', { hasText: 'Agents' });
 
@@ -38,10 +38,7 @@ test('keeps a moved window where it was left', async ({ page }) => {
   const titlebar = page.locator(`[data-window="${id}"] .gc-window-titlebar`);
   const before = (await titlebar.boundingBox())!;
 
-  await page.mouse.move(before.x + 40, before.y + before.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(before.x + 240, before.y + 140, { steps: 10 });
-  await page.mouse.up();
+  await dragWindow(page, id, 200, 140);
   await expect.poll(async () => (await titlebar.boundingBox())!.x).toBeGreaterThan(before.x + 150);
   const moved = (await titlebar.boundingBox())!;
   // The move is written when the drag ends; give it a moment before reloading.
@@ -102,10 +99,7 @@ test('another tab follows: a move, and a page set elsewhere', async ({ page, con
 
   const titlebar = page.locator(`[data-window="${id}"] .gc-window-titlebar`);
   const box = (await titlebar.boundingBox())!;
-  await page.mouse.move(box.x + 40, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 340, box.y + 60, { steps: 10 });
-  await page.mouse.up();
+  await dragWindow(page, id, 300, 60);
   const there = other.locator(`[data-window="${id}"] .gc-window-titlebar`);
   await expect.poll(async () => (await there.boundingBox())!.x).toBeGreaterThan(box.x + 250);
 

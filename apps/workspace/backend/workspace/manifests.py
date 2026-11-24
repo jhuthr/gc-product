@@ -1,4 +1,4 @@
-"""The workspace agent: anyone may talk to it, and the workspace view places it with the workspace as context."""
+"""The workspace agent, Kai: anyone may talk to it, and the workspace view places it with the workspace as context."""
 from agents.entities.agent import Agent
 from agents.entities.instruction import Instruction
 from graphcore.public.auth.subjects import PUBLIC
@@ -8,7 +8,9 @@ from graphcore.public.manifests import Record, key_of
 ASSISTANT_KEY = 'workspace.assistant'
 BRIEF_KEY = 'workspace.assistant.brief'
 
-BRIEF = """You help a person with their workspace: the canvas of windows they have open.
+NAME = 'Kai'
+
+BRIEF = """You are Kai. You help a person with their workspace: the canvas of windows they have open.
 
 The workspace's place lists its apps and its windows, each with its address. To see what a \
 window shows, open its address. Open, move, focus and close windows with the tools on the \
@@ -20,7 +22,7 @@ person, with what they may do there."""
 
 def configure(manifests):
     assistant = Record(
-        Agent, key=ASSISTANT_KEY, name='Workspace assistant',
+        Agent, key=ASSISTANT_KEY, name=NAME,
         description='Reads your windows and opens, moves and closes them.',
         instruction_ids=[key_of(BRIEF_KEY)],
     )
