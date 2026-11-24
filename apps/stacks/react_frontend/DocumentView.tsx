@@ -75,7 +75,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   };
 
   return (
-    <article className="flex w-full flex-col gap-5 px-6 py-6 lg:px-8">
+    <article className="@container flex w-full flex-col gap-5 px-6 py-6 @3xl:px-8">
       <div className="flex flex-wrap items-center gap-3">
         <Title doc={doc} />
         <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
@@ -100,7 +100,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         </div>
       </div>
       {sharing && <ShareDialog entityId={doc.entity_id} name={doc.title || 'Untitled'} onClose={() => setSharing(false)} />}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
         {state.mode === 'edit'
           ? <Editor doc={doc} onSelect={setPending} />
           : <Reading doc={doc} threads={shown} active={active} setActive={setActive} composing={composing} onSelect={setPending} />}
@@ -360,10 +360,10 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
   const height = Math.max(0, ...Object.entries(tops).map(([id, top]) =>
     top + ((column.current?.querySelector(`[data-card="${id}"]`) as HTMLElement | null)?.offsetHeight ?? 0)));
   const place = (id: string) => (positioned && tops[id] !== undefined
-    ? { className: 'lg:absolute lg:inset-x-0', style: { top: tops[id] } } : { className: '', style: undefined });
+    ? { className: '@3xl:absolute @3xl:inset-x-0', style: { top: tops[id] } } : { className: '', style: undefined });
 
   return (
-    <aside aria-label="Comments" ref={column} className="relative flex min-w-0 flex-col gap-2.5" style={positioned ? { minHeight: height } : undefined}>
+    <aside aria-label="Comments" ref={column} className="relative flex min-w-0 flex-col gap-2.5 @3xl:min-h-(--margin-height)" style={positioned ? ({ '--margin-height': `${height}px` } as React.CSSProperties) : undefined}>
       {composing && (
         <div data-card={COMPOSING} {...place(COMPOSING)}><Composer doc={doc} quote={composing} close={closeComposer} /></div>
       )}

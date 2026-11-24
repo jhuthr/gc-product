@@ -15,6 +15,8 @@ import { installedApps } from './generated/installedApps';
 const config = {
   apiUrl: import.meta.env.VITE_API_URL ?? window.location.origin,
   wsUrl: import.meta.env.VITE_WS_URL ?? window.location.host,
+  // Every routed page can open a pane showing what an agent reads at its address.
+  agentMirror: true,
 };
 
 // Views: `baseViews` (the framework's generic views, including
