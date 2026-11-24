@@ -249,9 +249,14 @@ def configure(policy):
 `CreateComment` infers what it creates from its target:
 
 - **A document:** a thread. `quote` is required: the strategy finds it in
-  the body at `base_version` (the current body when omitted) and fails
-  when it does not occur there. When it occurs more than once, `start`
-  picks the occurrence.
+  the current body and fails with `Conflict` when it does not occur there.
+  When it occurs more than once, `start` picks the nearest occurrence;
+  without `start`, an ambiguous quote fails with `Conflict` naming the
+  count, as an ambiguous edit does. Documents keep no version history, so a
+  `base_version` other than the current version fails with `Conflict`
+  rather than being looked up.
+- Offsets (`start` here and in anchors) count code points, not bytes or
+  UTF-16 units, so the server and the web client agree on text with emoji.
 - **A thread:** a reply inside it.
 - **A reply:** a reply inside the reply's thread. Threads are one level
   deep.
@@ -272,9 +277,15 @@ A thread's `anchor`:
   never writes comments.
 - A client places an anchor in the current body by resolution, in order:
   1. `prefix + quote + suffix` occurs exactly: that occurrence.
-  2. `quote` occurs: the occurrence nearest `start`.
-  3. A fuzzy match of `quote` near `start`, within an edit-distance bound.
-  4. Otherwise the thread is detached.
+  2. `prefix` and `suffix` still occur with text between them within the
+     bound of `quote`: that text, the whole edited passage. This comes
+     before step 3 so an edit inside the passage does not move the thread to
+     the same words elsewhere in the document.
+  3. `quote` occurs: the occurrence nearest `start`.
+  4. A fuzzy match of `quote` near `start`, widened to whole words.
+  5. Otherwise the thread is detached.
+- The edit-distance bound is two fifths of the quote's length, at least 1:
+  "30 days" becoming "30 calendar days" stays attached.
 - Resolution is a pure function of the anchor and the body. Stacks ships it
   for the web client and for agent views, both tested against the same
   fixtures.
@@ -343,7 +354,8 @@ two side by side for the editor to merge and save against the new version.
 | Agent view | Default for | Render | Tools |
 | --- | --- | --- | --- |
 | `stacks.home` | — | My stacks, and the stacks and documents shared with me, as places | `create_stack(name, description?)` |
-| `stacks.stack` | `Stack` | Description, folder outline, documents as places | `create_document(title, body?, folder?)`, `create_folder(name, parent?)` |
+| `stacks.stack` | `Stack` | Description, folder outline, documents as places | `create_document(title, body?, folder?)`, `create_folder(name, parent?)`, `update_stack(name?, description?)` |
+| `stacks.folder` | `Folder` | Where it is, its outline | `create_document(title, body?, folder?)`, `create_folder(name, parent?)`, `rename_folder(name)` |
 | `stacks.document` | `Document` | Title, version, body, open threads with their quotes | `update_document(edits? or body?, base_version?, title?)`, `comment(body, quote)` |
 | `stacks.thread` | `Comment` | The quote, the thread and its replies | `reply(body)`, `update_comment(body?, resolved?)` |
 
@@ -471,3 +483,9 @@ graphcore api list-entities --type-ids stacks.Document \
 - **Permission-aware controls.** Views offer every action and rely on the
   kernel's refusal, because a client cannot ask which strategies it may
   run on an entity. Whether the kernel answers that question is undecided.
+- **No team container in gc yet.** A shared stack lives inside another
+  app's container, and gc has no shareable type that can hold one: the
+  workspace is personal. Until one exists, every stack in gc is personal
+  and shared by grants on it, and the Team handbook example has no test.
+  A team or project type in gc, with `can_contain` admitting `Stack`, is
+  what turns it on.

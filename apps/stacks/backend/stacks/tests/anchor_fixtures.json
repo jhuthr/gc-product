@@ -128,6 +128,22 @@
     }
   },
   {
+    "name": "short quote edited inside, context intact: the whole edited passage",
+    "anchor": {
+      "quote": "reimbursed within 30 days",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": " of submission. Meals are reimbu",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 calendar days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 32,
+      "end": 66,
+      "match": "fuzzy"
+    }
+  },
+  {
     "name": "passage removed: detached",
     "anchor": {
       "quote": "reimbursed within 30 days of submission",

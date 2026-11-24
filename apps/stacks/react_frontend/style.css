@@ -2,3 +2,29 @@
    `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
    root — the project's Tailwind compilation (not this package's) scans it. */
 @source "./";
+
+/* Rendered Markdown in a document, on the shared tokens (docs/APP_STYLING.md). */
+.stacks-prose { color: var(--color-fg); font-size: 0.9375rem; line-height: 1.7; overflow-wrap: anywhere; }
+.stacks-prose > * + * { margin-top: 0.75em; }
+.stacks-prose h1, .stacks-prose h2, .stacks-prose h3, .stacks-prose h4 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; text-wrap: balance; }
+.stacks-prose h1 { font-size: 1.375rem; margin-top: 0.5em; }
+.stacks-prose h2 { font-size: 1.125rem; margin-top: 1.4em; }
+.stacks-prose h3 { font-size: 1rem; margin-top: 1.2em; }
+.stacks-prose a { text-decoration: underline; text-underline-offset: 2px; }
+.stacks-prose ul { list-style: disc; padding-left: 1.4em; }
+.stacks-prose ol { list-style: decimal; padding-left: 1.4em; }
+.stacks-prose li + li { margin-top: 0.25em; }
+.stacks-prose blockquote { border-left: 2px solid var(--color-line); padding-left: 0.9em; color: var(--color-muted); }
+.stacks-prose code { font-family: var(--font-mono); font-size: 0.875em; background: var(--color-surface-2); border-radius: 4px; padding: 0.1em 0.3em; }
+.stacks-prose pre { background: var(--color-surface-2); border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 0.75em 1em; overflow-x: auto; }
+.stacks-prose pre code { background: none; padding: 0; }
+.stacks-prose table { display: block; overflow-x: auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.stacks-prose th, .stacks-prose td { border: 1px solid var(--color-line); padding: 0.35em 0.7em; text-align: left; }
+.stacks-prose th { background: var(--color-surface-2); font-weight: 600; }
+.stacks-prose hr { border: 0; border-top: 1px solid var(--color-line); }
+.stacks-prose input[type='checkbox'] { margin-right: 0.4em; }
+
+/* A thread's passage: a neutral wash, darker for the thread in focus. */
+.stacks-prose mark { background: color-mix(in srgb, var(--color-fg) 10%, transparent); color: inherit; border-radius: 2px; cursor: pointer; }
+.stacks-prose mark mark { background: color-mix(in srgb, var(--color-fg) 16%, transparent); }
+.stacks-prose mark.stacks-mark-active { background: color-mix(in srgb, var(--color-fg) 24%, transparent); }

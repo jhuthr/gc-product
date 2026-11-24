@@ -65,6 +65,41 @@ def _whole_words(body: str, start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
+def distance(a: str, b: str) -> int:
+    """Levenshtein distance."""
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i]
+        for j in range(1, len(b) + 1):
+            cur.append(min(prev[j - 1] + (a[i - 1] != b[j - 1]), prev[j] + 1, cur[j - 1] + 1))
+        prev = cur
+    return prev[-1]
+
+
+def _between_context(body: str, anchor: dict) -> Optional[tuple[int, int]]:
+    """The passage between the anchor's unchanged prefix and suffix, when it is
+    within `fuzzy_bound` of the quote: an edit inside the passage keeps all of it."""
+    quote, near = anchor['quote'], anchor['start']
+    prefix, suffix = anchor.get('prefix', ''), anchor.get('suffix', '')
+    if not prefix and not suffix:
+        return None
+    bound = fuzzy_bound(quote)
+    starts = [p + len(prefix) for p in occurrences(body, prefix)] if prefix else [0]
+    best = None
+    for start in starts:
+        if suffix:
+            end = body.find(suffix, start)
+            if end == -1:
+                continue
+        else:
+            end = len(body)
+        if end - start > len(quote) + bound or distance(body[start:end], quote) > bound:
+            continue
+        if best is None or (abs(start - near), start) < (abs(best[0] - near), best[0]):
+            best = (start, end)
+    return best
+
+
 def _fuzzy(text: str, quote: str, offset: int, near: int) -> Optional[tuple[int, int, int]]:
     """The substring of `text` closest to `quote` by edit distance, within
     `fuzzy_bound`, as (distance, start, end) shifted by `offset`."""
@@ -88,13 +123,18 @@ def _fuzzy(text: str, quote: str, offset: int, near: int) -> Optional[tuple[int,
 
 def resolve(anchor: dict, body: str) -> Optional[dict]:
     """Where `anchor` sits in `body`: `{start, end, match}` with `match` one of
-    `exact`, `quote` or `fuzzy`, or None when the thread is detached."""
+    `exact`, `quote` or `fuzzy`, or None when the thread is detached. In order:
+    the quote in its context; the edited passage between its unchanged context;
+    the quote nearest its old offset; the closest fuzzy match near it."""
     quote, near = anchor['quote'], anchor['start']
     prefix, suffix = anchor.get('prefix', ''), anchor.get('suffix', '')
     found = occurrences(body, prefix + quote + suffix)
     if found:
         at = _nearest([f + len(prefix) for f in found], near)
         return {'start': at, 'end': at + len(quote), 'match': 'exact'}
+    between = _between_context(body, anchor)
+    if between is not None:
+        return {'start': between[0], 'end': between[1], 'match': 'fuzzy'}
     found = occurrences(body, quote)
     if found:
         at = _nearest(found, near)
