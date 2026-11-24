@@ -43,6 +43,13 @@
   --color-app-harbor: #416A79;
   --color-app-cobalt: #4060A7;
   --color-app-none: #6E6E6A;
+  /* Text on an app hue. */
+  --color-on-app: #FFFFFF;
+
+  /* An app's accent inside its own frame: its hue, set on the app's root
+     (`--color-accent: var(--color-app-ember)`). Neutral until an app sets it. */
+  --color-accent: var(--color-fg);
+  --color-on-accent: var(--color-on-fg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -70,5 +77,6 @@
     --color-app-harbor: #7EC4D3;
     --color-app-cobalt: #9BB7EF;
     --color-app-none: #A3A39E;
+    --color-on-app: #121212;
   }
 }

@@ -3,15 +3,18 @@ FROM python:3.14-slim
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
+# nodejs and npm: Diagrams' syntax check runs Mermaid's parser in Node.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential libpq-dev \
+        build-essential libpq-dev nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt backend/requirements.txt
 # requirements.txt installs each app's backend package (`-e ./apps/<name>/backend`),
 # and with it the app's dependencies.
 COPY apps/ apps/
-RUN pip install --no-cache-dir -r backend/requirements.txt
+COPY packages/ packages/
+RUN pip install --no-cache-dir -r backend/requirements.txt \
+    && npm ci --omit=dev --prefix apps/diagrams/checker && npm cache clean --force
 
 # Root context: backend/ (the Django tree) plus apps/*/backend/ (app
 # packages Django imports) - not react_frontend/ or apps/*/react_frontend/,

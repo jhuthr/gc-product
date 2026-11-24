@@ -1,0 +1,25 @@
+{
+  "name": "diagrams-frontend",
+  "private": true,
+  "type": "module",
+  "graphcore": {
+    "app": "diagrams"
+  },
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./style.css": "./style.css"
+  },
+  "dependencies": {
+    "mermaid": "11.4.1"
+  },
+  "devDependencies": {
+    "type-fest": "4.41.0"
+  },
+  "peerDependencies": {
+    "@graphcore/react-kernel": ">=0.5.2 <1",
+    "react": "^19.2.5",
+    "react-router-dom": ">=7.0.0"
+  }
+}

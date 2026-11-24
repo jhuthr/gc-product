@@ -1,0 +1,254 @@
+[
+  {
+    "name": "unchanged body: exact",
+    "anchor": {
+      "quote": "reimbursed within 30 days of submission",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": ". Meals are reimbursed within 30",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 32,
+      "end": 71,
+      "match": "exact"
+    }
+  },
+  {
+    "name": "same quote twice: the context picks the first",
+    "anchor": {
+      "quote": "reimbursed within 30 days",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": " of submission. Meals are reimbu",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 32,
+      "end": 57,
+      "match": "exact"
+    }
+  },
+  {
+    "name": "same quote twice: the context picks the second",
+    "anchor": {
+      "quote": "reimbursed within 30 days",
+      "prefix": "0 days of submission. Meals are ",
+      "suffix": " as well, up to the daily limit.",
+      "start": 83,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 83,
+      "end": 108,
+      "match": "exact"
+    }
+  },
+  {
+    "name": "text inserted before: exact, shifted",
+    "anchor": {
+      "quote": "reimbursed within 30 days of submission",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": ". Meals are reimbursed within 30",
+      "start": 32,
+      "version": 3
+    },
+    "body": "Intro paragraph added on top.\n\n# Expenses\n\nTravel expenses are reimbursed within 30 days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 63,
+      "end": 102,
+      "match": "exact"
+    }
+  },
+  {
+    "name": "context edited, quote intact: quote",
+    "anchor": {
+      "quote": "reimbursed within 30 days of submission",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": ". Meals are reimbursed within 30",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nExpenses for trips are reimbursed within 30 days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 35,
+      "end": 74,
+      "match": "quote"
+    }
+  },
+  {
+    "name": "context gone, quote twice: the occurrence nearest start",
+    "anchor": {
+      "quote": "reimbursed within 30 days",
+      "prefix": "0 days of submission. Meals are ",
+      "suffix": " as well, up to the daily limit.",
+      "start": 83,
+      "version": 3
+    },
+    "body": "# Expenses\n\nreimbursed within 30 days of submission. Meals are reimbursed within 30 days.\n\n## Travel\n",
+    "expect": {
+      "start": 63,
+      "end": 88,
+      "match": "quote"
+    }
+  },
+  {
+    "name": "quote edited: fuzzy",
+    "anchor": {
+      "quote": "reimbursed within 30 days of",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": " submission. Meals are reimburse",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 calendar days after submission. Meals are covered, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 32,
+      "end": 61,
+      "match": "fuzzy"
+    }
+  },
+  {
+    "name": "the TDD's example: 30 days becomes 30 calendar days",
+    "anchor": {
+      "quote": "reimbursed within 30 days of submission",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": ". Meals are reimbursed within 30",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 calendar days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 32,
+      "end": 80,
+      "match": "fuzzy"
+    }
+  },
+  {
+    "name": "short quote edited inside, context intact: the whole edited passage",
+    "anchor": {
+      "quote": "reimbursed within 30 days",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": " of submission. Meals are reimbu",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nTravel expenses are reimbursed within 30 calendar days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 32,
+      "end": 66,
+      "match": "fuzzy"
+    }
+  },
+  {
+    "name": "passage removed: detached",
+    "anchor": {
+      "quote": "reimbursed within 30 days of submission",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": ". Meals are reimbursed within 30",
+      "start": 32,
+      "version": 3
+    },
+    "body": "# Expenses\n\nAsk finance.\n",
+    "expect": null
+  },
+  {
+    "name": "emoji before the passage: offsets count code points",
+    "anchor": {
+      "quote": "ship the beta",
+      "prefix": "🚀 Launch ✨ notes: ",
+      "suffix": " on Friday, then gather feedback",
+      "start": 18,
+      "version": 3
+    },
+    "body": "🚀 Launch ✨ notes: ship the beta on Friday, then gather feedback.",
+    "expect": {
+      "start": 18,
+      "end": 31,
+      "match": "exact"
+    }
+  },
+  {
+    "name": "emoji, context edited: quote",
+    "anchor": {
+      "quote": "ship the beta",
+      "prefix": "🚀 Launch ✨ notes: ",
+      "suffix": " on Friday, then gather feedback",
+      "start": 18,
+      "version": 3
+    },
+    "body": "🚀 Launch ✨ plan: ship the beta on Friday, then gather feedback.",
+    "expect": {
+      "start": 17,
+      "end": 30,
+      "match": "quote"
+    }
+  },
+  {
+    "name": "emoji, quote edited: fuzzy",
+    "anchor": {
+      "quote": "ship the beta",
+      "prefix": "🚀 Launch ✨ notes: ",
+      "suffix": " on Friday, then gather feedback",
+      "start": 18,
+      "version": 3
+    },
+    "body": "🚀 Launch ✨ plan: ship a beta on Friday, then gather feedback.",
+    "expect": {
+      "start": 17,
+      "end": 28,
+      "match": "fuzzy"
+    }
+  },
+  {
+    "name": "moved far away, quote intact: still found",
+    "anchor": {
+      "quote": "reimbursed within 30 days of submission",
+      "prefix": "# Expenses\n\nTravel expenses are ",
+      "suffix": ". Meals are reimbursed within 30",
+      "start": 32,
+      "version": 3
+    },
+    "body": "filler line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\nfiller line\n# Expenses\n\nreimbursed within 30 days of submission. Meals are reimbursed within 30 days as well, up to the daily limit.\n\n## Travel\n",
+    "expect": {
+      "start": 972,
+      "end": 1011,
+      "match": "quote"
+    }
+  },
+  {
+    "name": "body now shorter than the old offset: fuzzy near the end",
+    "anchor": {
+      "quote": "up to the daily limit",
+      "prefix": "mbursed within 30 days as well, ",
+      "suffix": ".\n\n## Travel\n",
+      "start": 118,
+      "version": 3
+    },
+    "body": "Meals: up to a daily limit.",
+    "expect": {
+      "start": 7,
+      "end": 26,
+      "match": "fuzzy"
+    }
+  },
+  {
+    "name": "one-letter quote, letter changed: fuzzy",
+    "anchor": {
+      "quote": "x",
+      "prefix": "a ",
+      "suffix": " b",
+      "start": 2,
+      "version": 1
+    },
+    "body": "a y b",
+    "expect": {
+      "start": 2,
+      "end": 3,
+      "match": "fuzzy"
+    }
+  }
+]
