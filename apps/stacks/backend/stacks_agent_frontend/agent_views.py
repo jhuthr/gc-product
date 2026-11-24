@@ -25,22 +25,47 @@ def _by_name(entities) -> list:
     return sorted(entities, key=lambda e: ((getattr(e, 'name', '') or getattr(e, 'title', '')).lower(), e.entity_id))
 
 
-async def _outline(ctx, parent, depth: int = 0, budget: list = None) -> list:
-    """The folders and documents under `parent`, folders first, as an indented list of places."""
+ABOUT = (
+    "Stacks is a wiki: each stack holds Markdown documents organized in folders, shared with people and "
+    "discussed in comment threads anchored to quoted passages. Open a stack to see its folder tree, open a "
+    "document to read it, and edit or comment there."
+)
+EDITING_HINT = (
+    "To read or change a document, open it by its id. A document's place has `update_document`, which changes "
+    "the body by exact-text edits (each `old` quoted from the body, occurring once), and `comment`, which "
+    "starts a thread on a quoted passage."
+)
+
+
+async def _tree(ctx, parent, prefix: str = '', budget: list = None) -> list:
+    """The folders and documents under `parent`, folders first, drawn as a tree: a folder ends in `/`."""
     budget = budget if budget is not None else [OUTLINE_MAX]
     lines = []
     children = await ctx.query(CONTENTS, parent_id=parent.entity_id)
     folders = _by_name(c for c in children if c.entity_type_id == FOLDER)
     documents = _by_name(c for c in children if c.entity_type_id == DOCUMENT)
-    for child in [*folders, *documents]:
+    entries = [*folders, *documents]
+    for n, child in enumerate(entries):
+        last = n == len(entries) - 1
         if budget[0] <= 0:
-            lines.append(f"{'  ' * depth}- … more; open a folder to see the rest")
+            lines.append(f"{prefix}└── … more; open a folder to see the rest")
             break
         budget[0] -= 1
-        lines.append(f"{'  ' * depth}- {_ref(child)}")
-        if child.entity_type_id == FOLDER:
-            lines += await _outline(ctx, child, depth + 1, budget)
+        is_folder = child.entity_type_id == FOLDER
+        name = (child.name + '/') if is_folder else child.title
+        lines.append(f"{prefix}{'└── ' if last else '├── '}{name}  {child.entity_id}")
+        if is_folder:
+            lines += await _tree(ctx, child, prefix + ('    ' if last else '│   '), budget)
     return lines
+
+
+async def _outline_block(ctx, root) -> str:
+    """The tree under `root`, in a text block so its structure survives any renderer."""
+    lines = await _tree(ctx, root)
+    if not lines:
+        return "Empty."
+    head = f"{root.name}/  {root.entity_id}"
+    return "Folders end in `/`; each line ends with the id to open.\n```text\n" + '\n'.join([head, *lines]) + "\n```"
 
 
 async def _author(ctx, comment) -> str:
@@ -62,6 +87,7 @@ async def home(ctx) -> list:
     mine = _by_name(await ctx.query(STACK, where=AllOf((Equal('parent_id', None), Equal('owner', me)))))
     shared = _by_name(await ctx.find({STACK, DOCUMENT}, granted_to_me=True, limit=200))
     return [
+        ABOUT,
         "## My stacks", *([ctx.place(s.entity_id) for s in mine] or ["None yet. Create one with `create_stack`."]),
         "## Shared with me", *([ctx.place(e.entity_id) for e in shared] or ["Nothing has been shared with you."]),
         *(["More are shared with you than are listed."] if ctx.more else []),
@@ -125,8 +151,10 @@ async def stack_tools(ctx, stack) -> list:
 async def stack(ctx, s) -> list:
     return [
         f"Stack: {s.name}",
-        *([s.description] if s.description else []),
-        "## Contents", '\n'.join(await _outline(ctx, s)) or "Empty.",
+        f"Description: {s.description}" if s.description else "No description yet; set one with `update_stack`.",
+        ABOUT,
+        "## Contents", await _outline_block(ctx, s),
+        "## Working with documents", EDITING_HINT,
         UPLOAD_HINT + " To upload into a folder, open it and use its `upload_document`.",
     ]
 
@@ -141,7 +169,8 @@ async def folder(ctx, f) -> list:
     return [
         f"Folder: {f.name}",
         await _in(ctx, f),
-        "## Contents", '\n'.join(await _outline(ctx, f)) or "Empty.",
+        "## Contents", await _outline_block(ctx, f),
+        "## Working with documents", EDITING_HINT,
         UPLOAD_HINT,
     ]
 

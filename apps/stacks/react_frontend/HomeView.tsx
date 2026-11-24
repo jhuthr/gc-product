@@ -59,7 +59,7 @@ function Home() {
               : 'Nothing has been shared with you. When someone shares a stack or a document with you, it appears here.'}
           </p>
         ) : (
-          <ul className="overflow-hidden rounded-window border border-line bg-surface shadow-xs">
+          <ul className="rounded-window border border-line bg-surface shadow-xs [&>li:first-child]:rounded-t-window [&>li:last-child]:rounded-b-window">
             {shown.map((entity) => <Item key={entity.entity_id} entity={entity as StackEntity} />)}
           </ul>
         )}

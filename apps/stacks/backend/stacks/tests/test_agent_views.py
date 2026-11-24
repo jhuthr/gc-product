@@ -39,7 +39,10 @@ class StackViewTests(StacksTestCase):
         self.assertIn('Stack: Handbook', place.text)
         outline = place.text.split('## Contents', 1)[1]
         self.assertLess(outline.index(folder_id), outline.index(welcome_id))
-        self.assertIn(f'  - ', outline)
+        self.assertRegex(outline, r'├── Policies/  gc://\S+\n(│   | {4})└── Expenses  gc://')
+        self.assertIn('## Working with documents', place.text)
+        self.assertIn('update_document', place.text.split('## Working with documents')[1])
+        self.assertIn('Stacks is a wiki', place.text)
         self.assertIn(document_id, outline)
         self.assertEqual(place.tools, ('upload_document', 'create_document', 'create_folder', 'update_stack'))
 

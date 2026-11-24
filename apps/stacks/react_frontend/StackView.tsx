@@ -114,9 +114,40 @@ function SidebarHeading({ root }: { root: StackEntity | FolderEntity }) {
           { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'folder' }) },
         ]} />
       </div>
+      {isStack && <Description stack={root as StackEntity} />}
       <Problem>{error && errorText(error)}</Problem>
       {sharing && <ShareDialog entityId={root.entity_id} name={nameOf(root)} onClose={() => setSharing(false)} />}
     </div>
+  );
+}
+
+/** A stack's description under its name: click it to edit, Enter or leaving the box saves. */
+function Description({ stack }: { stack: StackEntity }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const { run, error } = useStrategy();
+  const save = async () => {
+    if (draft === null) return;
+    const next = draft.trim();
+    setDraft(null);
+    if (next !== (stack.description ?? '')) await run(StacksStrategies.updateStack(stack.entity_id, { description: next }));
+  };
+  if (draft !== null) {
+    return (
+      <div className="px-1.5">
+        <label htmlFor="stack-description" className="sr-only">Description</label>
+        <textarea id="stack-description" autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void save(); } if (e.key === 'Escape') setDraft(null); }}
+          placeholder="What this stack is for"
+          className="w-full resize-none rounded-control border border-accent bg-surface p-2 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-accent/20" />
+        <Problem>{error && errorText(error)}</Problem>
+      </div>
+    );
+  }
+  return (
+    <button type="button" onClick={() => setDraft(stack.description ?? '')} title="Edit description"
+      className={`mx-1.5 line-clamp-3 rounded-control px-1.5 py-0.5 text-left text-xs leading-relaxed hover:bg-surface-2 ${stack.description ? 'text-muted' : 'text-muted/70 italic'}`}>
+      {stack.description || 'Add a description'}
+    </button>
   );
 }
 

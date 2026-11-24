@@ -63,9 +63,9 @@ export function Button({ kind = 'secondary', className = '', ...props }: React.B
 }
 
 /** A square button holding one icon; `label` is what it says to a screen reader and on hover. */
-export function IconButton({ label, className = '', children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+export function IconButton({ label, className = '', children, ref, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; ref?: React.Ref<HTMLButtonElement> }) {
   return (
-    <button type="button" aria-label={label} title={label} {...props}
+    <button ref={ref} type="button" aria-label={label} title={label} {...props}
       className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-45 ${FOCUS} ${className}`}>
       {children}
     </button>
@@ -88,40 +88,63 @@ export function Problem({ children }: { children: ReactNode }) {
 
 export interface MenuItem { label: string; icon?: ReactNode; onSelect: () => void; danger?: boolean }
 
-/** A button that opens a short list of actions below it. */
+/**
+ * A button that opens a short list of actions beside it. The list is placed
+ * against the window, so no scrolling or clipping container cuts it off; near
+ * the bottom of the window it opens upward.
+ */
 export function Menu({ label, icon, items, align = 'end', className = '' }: {
   label: string; icon: ReactNode; items: MenuItem[]; align?: 'start' | 'end'; className?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<React.CSSProperties | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const open = at !== null;
+  const place = () => {
+    const box = button.current!.getBoundingClientRect();
+    const upward = window.innerHeight - box.bottom < 48 + items.length * 36;
+    setAt({
+      position: 'fixed',
+      ...(upward ? { bottom: window.innerHeight - box.top + 4 } : { top: box.bottom + 4 }),
+      ...(align === 'end' ? { right: window.innerWidth - box.right } : { left: box.left }),
+    });
+  };
   useEffect(() => {
     if (!open) return;
-    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const close = () => setAt(null);
+    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { close(); button.current?.focus(); } };
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', key);
-    root.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    root.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
   }, [open]);
   const move = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const all = [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+    const now = all.indexOf(document.activeElement as HTMLElement);
+    all[(now + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus({ preventScroll: true });
   };
   return (
-    <div ref={root} className={`relative ${className}`} onClick={(e) => e.stopPropagation()}>
-      <IconButton label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
-        className={open ? 'bg-surface-2 text-fg' : ''}>
+    <div ref={root} className={className} onClick={(e) => e.stopPropagation()}>
+      <IconButton ref={button} label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={id}
+        onClick={() => (open ? setAt(null) : place())} className={open ? 'bg-surface-2 text-fg' : ''}>
         {icon}
       </IconButton>
       {open && (
-        <div id={id} role="menu" onKeyDown={move}
-          className={`absolute top-full z-30 mt-1 min-w-44 rounded-window border border-line bg-surface p-1 shadow-lg ${align === 'end' ? 'right-0' : 'left-0'}`}>
+        <div id={id} role="menu" onKeyDown={move} style={at}
+          className="z-50 min-w-44 rounded-window border border-line bg-surface p-1 shadow-lg">
           {items.map((item) => (
-            <button key={item.label} type="button" role="menuitem" onClick={() => { setOpen(false); item.onSelect(); }}
+            <button key={item.label} type="button" role="menuitem" onClick={() => { setAt(null); item.onSelect(); }}
               className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none focus:bg-surface-2 hover:bg-surface-2 ${item.danger ? 'text-bad' : 'text-fg'}`}>
               <span className="text-muted">{item.icon}</span>{item.label}
             </button>
