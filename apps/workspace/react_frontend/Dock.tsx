@@ -3,11 +3,20 @@ import { useCallback } from 'react';
 import { useCanvas } from './controller';
 import { ASSISTANT_NAME, errorText, labelOf, shownApps, useFlash, useShell, type AppEntry, type WorkspaceEntity } from './shared';
 
+/** The app's icon; one on a connection wears the connection's initial in its corner. */
 function Icon({ entry }: { entry: AppEntry }) {
-  if (entry.icon) return <img src={entry.icon} alt="" className="h-8 w-8 rounded-lg" />;
   return (
-    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-800 text-sm font-semibold text-white">
-      {entry.label.charAt(0).toUpperCase()}
+    <span className="relative">
+      {entry.icon ? <img src={entry.icon} alt="" className="h-8 w-8 rounded-lg" /> : (
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-800 text-sm font-semibold text-white">
+          {entry.label.charAt(0).toUpperCase()}
+        </span>
+      )}
+      {entry.handle && (
+        <span aria-hidden data-testid="app-connection" className="absolute -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-0.5 text-[9px] font-semibold leading-none text-gray-600 ring-1 ring-gray-300">
+          {entry.handle.charAt(0).toUpperCase()}
+        </span>
+      )}
     </span>
   );
 }
@@ -32,12 +41,11 @@ export function Dock({ workspace, onAssistant, assistantOpen }: {
       {flash && <div className="pointer-events-auto rounded bg-red-50 px-3 py-1 text-sm text-red-700 shadow">{flash}</div>}
       <nav aria-label="Dock" className="pointer-events-auto flex items-end gap-1 rounded-2xl border border-gray-200 bg-white/95 px-2 py-1.5 shadow-lg">
         {apps.map((app) => (
-          <button key={app.address} type="button" data-testid="open-app" data-address={app.address} title={labelOf(app)}
+          <button key={app.address} type="button" data-testid="open-app" data-address={app.address} title={labelOf(app)} aria-label={labelOf(app)}
             onClick={() => open(app.address, app.label)}
             className="flex w-16 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs text-gray-700 hover:bg-gray-100">
             <Icon entry={app} />
             <span className="w-full truncate">{app.label}</span>
-            {app.handle && <span className="w-full truncate text-[10px] text-gray-400">{app.handle}</span>}
           </button>
         ))}
         {catalog && apps.length === 0 && <span className="px-3 py-2 text-sm text-gray-400">No apps</span>}

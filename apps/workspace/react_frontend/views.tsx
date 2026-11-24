@@ -59,7 +59,7 @@ export const HomeView = defineView('home', WorkspaceHome);
 export const WorkspaceHomeView = defineView('workspace.home', WorkspaceHome, { label: 'Workspaces' });
 
 /** The workspace's name; clicked, it becomes a field that renames it on Enter or when it loses focus. */
-function WorkspaceName({ workspace }: { workspace: WorkspaceEntity }) {
+function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; settings: React.ReactNode }) {
   const run = useRun();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(workspace.name);
@@ -76,7 +76,7 @@ function WorkspaceName({ workspace }: { workspace: WorkspaceEntity }) {
 
   const box = 'rounded-lg border border-gray-200 bg-white/95 px-3 py-1.5 text-sm font-semibold text-gray-700 shadow';
   return (
-    <div data-workspace={workspace.entity_id} className="absolute left-3 top-3 z-10">
+    <div data-workspace={workspace.entity_id} className="absolute left-3 top-3 z-10 flex items-start gap-1.5">
       {editing ? (
         <input aria-label="Workspace name" data-testid="workspace-name-input" autoFocus value={name} maxLength={80}
           onChange={(e) => setName(e.target.value)} onBlur={save} onFocus={(e) => e.target.select()}
@@ -86,14 +86,12 @@ function WorkspaceName({ workspace }: { workspace: WorkspaceEntity }) {
           }}
           className={`${box} w-56 outline-none ring-2 ring-blue-500/40`} />
       ) : (
-        <button type="button" data-testid="workspace-name" title="Rename" onClick={() => setEditing(true)} className={`${box} group flex items-center gap-2 hover:bg-gray-50`}>
+        <button type="button" data-testid="workspace-name" title="Rename" onClick={() => setEditing(true)} className={`${box} hover:bg-gray-50`}>
           {workspace.name || 'Workspace'}
-          <svg aria-hidden width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-gray-300 group-hover:text-gray-500">
-            <path d="M11 2.5l2.5 2.5L5 13.5H2.5V11z" strokeLinejoin="round" />
-          </svg>
         </button>
       )}
-      {problem && <p className="mt-1 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{problem}</p>}
+      {settings}
+      {problem && <p className="absolute left-0 top-full mt-1 whitespace-nowrap rounded bg-red-50 px-2 py-1 text-xs text-red-700">{problem}</p>}
     </div>
   );
 }
@@ -102,7 +100,7 @@ function WorkspaceName({ workspace }: { workspace: WorkspaceEntity }) {
 function SettingsButton({ open, onClick }: { open: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-label="Settings" aria-pressed={open} data-testid="open-settings" onClick={onClick}
-      className={`absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 shadow hover:bg-gray-50 ${open ? 'bg-gray-100 text-gray-900' : 'bg-white/95 text-gray-500'}`}>
+      className={`flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-gray-200 shadow hover:bg-gray-50 ${open ? 'bg-gray-100 text-gray-900' : 'bg-white/95 text-gray-500'}`}>
       <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
@@ -130,8 +128,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
         <div className="flex h-full w-full">
           <div className="min-w-0 flex-1">
             <Canvas key={entityId} workspaceId={entityId} viewport={state.viewport} onViewport={onViewport}>
-              <WorkspaceName workspace={workspace} />
-              <SettingsButton open={settings} onClick={toggleSettings} />
+              <WorkspaceName workspace={workspace} settings={<SettingsButton open={settings} onClick={toggleSettings} />} />
               <Dock workspace={workspace} onAssistant={togglePanel} assistantOpen={state.panel} />
               {settings && <Settings workspace={workspace} onClose={toggleSettings} />}
             </Canvas>

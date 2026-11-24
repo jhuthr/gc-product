@@ -38,7 +38,7 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
 
   return (
     <aside aria-label="Workspace settings" data-testid="settings"
-      className="absolute bottom-24 right-3 top-14 z-20 flex w-80 flex-col rounded-xl border border-gray-200 bg-white text-sm shadow-xl">
+      className="absolute bottom-24 left-3 top-14 z-20 flex w-80 flex-col rounded-xl border border-gray-200 bg-white text-sm shadow-xl">
       <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2">
         <h2 className="flex-1 text-base font-semibold">Settings</h2>
         <UserMenu className="-mr-1" />

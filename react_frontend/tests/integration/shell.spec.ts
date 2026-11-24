@@ -26,7 +26,10 @@ test('the dock shows this deployment’s apps until the person chooses', async (
   await page.getByRole('button', { name: 'Add Notes · Mock' }).click();
 
   await expect(dockApp(page, 'Notes')).toHaveCount(1);
-  await expect(dockApp(page, 'Notes')).toContainText('Mock');
+  // The connection shows as its initial on the icon, and in full on hover.
+  await expect(dockApp(page, 'Notes')).toHaveAttribute('title', 'Notes · Mock');
+  await expect(dockApp(page, 'Notes').getByTestId('app-connection')).toHaveText('M');
+  await expect(dockApp(page, 'Notes')).not.toContainText('Mock');
   // Added last; each move up takes it one place nearer the front.
   const labels = () => page.getByTestId('open-app').evaluateAll((nodes) => nodes.map((n) => n.textContent ?? ''));
   const place = async () => (await labels()).findIndex((label) => label.includes('Notes'));

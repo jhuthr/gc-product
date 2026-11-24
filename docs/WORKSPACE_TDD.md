@@ -217,7 +217,8 @@ that the person cannot be delegated for, leaves out its entries and fails
 nothing else. Workspace applies the same-app rule to what it reads: a
 connection's entry whose `app_id` is installed on the home connection is
 left out of a new workspace's apps and offered in settings. An icon on a
-connection is shown with its handle ("Agents · Stacks").
+connection carries the handle's initial, and its label with the handle
+("Agents · Stacks") on hover.
 
 ### Addresses
 
@@ -413,8 +414,8 @@ Each app draws its own header in its views, with the kernel's `UserMenu`;
 the kernel draws no bar above an app's pages. A hosted app does not own its
 session (Sign-in, above), so its `UserMenu` renders nothing: a window shows
 the app's own header under the window's title bar, and the user and
-sign-out are gc's: in the settings panel, behind the gear at the canvas's
-top right.
+sign-out are gc's: in the settings panel, behind the gear beside the
+workspace's name.
 
 ### Routes and addresses
 
