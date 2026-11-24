@@ -3,5 +3,9 @@
 // and the app frontend packages it has installed.
 
 import * as notesExports from 'notes-frontend';
+import { registerSocketWorker } from '@graphcore/react-kernel';
+import SocketWorker from '@graphcore/react-kernel/socket-worker?sharedworker';
+
+registerSocketWorker(SocketWorker);
 
 export const installedApps = [{ app: 'notes', exports: notesExports }];

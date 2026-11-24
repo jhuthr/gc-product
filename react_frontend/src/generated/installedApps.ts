@@ -5,5 +5,9 @@
 import * as diagramsExports from 'diagrams-frontend';
 import * as stacksExports from 'stacks-frontend';
 import * as workspaceExports from 'workspace-frontend';
+import { registerSocketWorker } from '@graphcore/react-kernel';
+import SocketWorker from '@graphcore/react-kernel/socket-worker?sharedworker';
+
+registerSocketWorker(SocketWorker);
 
 export const installedApps = [{ app: 'diagrams', exports: diagramsExports }, { app: 'stacks', exports: stacksExports }, { app: 'workspace', exports: workspaceExports }];

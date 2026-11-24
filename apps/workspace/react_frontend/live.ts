@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** Frames loaded at once in one workspace view; the rest wait as cards. */
-export const MAX_LIVE_WINDOWS = 8;
+export const MAX_LIVE_WINDOWS = 32;
 
 /**
  * Which windows have their frame loaded: the most recently focused, which

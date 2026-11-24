@@ -64,15 +64,16 @@ not a built-in app of the framework.
 | 5. A bare canvas | Built: the canvas, the host side of the bridge, 11 Vitest tests and a Playwright spec. |
 | 6. Connections, delegation, framing | Built, in 0.4.0, with more than was planned (below). |
 | 7. Forwarding | Built, in 0.4.0. |
-| 8. `Agent.start_address` and the agents app's catalog entry | Built and released in 0.4.1 (`graphcore` PR #195). gc pins `~=0.5.0`. |
+| 8. `Agent.start_address` and the agents app's catalog entry | Built and released in 0.4.1 (`graphcore` PR #195). gc pins `~=0.6.0`. |
 | 9. The mock deployment | Built: `mocks/connection` (notes app, 8043 and 3043, audience `gc_mock`). Checked: `refused` before the pair; catalog entries; a framed window on a delegated token; an outside agent through gc's `/mcp`; an agent's turn in the executor reaching it on offline access. |
-| 10. Release | 0.4.0, 0.4.1, 0.4.2 and 0.5.0 are on PyPI and npm. |
-| 12. The canvas, complete | Built: dock, settings, switcher, the live window cap, and the render-count test (Vitest). The cap is a constant (8) in the web app, not the `WORKSPACE_MAX_LIVE_WINDOWS` setting. |
+| 10. Release | 0.4.0, 0.4.1, 0.4.2, 0.5.0 and 0.6.0 are on PyPI and npm. |
+| 12. The canvas, complete | Built: dock, settings, switcher, the live window cap, and the render-count test (Vitest). The cap is a constant in the web app, not the `WORKSPACE_MAX_LIVE_WINDOWS` setting: 8, raised to 32 once windows of one deployment shared a connection. |
 | 13. Connections in a workspace | Built, in the settings panel: each connection with whether it answered, its entries labelled with its handle, an entry of an app also installed here marked. |
 | 14. Agents | Built: `workspace.assistant` in Workspace's manifest and its panel beside the canvas. Workspace depends on `graphcore-apps` (the built-in apps' one package from 0.5.0). |
 | A refresh keeps the audience (found in slice 12) | See the last finding. Fixed and released in 0.4.2 (`graphcore` PR #197). |
 | Intents and app headers | In 0.5.0 (`graphcore` PR #200). Framed apps raise `open` (`gc/open`, was `gc/open-window`) and show no user menu; the kernel draws no bar above an app's pages, so gc's canvas and window pages carry their own `UserMenu`. |
 | `graphcore test` runs gc's own apps only | In 0.5.0 (`graphcore` PR #202). The runner took the agents and audio packages in gc's `.venv` for project apps. |
+| One connection per deployment | In 0.6.0 (`graphcore` PR #211, and #212 for keys and off-screen views). Every page of a deployment shares one socket and one record of entities through a shared worker; `graphcore frontend prepare` wires it into `installedApps.ts`. gc raises the live window cap to 32 on it. |
 | 15 to 18 | Not started. |
 | 19. A credential for an agent's turn | Built, in 0.4.0, as offline access. |
 | 20. Direct connections | Not started. No longer blocked. |
