@@ -77,7 +77,7 @@ Six hues, in the Muted tone. Light values carry white text (at least 5.9:1 contr
 
 | Hue | Token | Light | Dark | Assigned to |
 | --- | --- | --- | --- | --- |
-| Ember | `app-ember` | `#914E39` | `#E3A981` | (free) |
+| Ember | `app-ember` | `#914E39` | `#E3A981` | Stacks (`stacks`) |
 | Saffron | `app-saffron` | `#7F5A3A` | `#CFB37F` | (free) |
 | Moss | `app-moss` | `#536C3D` | `#A1C675` | (free) |
 | Lagoon | `app-lagoon` | `#436C67` | `#81C7BB` | (free) |
