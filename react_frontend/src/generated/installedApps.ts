@@ -3,5 +3,9 @@
 // and the app frontend packages it has installed.
 
 import * as workspaceExports from 'workspace-frontend';
+import { registerSocketWorker } from '@graphcore/react-kernel';
+import SocketWorker from '@graphcore/react-kernel/socket-worker?sharedworker';
+
+registerSocketWorker(SocketWorker);
 
 export const installedApps = [{ app: 'workspace', exports: workspaceExports }];

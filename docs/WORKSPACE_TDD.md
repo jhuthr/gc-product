@@ -331,11 +331,19 @@ The canvas is in one of three modes:
     focused one.
   A test counts renders: moving, navigating, updating or focusing one
   window among several renders that window's node and no other.
-- **Live windows are capped.** Each live window is a full app load with
-  its own connection to its backend. At most `WORKSPACE_MAX_LIVE_WINDOWS`
-  frames are loaded; the rest show a card with the window's title and
-  address and load when focused, replacing the least recently focused live
-  one.
+- **Live windows are capped.** Each live window is a full app load. The
+  windows of one deployment share its connection (below), so the cap
+  bounds memory and reload time, not connections. At most `WORKSPACE_MAX_LIVE_WINDOWS` frames
+  are loaded; the rest show a card with the window's title and address and
+  load when focused, replacing the least recently focused live one.
+  Measured on a production build: about 9 MB a window, and a reload with
+  32 live takes about 4 seconds, with 64 about 12.
+- **One connection per deployment.** The kernel's frontend shares one
+  socket and one record of loaded entities among every page of a
+  deployment in the browser, through a shared worker on that deployment's
+  origin (`graphcore docs kernel/shared-socket-tdd`). The workspace page
+  and gc's own windows hold one socket to gc's backend; a connection's
+  windows hold one to theirs. Nothing in the workspace takes part.
 
 ### The bridge
 
@@ -681,7 +689,7 @@ Not built yet, both in the framework: `Agent.start_address` and
 | Setting | Meaning | Default |
 | ------- | ------- | ------- |
 | `WORKSPACE_DEFAULT_APPS` | Addresses of the catalog entries a new workspace shows. A bare route means the home connection | every entry of the home connection |
-| `WORKSPACE_MAX_LIVE_WINDOWS` | Frames loaded at once in one workspace view | 8 |
+| `WORKSPACE_MAX_LIVE_WINDOWS` | Frames loaded at once in one workspace view | 32 |
 | `GRAPHCORE_FRAME_ORIGINS` | Origins that may frame this deployment and host its bridge | none |
 | `GRAPHCORE_CONNECTIONS` | Backend id to identity document URL. Allows nothing at them | none |
 | `GRAPHCORE_RESOURCE_SCOPES` | The scope that carries this deployment's own audience, `<project>-audience` | unset: the domain's audience is shared |
@@ -761,10 +769,11 @@ or without her.
 ### Trade-offs
 
 - **Every window is a whole app, even two windows of the same app.** Each
-  frame runs its own copy of the framed deployment's frontend, holds its
-  own loaded data and opens its own connection to its backend. Only the
-  download is shared, through the browser's cache. Accepted for isolation
-  and one window model; bounded by the live window cap.
+  frame runs its own copy of the framed deployment's frontend, with its
+  own store. The connection and the entities already loaded are shared
+  with the deployment's other pages, and the download through the
+  browser's cache. Accepted for isolation and one window model; bounded by
+  the live window cap.
 - **Built-in apps are framed although they could be placed directly.**
   Placing them with `EntityView` would be lighter and share state.
   Accepted so that a window behaves the same wherever its app lives.
@@ -802,11 +811,6 @@ or without her.
   `at` searches connections too, and how results are merged and limited.
 - **Tool names for direct connections.** Whether `<handle>__open` suits
   every model provider's naming rules.
-- **Sharing between windows of one deployment.** Windows of the same
-  origin could share one backend connection and one data cache through a
-  shared worker, without changing the window model. Whether it is needed
-  depends on the measured cost of one window, taken once the canvas
-  exists.
 - **Shared views for a shared workspace.** Out of scope. A shared
   workspace would need its windows to resolve to views the workspace
   holds, not each person's own.
