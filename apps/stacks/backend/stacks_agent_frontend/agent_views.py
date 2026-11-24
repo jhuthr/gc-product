@@ -1,12 +1,186 @@
-# Agent views of the stacks app. Every module-level `@agent_view` in this package is
-# registered at startup; there is nothing to wire up. Test them from
-# `backend/stacks/tests/` with `GraphCoreTestCase.open_place` and `call_tool`.
-#
-#     from graphcore.agent_frontend import agent_view, operation, strategy_tool
-#
-#     async def board_tools(ctx, board):
-#         return [strategy_tool('ArchiveBoard', bind=board.entity_id)]
-#
-#     @agent_view('stacks.board', default_for=['stacks.Board'], tools=board_tools)
-#     async def board(ctx, entity):
-#         return [f"Board {entity.entity_id}", *[ctx.place(c.entity_id) for c in await ctx.children(entity)]]
+"""Stacks' agent views (STACKS_TDD.md, Agent views and tools). Each renders
+text an agent can quote back; a document's body is shown verbatim, since
+`update_document` edits by quoting it."""
+from graphcore.agent_frontend import agent_view, operation, strategy_tool
+from graphcore.public.persistence import AllOf, Equal
+
+from stacks.anchors import resolve
+
+STACK, FOLDER, DOCUMENT, COMMENT = 'stacks.Stack', 'stacks.Folder', 'stacks.Document', 'stacks.Comment'
+CONTENTS = frozenset({FOLDER, DOCUMENT})
+OUTLINE_MAX = 400
+
+
+def _ref(entity) -> str:
+    """An entity as a link inside a line, in the form a placement renders."""
+    return f"{entity.display_name or entity.entity_id} · {entity.entity_type_id} · {entity.entity_id}"
+
+
+async def _in(ctx, entity) -> str:
+    parent = await ctx.get(entity.parent_id) if entity.parent_id else None
+    return f"In: {_ref(parent) if parent else 'a place you cannot open'}"
+
+
+def _by_name(entities) -> list:
+    return sorted(entities, key=lambda e: ((getattr(e, 'name', '') or getattr(e, 'title', '')).lower(), e.entity_id))
+
+
+async def _outline(ctx, parent, depth: int = 0, budget: list = None) -> list:
+    """The folders and documents under `parent`, folders first, as an indented list of places."""
+    budget = budget if budget is not None else [OUTLINE_MAX]
+    lines = []
+    children = await ctx.query(CONTENTS, parent_id=parent.entity_id)
+    folders = _by_name(c for c in children if c.entity_type_id == FOLDER)
+    documents = _by_name(c for c in children if c.entity_type_id == DOCUMENT)
+    for child in [*folders, *documents]:
+        if budget[0] <= 0:
+            lines.append(f"{'  ' * depth}- … more; open a folder to see the rest")
+            break
+        budget[0] -= 1
+        lines.append(f"{'  ' * depth}- {_ref(child)}")
+        if child.entity_type_id == FOLDER:
+            lines += await _outline(ctx, child, depth + 1, budget)
+    return lines
+
+
+async def _author(ctx, comment) -> str:
+    person = await ctx.get(comment.owner) if comment.owner else None
+    return getattr(person, 'display_name', None) or 'someone'
+
+
+# --- home ---------------------------------------------------------------
+
+async def home_tools(ctx, entity=None) -> list:
+    return [strategy_tool('CreateStack', takes_target=False, name='create_stack',
+                          description='Creates a personal stack, owned by you')]
+
+
+@agent_view('stacks.home', tools=home_tools)
+async def home(ctx) -> list:
+    """My stacks, and the stacks and documents shared with me."""
+    me = ctx.principal.principal_entity_id
+    mine = _by_name(await ctx.query(STACK, where=AllOf((Equal('parent_id', None), Equal('owner', me)))))
+    shared = _by_name(await ctx.find({STACK, DOCUMENT}, granted_to_me=True, limit=200))
+    return [
+        "## My stacks", *([ctx.place(s.entity_id) for s in mine] or ["None yet. Create one with `create_stack`."]),
+        "## Shared with me", *([ctx.place(e.entity_id) for e in shared] or ["Nothing has been shared with you."]),
+        *(["More are shared with you than are listed."] if ctx.more else []),
+    ]
+
+
+# --- stack and folder ---------------------------------------------------
+
+@operation('create_document', 'Creates a Markdown document here, or in `folder`, a folder id from the outline', {
+    'type': 'object',
+    'properties': {
+        'title': {'type': 'string', 'minLength': 1, 'maxLength': 255},
+        'body': {'type': 'string'},
+        'folder': {'type': 'string', 'description': 'A folder id from the outline; omit to create it here'},
+    },
+    'required': ['title'],
+    'additionalProperties': False,
+})
+async def create_document(ctx, title, body='', folder=None):
+    return await ctx.execute('CreateDocument', folder or ctx.entity.entity_id, {'title': title, 'body': body})
+
+
+@operation('create_folder', 'Creates a folder here, or inside `parent`, a folder id from the outline', {
+    'type': 'object',
+    'properties': {
+        'name': {'type': 'string', 'minLength': 1, 'maxLength': 255},
+        'parent': {'type': 'string', 'description': 'A folder id from the outline; omit to create it here'},
+    },
+    'required': ['name'],
+    'additionalProperties': False,
+})
+async def create_folder(ctx, name, parent=None):
+    return await ctx.execute('CreateFolder', parent or ctx.entity.entity_id, {'name': name})
+
+
+async def stack_tools(ctx, stack) -> list:
+    return [create_document, create_folder,
+            strategy_tool('UpdateStack', name='update_stack', bind=stack.entity_id)]
+
+
+@agent_view('stacks.stack', default_for=[STACK], tools=stack_tools)
+async def stack(ctx, s) -> list:
+    return [
+        f"Stack: {s.name}",
+        *([s.description] if s.description else []),
+        "## Contents", '\n'.join(await _outline(ctx, s)) or "Empty. Add a document with `create_document`.",
+    ]
+
+
+async def folder_tools(ctx, folder) -> list:
+    return [create_document, create_folder,
+            strategy_tool('RenameFolder', name='rename_folder', bind=folder.entity_id)]
+
+
+@agent_view('stacks.folder', default_for=[FOLDER], tools=folder_tools)
+async def folder(ctx, f) -> list:
+    return [
+        f"Folder: {f.name}",
+        await _in(ctx, f),
+        "## Contents", '\n'.join(await _outline(ctx, f)) or "Empty.",
+    ]
+
+
+# --- document -----------------------------------------------------------
+
+async def document_tools(ctx, doc) -> list:
+    return [
+        strategy_tool('UpdateDocument', name='update_document', bind=doc.entity_id),
+        strategy_tool('CreateComment', name='comment', bind=doc.entity_id),
+    ]
+
+
+@agent_view('stacks.document', default_for=[DOCUMENT], tools=document_tools)
+async def document(ctx, doc) -> list:
+    threads = await ctx.query(COMMENT, parent_id=doc.entity_id, where=Equal('resolved', False))
+    placed, detached = [], []
+    for thread in threads:
+        where = resolve(thread.anchor, doc.body) if thread.anchor else None
+        quote = thread.anchor['quote'] if thread.anchor else ''
+        line = f"- “{quote}”: {await _author(ctx, thread)}: {thread.body} · {thread.entity_id}"
+        (placed if where else detached).append((where['start'] if where else 0, line))
+    parts = [
+        f"Document: {doc.title}",
+        f"Version {doc.version}",
+        await _in(ctx, doc),
+        "## Body",
+        doc.body or '_Empty._',
+        f"## Open threads ({len(placed)})",
+        '\n'.join(line for _, line in sorted(placed)) or "None.",
+    ]
+    if detached:
+        parts += [
+            f"## Detached threads ({len(detached)}): their passage is no longer in the body",
+            '\n'.join(line for _, line in detached),
+        ]
+    return parts
+
+
+# --- thread -------------------------------------------------------------
+
+async def thread_tools(ctx, comment) -> list:
+    return [
+        strategy_tool('CreateComment', name='reply', bind=comment.entity_id,
+                      description='Replies in this thread. Pass only `body`; a reply has no quote of its own'),
+        strategy_tool('UpdateComment', name='update_comment', bind=comment.entity_id),
+    ]
+
+
+@agent_view('stacks.thread', default_for=[COMMENT], tools=thread_tools)
+async def thread(ctx, comment) -> list:
+    head = comment if comment.anchor is not None else await ctx.get(comment.parent_id)
+    if head is None:
+        return [f"A reply by {await _author(ctx, comment)}: {comment.body}"]
+    replies = await ctx.children(head, COMMENT, limit=200)
+    document = await ctx.get(head.parent_id)
+    state = 'resolved' if head.resolved else 'open'
+    return [
+        f"Thread ({state}) on {_ref(document) if document else 'a document you cannot open'}",
+        f"Quote: “{head.anchor['quote']}”",
+        f"{await _author(ctx, head)}: {head.body} · {head.entity_id}",
+        '\n'.join([f"- {await _author(ctx, r)}: {r.body} · {r.entity_id}" for r in replies]) or "No replies yet.",
+    ]
