@@ -51,7 +51,9 @@ forwarding) keep their meaning. This document adds:
 
 **R1 — Workspaces.** A person has one or more workspaces, creates and
 renames them, and switches between them. A new workspace shows the default
-apps the deployment configures. Workspaces are personal.
+apps the deployment configures. Workspaces are personal. For now the web
+app shows one: the person's last, renamed in place; creating and switching
+stay in the data model and over MCP.
 
 **R2 — Apps.** A workspace shows an icon for each app it includes. The
 person adds apps from the catalog, removes and reorders them, and adds
@@ -254,7 +256,49 @@ connection, and is stored with gc's backend id.
 
 The workspace view draws the canvas with React Flow (`@xyflow/react`), as
 `graphcore_v1` did: each window is a node, with pan, zoom, drag by the
-title bar, and resize.
+title bar, and resize. How it feels to use follows `graphcore_v1`'s
+workspace.
+
+The canvas is in one of three modes:
+
+| Mode | What has the input | How you get there |
+| ---- | ------------------ | ----------------- |
+| Canvas | The mouse moves the canvas and its windows. | Where it starts; Esc from navigate; "Done", the green button or a double-click on the title bar of a focused window. |
+| Navigate | The keyboard moves between windows: arrows to the nearest window that way, `+` / `−` to zoom, Enter to focus. | ⌃Space from the canvas or from a focused window. |
+| Focus | One window fills the view at full size and its app takes every key and click. | Double-click a window, its green button, or Enter / ⌃Space in navigate. |
+
+- **Only the focused window's app takes input.** Every other window's
+  content is `inert` under a transparent layer, so a drag or a scroll that
+  starts over a window moves the canvas and no app swallows it. Focus
+  hides the other windows and the dock but keeps every frame loaded.
+- **Focus is drawn, not stored.** The focused window is given the view's
+  size with CSS while it is focused; its stored place and size do not
+  change, and no node changes in React Flow's store. Leaving focus by the
+  mouse returns the camera to where it was; leaving by ⌃Space zooms out
+  around the window for the arrow keys.
+- **Zoom has no practical limit.** The wheel and a pinch zoom at the
+  pointer; dragging the background pans. A control shows the zoom, steps
+  it, returns to 100% and brings every window into view. The dot grid
+  changes spacing with the zoom so it is never a mesh or empty.
+- **Windows snap.** A dragged window's edges and centre line up with its
+  neighbours', or sit one gap (24) from them, when within 8 screen pixels,
+  with a guide line showing what it lined up with; otherwise it lands on
+  the 24 grid. Resizing works from every edge and corner and lands the
+  moved edges on the grid. ⌥ turns both off.
+- **A new window opens where there is room.** One opened from the dock
+  goes in the middle of the view, else the nearest free place; one an app
+  opens goes beside the window that asked (right, below, left, above, then
+  further along). An outline marks the place until the window arrives, and
+  the canvas pans just far enough to show it. A window opened from the
+  focused window takes focus.
+- **The geometry is pure.** Snapping, placement, neighbour-finding and
+  the pan to reveal are functions of rectangles in `layout.ts`, tested
+  without a canvas.
+- **⌃Space works inside a window too.** The key goes to the frame's
+  document, which the host cannot read when it is on another origin, so the
+  host claims it at the handshake and the framed app forwards it
+  (`gc/notifications/key`, The bridge). A connection on a kernel older
+  than that keeps the key; the title bar's "Done" is the way out there.
 
 - **A window is an iframe.** Its `src` is the web form of its address. The
   title bar shows the window's title and, for a connection, its handle.
@@ -264,8 +308,6 @@ title bar, and resize.
 - **Other tabs follow.** The view subscribes to the workspace and its
   children, so a move, an open or a close in one tab reaches the others
   through the kernel's entity broadcast.
-- **Frames do not swallow gestures.** While the person pans or drags, a
-  transparent layer covers every frame so pointer events reach the canvas.
 - **One window never re-renders the canvas or its siblings.** This is a
   requirement on how the nodes are built, not an optimization for later:
   - A node's data is its window's id and nothing else. The node component
@@ -284,8 +326,11 @@ title bar, and resize.
   - Off-screen nodes stay mounted. React Flow's option to render only
     visible nodes would unload their frames; the live window cap does that
     job deliberately.
-  A test counts renders: moving, navigating or updating one window among
-  several renders that window's node and no other.
+  - The canvas's mode, snap guides and opening outlines live in a store
+    outside React. A window reads one fact from it: whether it is the
+    focused one.
+  A test counts renders: moving, navigating, updating or focusing one
+  window among several renders that window's node and no other.
 - **Live windows are capped.** Each live window is a full app load with
   its own connection to its backend. At most `WORKSPACE_MAX_LIVE_WINDOWS`
   frames are loaded; the rest show a card with the window's title and
@@ -301,10 +346,11 @@ so every app on the framework speaks it without app code.
 
 | Method | Direction | Kind | Meaning |
 | ------ | --------- | ---- | ------- |
-| `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, token, expires_at}`. |
+| `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, keys, token, expires_at}`; `keys` are the key presses the host takes, each `{code, ctrl, meta, alt, shift}`. |
 | `gc/token` | framed app → host | request | A current token: `{token, expires_at}`. |
-| `gc/open-window` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
+| `gc/open` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
 | `gc/notifications/navigated` | framed app → host | notification | `{address, title}`: the page the window is now on. |
+| `gc/notifications/key` | framed app → host | notification | One of the host's `keys` was pressed in the app, as listed. The app does not see it. gc takes ⌃Space only. |
 | `gc/navigate` | host → framed app | request | `{address}`: go to this page. |
 
 - **Handshake.** A framed app (`window.parent !== window`) sends
@@ -341,24 +387,26 @@ so every app on the framework speaks it without app code.
   from the last page its frame reported, someone else changed it (an
   agent, another tab), and the host sends `gc/navigate`.
 
-The kernel exposes this to app code as one hook:
+App code raises intents and never asks whether it is framed (kernel
+0.5, `graphcore docs distro/frontend`, Opening, selecting and pinning):
 
 ```tsx
-const { hosted, openWindow } = useHost();
-<button onClick={() => openWindow('/notes/new')}>New note</button>
+const { open } = useHost();
+<OpenLink to={entityPath(id)}>{name}</OpenLink>
 ```
 
-Outside a host, `openWindow` navigates the page instead, so an app written
-for gc behaves sensibly alone.
+`open` goes to the nearest `Host` in the app's own page that handles it,
+then to gc across the frame (`gc/open`), then to the app's own fallback;
+alone, the page navigates. So an app written for gc behaves sensibly alone.
 
 ### The app's own shell
 
-A hosted app renders as it does alone, top bar included. A window shows
-the app's title and its links inside the frame. One control changes: a
-hosted app does not own its session (Sign-in, above), so its top bar
-offers no sign-out. Signing out is done in gc.
-
-Rendering without the top bar when hosted is left for later (Open items).
+Each app draws its own header in its views, with the kernel's `UserMenu`;
+the kernel draws no bar above an app's pages. A hosted app does not own its
+session (Sign-in, above), so its `UserMenu` renders nothing: a window shows
+the app's own header under the window's title bar, and the user and
+sign-out are gc's: in the settings panel, behind the gear at the canvas's
+top right.
 
 ### Routes and addresses
 
@@ -388,8 +436,8 @@ workspace.
 
 | View | Default for | Renders | View state |
 | ---- | ----------- | ------- | ---------- |
-| `workspace.home` | — | The last workspace the person had open, placed as `<EntityView entityId={…} />`, with a switcher over their workspaces and "new". With no workspace, creates "My workspace" and opens it. Hosted, a notice instead: a workspace is not shown inside a window | last workspace |
-| `workspace.workspace` | `Workspace` | The canvas and its windows; a dock of the workspace's apps and shortcuts; settings (name, apps from the catalog, shortcuts); the workspace agent as a side panel, placed `<EntityView entityKey="workspace.assistant" context={[workspaceId]} />` | pan, zoom, panel open |
+| `workspace.home` | — | The last workspace the person had open, placed as `<EntityView entityId={…} />`. With no workspace, creates "My workspace" and opens it. Hosted, a notice instead: a workspace is not shown inside a window | last workspace |
+| `workspace.workspace` | `Workspace` | The canvas and its windows; the workspace's name, renamed in place; a dock of the workspace's apps and shortcuts; a gear opening settings (apps from the catalog, shortcuts, connections, the account and sign-out); the workspace agent, Kai, as a side panel placed `<EntityView entityKey="workspace.assistant" context={[workspaceId]} />`, resized from its edge and closed from the tab on it, by dragging it nearly shut, or with ⌘\ | pan, zoom, panel open, panel width |
 | `workspace.window` | `Window` | The window alone, full size: the same frame and bridge without a canvas | — |
 
 The views write only through the generated strategy builders and list
@@ -440,8 +488,9 @@ Workspace depends on the agents app and adds two things to it.
   when written. On a conversation's first turn the runtime opens it as the
   sender and adds the rendered place as a context message, the way it
   adds context entities. The agent is not limited to that address.
-- **The workspace agent.** Workspace's manifest declares an agent under
-  the key `workspace.assistant` with a viewer grant to everyone. The
+- **The workspace agent.** Workspace's manifest declares an agent named
+  Kai (one syllable, for speaking to it) under the key
+  `workspace.assistant` with a viewer grant to everyone. The
   workspace view places it with the workspace as context, so it begins
   each conversation looking at the workspace's agent view and needs no
   `start_address`.
@@ -611,7 +660,7 @@ first, before the app, and are in the framework's 0.4.0.
 - **The framed side of the bridge.** The handshake before first render,
   taking the token from the host in place of sign-in and renewal, the
   `navigated` notification from the router, `gc/navigate`, and `useHost`.
-- **No sign-out in a hosted app's top bar.**
+- **No user menu in a hosted app** (`UserMenu` renders nothing when framed).
 - **The connection table**, and the identity document's added fields.
 - **The `Delegation` port** and its same-domain adapter, with a token per
   connection, an audience per deployment, and pairs at the issuer.
@@ -678,7 +727,7 @@ the window at `/e/…/n7`, and the handshake signs it in again. She is on
 the same note and sees no login page.
 
 **An app opens a window.** In the note, Alice clicks a linked contact. The
-notes app calls `openWindow('/e/…/c3')`. The host runs `OpenWindow`, and a
+notes app's link calls `open('/e/…/c3')`. The host runs `OpenWindow`, and a
 second window appears beside the first.
 
 **An agent on the canvas.** Alice asks the workspace agent to summarize
@@ -733,9 +782,6 @@ or without her.
 - **The handshake delays first paint when framed.** A framed app waits up
   to half a second for a host before running standalone. Accepted because
   a hosted app must not start its own sign-in.
-- **A window shows a shell inside a shell.** Each framed app draws its own
-  top bar under the window's title bar. Accepted to keep the first version
-  small.
 - **Window positions are not transactional across tabs.** Two tabs moving
   one window resolve to the last write. Accepted for a personal canvas.
 - **A workspace's apps are a list of ids, not a copy of the catalog.** A
@@ -764,8 +810,6 @@ or without her.
 - **Shared views for a shared workspace.** Out of scope. A shared
   workspace would need its windows to resolve to views the workspace
   holds, not each person's own.
-- **Bare mode.** A hosted app rendering without its own top bar. Left
-  out; `useHost().hosted` is what it would switch on.
 - **Suspended windows.** Whether a suspended window keeps a snapshot image
   in place of a card.
 - **Connections in another identity domain.** Listed as unavailable

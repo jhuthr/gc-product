@@ -53,21 +53,27 @@ not a built-in app of the framework.
   alone in their realm and need none of it. The `gc` realm needs all
   three, at slice 16.
 
-## Status (2026-11-21)
+## Status (2026-11-23)
 
 | Slice | State |
 | --- | --- |
-| 1. The gc repository and project | The repository exists with these documents. The project is not generated. Workspace-repo pull request #5 is open. |
-| 2. Catalog | Built, in 0.4.0. The `agents` and `audio` apps declare no entries yet (slice 8). |
-| 3. Workspace definitions | Not started. |
+| 1. The gc repository and project | Built on branch `build/gc-phase-1`: generated with the released CLI, ports 8042 and 3042, CI from `toast`. Workspace-repo pull request #5 is open. |
+| 2. Catalog | Built, in 0.4.0. The `agents` app's entry is slice 8. `audio` has no route, so no entry. |
+| 3. Workspace definitions | Built: entities, policy, seven strategies, agent views, 17 unit tests and 9 spec scenarios. |
 | 4. The framed side of the bridge | Built, in 0.4.0. |
-| 5. A bare canvas | Not started. |
+| 5. A bare canvas | Built: the canvas, the host side of the bridge, 11 Vitest tests and a Playwright spec. |
 | 6. Connections, delegation, framing | Built, in 0.4.0, with more than was planned (below). |
 | 7. Forwarding | Built, in 0.4.0. |
-| 8. `Agent.start_address` and the built-in apps' catalog entries | Not started. PR #144, which it waited on, is merged. |
-| 9. The mock deployment | Not started. |
-| 10. Release | `v0.4.0` is tagged on `graphcore` `main`. The publish stopped at PyPI: `graphcore-audio` is a new project there and `@graphcore/audio-frontend` a new package on npm, and neither has its registry entry yet (`graphcore/docs/RELEASING.md`, Adding a built-in app, step 5). Only `graphcore-agents` 0.4.0 is up. Add the two entries, then `gh run rerun <run> --failed`. |
-| 11 to 18 | Not started. |
+| 8. `Agent.start_address` and the agents app's catalog entry | Built and released in 0.4.1 (`graphcore` PR #195). gc pins `~=0.5.0`. |
+| 9. The mock deployment | Built: `mocks/connection` (notes app, 8043 and 3043, audience `gc_mock`). Checked: `refused` before the pair; catalog entries; a framed window on a delegated token; an outside agent through gc's `/mcp`; an agent's turn in the executor reaching it on offline access. |
+| 10. Release | 0.4.0, 0.4.1, 0.4.2 and 0.5.0 are on PyPI and npm. |
+| 12. The canvas, complete | Built: dock, settings, switcher, the live window cap, and the render-count test (Vitest). The cap is a constant (8) in the web app, not the `WORKSPACE_MAX_LIVE_WINDOWS` setting. |
+| 13. Connections in a workspace | Built, in the settings panel: each connection with whether it answered, its entries labelled with its handle, an entry of an app also installed here marked. |
+| 14. Agents | Built: `workspace.assistant` in Workspace's manifest and its panel beside the canvas. Workspace depends on `graphcore-apps` (the built-in apps' one package from 0.5.0). |
+| A refresh keeps the audience (found in slice 12) | See the last finding. Fixed and released in 0.4.2 (`graphcore` PR #197). |
+| Intents and app headers | In 0.5.0 (`graphcore` PR #200). Framed apps raise `open` (`gc/open`, was `gc/open-window`) and show no user menu; the kernel draws no bar above an app's pages, so gc's canvas and window pages carry their own `UserMenu`. |
+| `graphcore test` runs gc's own apps only | In 0.5.0 (`graphcore` PR #202). The runner took the agents and audio packages in gc's `.venv` for project apps. |
+| 15 to 18 | Not started. |
 | 19. A credential for an agent's turn | Built, in 0.4.0, as offline access. |
 | 20. Direct connections | Not started. No longer blocked. |
 
@@ -93,8 +99,8 @@ catalog with a connection, forwarding over a real token exchange, a
 connection's web app framed by a test host page, default deny and `allow`
 at the issuer, and offline access in a real browser with two accounts.
 
-Port 8040 is held by the paused `graphcore-platform` server until it is
-torn down. Slice 1 uses it once it is free.
+Port 8040 is held by the paused `graphcore-platform` server, so gc took
+8042 and 3042, and the mock 8043 and 3043.
 
 ## Findings that shape the build
 
@@ -105,7 +111,7 @@ Checked against `graphcore` `main` on 2026-11-21.
 | A host's page does not hand a framed connection its own token. It asks its backend (`entityApi.getConnectionToken(backendId)`), which exchanges and answers `{token, expires_at}`, 403 with the cause, or 502. | The host side of the bridge (slice 5) answers `gc/initialize` and `gc/token` from that call for a connection's window, and from gc's own session for a home window. |
 | `graphcore identity allow` refuses a target that shares the domain's audience: any backend of the domain can already act there. | gc and the mock each take an audience of their own (slices 1 and 9). |
 | The web app obtains offline access by one silent redirect after sign-in, when the deployment has connections. A hosted app does not; its host does, for itself. A person who has only used the CLI or MCP has none. | An agent's turn in gc reaches a connection for anyone who has opened gc's web app. Nothing to build in gc. The Playwright spec must expect the one redirect after sign-in. |
-| `agents` and `audio` declare no catalog entries, and Workspace declares none by design. | gc's own catalog is empty until slice 8 is released. Slices 3 and 5 are proven with a route of gc's own or against `graphcore` `main`. |
+| `agents` declares no catalog entry in 0.4.0, `audio` has no route at all, and Workspace declares none by design. | gc's own catalog is empty until slice 8 is released. Slices 3 and 5 are proven with a route of gc's own or against `graphcore` `main`. |
 | `/graphcore/api/catalog/` answers `{deployments, entries}`. A deployment is `{backend_id, handle, web_url, home, available, cause?}`. An entry is `{address, route, backend_id, handle, app_id, label, icon}`. | Workspace reads `web_url` and availability from `deployments` and never fetches an identity document itself. |
 | The agent frontend has three tools, `open`, `find` and `call`. | Forwarding relays three tools. |
 | The distro has no frontend server. Nothing in `graphcore` sets `X-Frame-Options`. Caddy in `graphcore-deploy` does (`deployments/shared-services/caddy/Caddyfile:13`). | The frame header is a `graphcore-deploy` change (slice 15). Locally, Vite sends no such header, so framing works. |
@@ -113,6 +119,13 @@ Checked against `graphcore` `main` on 2026-11-21.
 | A view name is registered once per layer, and nothing forces an app prefix (`viewRegistry.ts`, `agent_frontend/registry.py`). | The Workspace app can register `home` on both clients. No second app in gc may. |
 | Kernel web tests run on Jest. Playwright exists only in the devshell. A project's apps are npm workspaces. | `@xyflow/react` goes in the Workspace app's own `package.json`. gc carries its own Playwright spec. |
 | A new built-in app is a new project on PyPI and a new package on npm, and each needs its registry entry before the tag. | Slice 10 stopped there for `audio`. |
+| A strategy has no public way to read the catalog or the route table. | `Workspace.apps` is null until someone sets it, and views show the home connection's entries for null. `WORKSPACE_DEFAULT_APPS` writes addresses when the workspace is created. |
+| In `GraphCoreTestCase`, `connect()` serves the process's runtime, whose backend id is not the test runtime's, so `/c/<own id>/…` is not mounted there. | `frameable` checks a home address by opening its route or entity id, not its `/c/` form. |
+| `@graphcore/react-kernel` exports neither the bridge's channel nor `getConnectionToken` and `getApiUrl`. | gc's host side has its own channel (`bridge.ts`), posts to the connection token address itself, and reads `VITE_API_URL`. A kernel export would remove the copies. |
+| A framed app asks for a token 60 seconds before expiry, the moment gc's own page renews. | The host waits for gc's renewal when its token has less than 90 seconds left, except in the handshake, which must answer within half a second. Any new token ends the wait, however short its life. |
+| A spec stack installs the app and the apps its `pyproject.toml` lists, so `/agents` is not there. | Workspace's scenarios open the person's own entity as a window's address. |
+| `useViewState` answers its defaults until the stored view has loaded, and does not say when it has. | `WorkspaceHome` remembers a workspace only when the person picks or makes one; saving its fallback overwrote their choice on every load. The first listed workspace can show for a moment before the remembered one. A loaded flag from the kernel would remove that. |
+| Keycloak's token answer names `openid email profile` and leaves out the audience scope it granted. oidc-client-ts refreshes with the stored scope, so through 0.4.1 the first refresh got a token without the deployment's audience, and the page lost its session after one token lifetime. Only deployments with `GRAPHCORE_RESOURCE_SCOPES` were affected. | Fixed in `graphcore` 0.4.2: a refresh asks for the scopes the session signed in with. gc and the mock move to `~=0.4.2`. The Playwright token specs check it in seconds, on a fake clock that jumps to the renewal point. |
 
 ## Stage A — the kernel
 
@@ -137,13 +150,13 @@ delivered.
 `kernel/react_frontend/src/host/`.
 - JSON-RPC over `postMessage`: `gc/initialize` with the half-second
   timeout and the allowed-origin check, `gc/token`, `gc/navigate`,
-  `gc/open-window`, `gc/notifications/navigated`.
+  `gc/open` (named `gc/open-window` through 0.4), `gc/notifications/navigated`.
 - `HostedSession`, the third branch of `GraphCoreProvider`: the token
   comes from the handshake, renewed through `gc/token` a minute before
   expiry and on a refused request. No sign-in, no renewal, no offline
   access of its own.
 - `useHost()` and `HostRouting`, exported from `@graphcore/react`. No
-  sign-out in a hosted app's top bar.
+  user menu in a hosted app.
 
 **6. Connections, delegation, framing.** Built.
 - *Connections.* `GRAPHCORE_CONNECTIONS`; the connection table, which
@@ -173,12 +186,12 @@ their browser, stored encrypted, and refreshed into the subject of the
 same exchange a live request makes. No new setting. The design and what
 was verified are in `graphcore/docs/IDENTITY.md`.
 
-**8. `Agent.start_address` and the built-in apps' catalog entries.**
-`graphcore`, not started. In `apps/agents/backend/agents/`: the field
-(`entities/agent.py`), a migration, the create and update strategies, and
-opening it at the start of a turn (`runtime/loop.py`). In `apps/agents`
-and `apps/audio`: a `catalog=` on each app's entry route, with an icon.
-One pull request, then the next release.
+**8. `Agent.start_address` and the agents app's catalog entry.**
+`graphcore` PR #195. The field, a migration, the create and update
+strategies (an address `open` does not find is refused), and the address
+shown in a conversation's first context message, once. `/agents` is
+listed with the label "Agents" and no icon. `audio` has no route, so no
+entry. Released with the next version.
 
 ## Stage B — release
 
@@ -193,8 +206,8 @@ Each slice is built on the released versions.
 - From the workspace root: `graphcore startproject gc_product gc-product`,
   then `graphcore startapp workspace` inside it. The repository already
   holds `docs/`.
-- `.env`: backend port 8040, frontend port 3040 (8000, 8001, 8002, 8020,
-  3000, 3002 and 3020 are taken), `GRAPHCORE_IDENTITY_DOMAIN=gc`,
+- `.env`: backend port 8042, frontend port 3042 (8000 to 8040 and their
+  frontend ports are taken), `GRAPHCORE_IDENTITY_DOMAIN=gc`,
   `GRAPHCORE_HANDLE=gc`, and an audience of its own:
   `GRAPHCORE_OIDC_AUDIENCE=gc_product`,
   `GRAPHCORE_RESOURCE_SCOPES=gc_product-audience`. `.mcp.json` to match.
@@ -220,7 +233,7 @@ Each slice is built on the released versions.
   move and resize, nothing else.
 - The host side of the bridge: answers only frames it created, at the
   origin their address resolves to; the token from gc's own session for
-  a home window; `gc/open-window` runs `OpenWindow`; `navigated` is
+  a home window; `gc/open` runs `OpenWindow`; `navigated` is
   debounced into `NavigateWindow`; `gc/navigate` when a window's address
   changed elsewhere.
 - The address to URL step at the frame's edge, with `web_url` from the
@@ -232,7 +245,7 @@ Each slice is built on the released versions.
 **9. The mock deployment.** `gc-product`.
 - A second small project in the same repository, `mocks/connection/`,
   with one app that has a page, an entity, a tool and a catalog entry.
-  Backend port 8041, frontend port 3041. It is in the `gc` realm with an
+  Backend port 8043, frontend port 3043. It is in the `gc` realm with an
   audience of its own, and lists gc's origin in
   `GRAPHCORE_FRAME_ORIGINS`.
 - gc's `GRAPHCORE_CONNECTIONS` names it, and
@@ -303,7 +316,7 @@ Slices 16 to 18 are done with your go-ahead at the time.
 
 ## Not in this plan
 
-Rendering a hosted app without its top bar, suspended windows, shared
+Suspended windows, shared
 workspaces, connections in another identity domain, a person's consent as
 the writer of a pair, the acting backend in a connection's audit trail,
 and the lowercase "graphcore" rename outside these documents.

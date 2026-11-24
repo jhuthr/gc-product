@@ -1,0 +1,87 @@
+/* Shipped as `workspace-frontend/style.css`. This package ships raw
+   `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
+   root — the project's Tailwind compilation (not this package's) scans it. */
+@source "./";
+
+.gc-canvas {
+  --gc-accent: 37 99 235;
+  background: rgb(234 234 237);
+}
+
+.gc-canvas .gc-dot {
+  fill: rgb(186 186 194);
+}
+
+.gc-canvas .gc-chrome {
+  display: contents;
+}
+
+.gc-window {
+  box-shadow: 0 0 0 1.5px rgb(161 161 170), 0 18px 40px -16px rgb(0 0 0 / 0.3);
+}
+
+/* Selected: by a click, or by the arrow keys in navigate, where it also glows. */
+.gc-canvas .react-flow__node.selected .gc-window {
+  outline: 2px solid rgb(var(--gc-accent));
+  outline-offset: 3px;
+}
+
+.gc-canvas[data-mode='navigate'] .react-flow__node.selected .gc-window {
+  outline-width: 3px;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px rgb(var(--gc-accent) / 0.25), 0 18px 40px -12px rgb(0 0 0 / 0.3);
+}
+
+/* Focus: one window fills the view at 1:1. The others fade but stay mounted, so their frames keep their state. */
+.gc-canvas .react-flow__node {
+  transition: opacity 200ms ease;
+}
+
+.gc-canvas.gc-anim .react-flow__node {
+  transition: opacity 200ms ease, width 250ms cubic-bezier(0.65, 0, 0.35, 1), height 250ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.gc-canvas[data-mode='focus'] .react-flow__node:has(> [data-focused]) {
+  width: var(--gc-focus-width) !important;
+  height: var(--gc-focus-height) !important;
+  z-index: 100000 !important;
+}
+
+.gc-canvas[data-mode='focus'] .react-flow__node:not(:has(> [data-focused])) {
+  opacity: 0;
+  pointer-events: none !important;
+}
+
+.gc-canvas[data-mode='focus'] .react-flow__node.selected .gc-window {
+  outline: none;
+}
+
+.gc-canvas[data-mode='focus'] .gc-chrome {
+  display: none;
+}
+
+.gc-guide {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(var(--gc-accent));
+  opacity: 0.7;
+}
+
+.gc-ghost {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  border: 1.5px dashed rgb(var(--gc-accent) / 0.7);
+  border-radius: 0.75rem;
+  background: rgb(var(--gc-accent) / 0.06);
+  color: rgb(var(--gc-accent) / 0.8);
+  font-size: 0.75rem;
+  animation: gc-ghost-breathe 1.2s ease-in-out infinite;
+}
+
+@keyframes gc-ghost-breathe {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}

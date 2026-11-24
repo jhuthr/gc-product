@@ -1,0 +1,2 @@
+graphcore-distro~=0.5.0
+-e ./apps/workspace/backend

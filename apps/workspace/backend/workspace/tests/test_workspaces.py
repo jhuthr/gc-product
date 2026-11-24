@@ -1,0 +1,142 @@
+from django.test import override_settings
+
+from graphcore.public.errors import Forbidden, InvalidRequest, NotFound
+from graphcore.public.strategies import DeleteEntity, SetAttributes
+
+from workspace.entities.workspace import Window, Workspace
+from workspace.strategies import FocusWindow, MoveWindow, NavigateWindow, OpenWindow, UpdateWorkspace
+from workspace.tests.support import WorkspaceTestCase
+
+
+class WorkspaceTests(WorkspaceTestCase):
+    async def test_a_new_workspace_is_the_callers_and_shows_every_home_app(self):
+        carl = await self.create_user('carl')
+
+        workspace = await self.get_entity(carl, await self.create_workspace(carl, name=' Home '))
+
+        self.assertIsInstance(workspace, Workspace)
+        self.assertEqual((workspace.name, workspace.apps, workspace.owner), ('Home', None, carl.principal_entity_id))
+
+    @override_settings(WORKSPACE_DEFAULT_APPS='/agents, /e/x76wwkne84/w642c62ncjkj')
+    async def test_the_default_apps_setting_is_stored_with_each_deployment_named(self):
+        carl = await self.create_user('carl')
+
+        workspace = await self.get_entity(carl, await self.create_workspace(carl))
+
+        self.assertEqual(workspace.apps, [f'/c/{self.own}/agents', '/e/x76wwkne84/w642c62ncjkj'])
+
+    async def test_update_names_each_address_and_keeps_order(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+
+        await self.run_strategy(carl, UpdateWorkspace.request_constructor(
+            workspace_id, apps=['/agents', f'/c/{self.own}/agents', '/c/7k2m9q4x1c/guests/'],
+            shortcuts=[{'label': ' Mine ', 'address': 'gc://7k2m9q4x1c/n7'}],
+        ))
+
+        workspace = await self.get_entity(carl, workspace_id)
+        self.assertEqual(workspace.apps, [f'/c/{self.own}/agents', '/c/7k2m9q4x1c/guests'])
+        self.assertEqual(workspace.shortcuts, [{'label': 'Mine', 'address': '/e/7k2m9q4x1c/n7'}])
+        await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, apps=None))
+        self.assertIsNone((await self.get_entity(carl, workspace_id)).apps)
+
+    async def test_an_address_must_have_the_form_of_one(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+
+        for wrong in ('agents', '/c/', '/e/7k2m9q4x1c', 'gc://7k2m9q4x1c'):
+            with self.assertRaises(InvalidRequest, msg=wrong):
+                await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, apps=[wrong]))
+
+    async def test_a_workspace_is_personal(self):
+        carl = await self.create_user('carl')
+        dana = await self.create_user('dana')
+        workspace_id = await self.create_workspace(carl)
+
+        self.assertNotIsInstance(await self.get_entity(dana, workspace_id), Workspace)
+        with self.assertRaises(Exception):
+            await self.grant(carl, workspace_id, dana, 'viewer')
+        with self.assertRaises((NotFound, Forbidden)):
+            await self.run_strategy(dana, UpdateWorkspace.request_constructor(workspace_id, name='Ours'))
+
+    async def test_only_the_listed_strategies_run_on_a_workspace(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+
+        with self.assertRaises(Forbidden):
+            await self.run_strategy(carl, SetAttributes.request_constructor(workspace_id, {'x': 1}))
+
+
+class WindowTests(WorkspaceTestCase):
+    async def test_opening_a_window_focuses_it_on_top_beside_the_last_one(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+
+        first_id = await self.open_window(carl, workspace_id, x=10, y=20, width=400, height=300)
+        second_id = await self.open_window(carl, workspace_id, address=f'/c/{self.own}/agents')
+
+        first, second = await self.get_entity(carl, first_id), await self.get_entity(carl, second_id)
+        self.assertIsInstance(second, Window)
+        self.assertEqual((first.address, second.address), (f'/c/{self.own}/agents',) * 2)
+        self.assertEqual((second.x, second.y, second.width, second.height), (450, 20, 400, 300))
+        self.assertGreater(second.z, first.z)
+        self.assertEqual((await self.get_entity(carl, workspace_id)).focused_window_id, second_id)
+
+    async def test_a_window_never_shows_a_workspace(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        window_id = await self.open_window(carl, workspace_id)
+
+        for address in ('/', '/workspaces', f'/c/{self.own}', f'/c/{self.own}/workspaces', workspace_id, window_id):
+            with self.assertRaises(InvalidRequest, msg=address):
+                await self.open_window(carl, workspace_id, address=address)
+            with self.assertRaises(InvalidRequest, msg=address):
+                await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address=address))
+
+    async def test_an_address_open_cannot_find_is_refused(self):
+        carl = await self.create_user('carl')
+        dana = await self.create_user('dana')
+        workspace_id = await self.create_workspace(carl)
+        theirs = await self.create_workspace(dana)
+
+        for address in ('/no-such-page', 'gc://nowhere1/nothing', f'/e/{self.own}/nothing'):
+            with self.assertRaises(InvalidRequest, msg=address):
+                await self.open_window(carl, workspace_id, address=address)
+        with self.assertRaises(InvalidRequest):
+            await self.open_window(carl, workspace_id, address=theirs)
+
+    async def test_move_navigate_and_close(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        window_id = await self.open_window(carl, workspace_id)
+
+        await self.run_strategy(carl, MoveWindow.request_constructor(window_id, x=-5, width=500))
+        await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address='/agents', title='Agents'))
+        window = await self.get_entity(carl, window_id)
+        self.assertEqual((window.x, window.width, window.title), (-5, 500, 'Agents'))
+        with self.assertRaises(InvalidRequest):
+            await self.run_strategy(carl, MoveWindow.request_constructor(window_id, width=10))
+
+        await self.run_strategy(carl, DeleteEntity.request_constructor(window_id))
+        self.assertNotIsInstance(await self.get_entity(carl, window_id), Window)
+
+    async def test_focus_raises_a_window_and_records_it(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        first_id = await self.open_window(carl, workspace_id)
+        second_id = await self.open_window(carl, workspace_id)
+
+        await self.run_strategy(carl, FocusWindow.request_constructor(first_id))
+
+        first, second = await self.get_entity(carl, first_id), await self.get_entity(carl, second_id)
+        self.assertGreater(first.z, second.z)
+        self.assertEqual((await self.get_entity(carl, workspace_id)).focused_window_id, first_id)
+
+    async def test_deleting_a_workspace_closes_its_windows(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        window_id = await self.open_window(carl, workspace_id)
+
+        await self.run_strategy(carl, DeleteEntity.request_constructor(workspace_id))
+
+        self.assertNotIsInstance(await self.get_entity(carl, window_id), Window)

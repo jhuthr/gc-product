@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "gc": {
+      "type": "http",
+      "url": "http://localhost:8042/mcp",
+      "oauth": {
+        "clientId": "graphcore-mcp",
+        "callbackPort": 8765
+      }
+    }
+  }
+}
