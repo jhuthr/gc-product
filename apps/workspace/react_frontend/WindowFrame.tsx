@@ -132,15 +132,15 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   }, [path, backendId, frame]);
 
   if (!win) return null;
-  if (problem) return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-gray-500">{problem}</div>;
-  if (!frame) return <div className="flex h-full items-center justify-center text-sm text-gray-400">Opening…</div>;
+  if (problem) return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">{problem}</div>;
+  if (!frame) return <div className="flex h-full items-center justify-center text-sm text-muted">Opening…</div>;
   return (
     <iframe
       key={`${frame.backendId}:${frame.src}`}
       ref={iframe}
       src={frame.src}
       title={win.title || win.path}
-      className="h-full w-full border-0 bg-white"
+      className="h-full w-full border-0 bg-surface"
     />
   );
 });

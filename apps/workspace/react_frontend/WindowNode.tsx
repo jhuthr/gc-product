@@ -64,7 +64,7 @@ function ResizeHandles({ id }: { id: string }) {
       {HANDLES.map((h) => (
         <div key={h.name} data-testid={`resize-${h.name}`} onPointerDown={begin(h.dir)} className={`nodrag nopan absolute z-10 ${h.className}`} />
       ))}
-      <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 text-gray-400">
+      <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 text-muted">
         <circle cx="10" cy="10" r="1.2" fill="currentColor" />
         <circle cx="6" cy="10" r="1.2" fill="currentColor" />
         <circle cx="10" cy="6" r="1.2" fill="currentColor" />
@@ -105,21 +105,21 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
   return (
     <div className="relative h-full w-full" data-testid="window" data-window={id} data-address={win ? addressOn(win.backend_id, win.path) : ''} data-focused={focused ? '' : undefined}>
       {!focused && <ResizeHandles id={id} />}
-      <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-xl bg-white">
+      <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-window bg-surface">
         <div onPointerDown={raise} onDoubleClick={toggleFocus} data-testid="window-titlebar"
-          className={`gc-window-titlebar flex h-8 shrink-0 items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
+          className={`gc-window-titlebar flex h-8 shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-3 ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
           <span className="flex shrink-0 items-center gap-1.5">
             <button type="button" aria-label="Close window" title="Close" data-testid="close-window" onClick={quiet(() => canvas.close(id))} onDoubleClick={swallow}
-              className="nodrag h-3 w-3 rounded-full bg-red-500 hover:brightness-110" />
+              className="nodrag h-3 w-3 rounded-full bg-bad hover:brightness-110" />
             <button type="button" aria-label={focused ? 'Leave focus' : 'Focus window'} title={focused ? 'Leave focus' : 'Focus (or double-click the window)'}
               data-testid="focus-window" onClick={quiet(toggleFocus)} onDoubleClick={swallow}
-              className="nodrag h-3 w-3 rounded-full bg-green-500 hover:brightness-110" />
+              className="nodrag h-3 w-3 rounded-full bg-muted/50 hover:bg-fg" />
           </span>
-          <span data-testid="window-title" className="min-w-0 flex-1 truncate text-center text-xs font-medium text-gray-600">{name}</span>
-          {handle && <span className="shrink-0 rounded bg-gray-200 px-1.5 text-[11px] text-gray-600">{handle}</span>}
+          <span data-testid="window-title" className="min-w-0 flex-1 truncate text-center text-xs font-medium text-muted">{name}</span>
+          {handle && <span className="shrink-0 rounded-control bg-line px-1.5 text-[11px] text-muted">{handle}</span>}
           {focused && (
             <button type="button" data-testid="leave-focus" onClick={quiet(toggleFocus)} onDoubleClick={swallow}
-              className="nodrag shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-gray-500 hover:bg-gray-200 hover:text-gray-800">
+              className="nodrag shrink-0 rounded-control px-1.5 py-0.5 text-[11px] font-medium text-muted hover:bg-line hover:text-fg">
               Done
             </button>
           )}
@@ -129,8 +129,8 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
             {live ? (
               <WindowFrame windowId={id} workspaceId={canvas.workspaceId} open={openFromHere} onLeader={canvas.toggleNavigate} />
             ) : (
-              <div data-testid="window-card" className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-50 p-4 text-center text-sm text-gray-500">
-                <span className="font-medium text-gray-700">{name}</span>
+              <div data-testid="window-card" className="flex h-full w-full flex-col items-center justify-center gap-1 bg-surface-2 p-4 text-center text-sm text-muted">
+                <span className="font-medium text-fg">{name}</span>
                 <span className="truncate text-xs">{win?.path}</span>
                 <span className="text-xs">Click to load</span>
               </div>

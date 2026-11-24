@@ -3,13 +3,14 @@
    root — the project's Tailwind compilation (not this package's) scans it. */
 @source "./";
 
+/* The canvas's colors are the app styling tokens (docs/APP_STYLING.md); the workspace takes no hue, so its marks are `fg`. */
 .gc-canvas {
-  --gc-accent: 37 99 235;
-  background: rgb(234 234 237);
+  --gc-mark: var(--color-fg);
+  background: var(--color-canvas);
 }
 
 .gc-canvas .gc-dot {
-  fill: rgb(186 186 194);
+  fill: var(--color-canvas-dot);
 }
 
 .gc-canvas .gc-chrome {
@@ -17,19 +18,20 @@
 }
 
 .gc-window {
-  box-shadow: 0 0 0 1.5px rgb(161 161 170), 0 18px 40px -16px rgb(0 0 0 / 0.3);
+  border-radius: var(--radius-window);
+  box-shadow: 0 0 0 1px var(--color-line), 0 18px 40px -16px rgb(0 0 0 / 0.3);
 }
 
 /* Selected: by a click, or by the arrow keys in navigate, where it also glows. */
 .gc-canvas .react-flow__node.selected .gc-window {
-  outline: 2px solid rgb(var(--gc-accent));
+  outline: 2px solid var(--gc-mark);
   outline-offset: 3px;
 }
 
 .gc-canvas[data-mode='navigate'] .react-flow__node.selected .gc-window {
   outline-width: 3px;
   outline-offset: 4px;
-  box-shadow: 0 0 0 6px rgb(var(--gc-accent) / 0.25), 0 18px 40px -12px rgb(0 0 0 / 0.3);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--gc-mark) 20%, transparent), 0 18px 40px -12px rgb(0 0 0 / 0.3);
 }
 
 /* Focus: one window fills the view at 1:1. The others fade but stay mounted, so their frames keep their state. */
@@ -63,8 +65,8 @@
 .gc-guide {
   position: absolute;
   pointer-events: none;
-  background: rgb(var(--gc-accent));
-  opacity: 0.7;
+  background: var(--gc-mark);
+  opacity: 0.5;
 }
 
 .gc-ghost {
@@ -73,10 +75,10 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  border: 1.5px dashed rgb(var(--gc-accent) / 0.7);
-  border-radius: 0.75rem;
-  background: rgb(var(--gc-accent) / 0.06);
-  color: rgb(var(--gc-accent) / 0.8);
+  border: 1.5px dashed color-mix(in srgb, var(--gc-mark) 50%, transparent);
+  border-radius: var(--radius-window);
+  background: color-mix(in srgb, var(--gc-mark) 5%, transparent);
+  color: var(--color-muted);
   font-size: 0.75rem;
   animation: gc-ghost-breathe 1.2s ease-in-out infinite;
 }

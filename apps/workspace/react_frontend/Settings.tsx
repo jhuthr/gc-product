@@ -8,8 +8,8 @@ import {
   type WindowEntity, type WorkspaceEntity,
 } from './shared';
 
-const section = 'space-y-2 border-t border-gray-200 pt-4';
-const quiet = 'rounded px-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800 disabled:opacity-30';
+const section = 'space-y-2 border-t border-line pt-4';
+const quiet = 'rounded-control px-1.5 text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30';
 
 /** A workspace's apps, shortcuts and the connections its catalog reaches, and the person's account. */
 export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; onClose: () => void }) {
@@ -38,14 +38,14 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
 
   return (
     <aside aria-label="Workspace settings" data-testid="settings"
-      className="absolute bottom-24 left-3 top-14 z-20 flex w-80 flex-col rounded-xl border border-gray-200 bg-white text-sm shadow-xl">
-      <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2">
+      className="absolute bottom-24 left-3 top-14 z-20 flex w-80 flex-col rounded-window border border-line bg-surface text-sm shadow-xl">
+      <div className="flex items-center gap-2 border-b border-line-soft px-4 py-2">
         <h2 className="flex-1 text-base font-semibold">Settings</h2>
         <UserMenu className="-mr-1" />
         <button type="button" aria-label="Close settings" onClick={onClose} className={quiet}>×</button>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-      {problem && <p className="rounded bg-red-50 px-2 py-1 text-red-700">{problem}</p>}
+      {problem && <p className="rounded-control bg-bad/13 px-2 py-1 text-bad">{problem}</p>}
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -61,17 +61,17 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
               <button type="button" aria-label={`Remove ${labelOf(entry)}`} onClick={() => void setApps(addresses.filter((a) => a !== entry.address))} className={quiet}>×</button>
             </li>
           ))}
-          {shown.length === 0 && <li className="text-gray-400">None</li>}
+          {shown.length === 0 && <li className="text-muted">None</li>}
         </ul>
         {offered.length > 0 && (
           <div className="space-y-1">
-            <p className="text-xs text-gray-500">Add</p>
+            <p className="text-xs text-muted">Add</p>
             {offered.map((entry) => (
               <button key={entry.address} type="button" aria-label={`Add ${labelOf(entry)}`} onClick={() => void setApps([...addresses, entry.address])}
-                className="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left hover:bg-gray-100">
-                <span className="text-gray-400">+</span>
+                className="flex w-full items-center gap-2 rounded-control px-1.5 py-0.5 text-left hover:bg-surface-2">
+                <span className="text-muted">+</span>
                 <span className="min-w-0 flex-1 truncate">{labelOf(entry)}</span>
-                {entry.handle && installedHere.has(entry.appId) && <span className="text-xs text-gray-400">also here</span>}
+                {entry.handle && installedHere.has(entry.appId) && <span className="text-xs text-muted">also here</span>}
               </button>
             ))}
           </div>
@@ -88,10 +88,10 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
                 onClick={() => void update({ shortcuts: workspace.shortcuts.filter((s) => s.address !== shortcut.address) })}>×</button>
             </li>
           ))}
-          {workspace.shortcuts.length === 0 && <li className="text-gray-400">None</li>}
+          {workspace.shortcuts.length === 0 && <li className="text-muted">None</li>}
         </ul>
         {focused && !focused.deleted && !focusedListed && (
-          <button type="button" data-testid="add-shortcut" className="w-full rounded border border-dashed border-gray-300 px-2 py-1 text-left text-gray-600 hover:bg-gray-50"
+          <button type="button" data-testid="add-shortcut" className="w-full rounded-control border border-dashed border-line px-2 py-1 text-left text-muted hover:bg-surface-2"
             onClick={() => void update({ shortcuts: [...workspace.shortcuts.map((s) => ({ label: s.label ?? s.address, address: s.address })), { label: focused.title || focused.path, address: focusedAddress }] })}>
             + Add “{focused.title || focused.path}”
           </button>
@@ -104,9 +104,9 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
           <ul data-testid="settings-connections" className="space-y-1">
             {connections.map((d) => (
               <li key={d.backend_id} className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${d.available ? 'bg-green-500' : 'bg-gray-300'}`} />
+                <span className={`h-2 w-2 rounded-full ${d.available ? 'bg-good' : 'bg-bad'}`} />
                 <span className="min-w-0 flex-1 truncate">{d.handle ?? d.backend_id}</span>
-                <span className="text-xs text-gray-500">{d.available ? 'Answered' : d.cause ?? 'Unavailable'}</span>
+                <span className="text-xs text-muted">{d.available ? 'Answered' : d.cause ?? 'Unavailable'}</span>
               </li>
             ))}
           </ul>

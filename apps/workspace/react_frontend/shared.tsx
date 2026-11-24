@@ -99,4 +99,14 @@ export function shownApps(catalog: Catalog | null, workspace: WorkspaceEntity): 
   return workspace.apps.map((address) => entries.find((e) => e.address === address)).filter((e): e is AppEntry => !!e);
 }
 
+/** Each app hue's tile, by app id (docs/APP_STYLING.md, App hues). Whole class names, so Tailwind finds them. */
+const HUE_TILES: Record<string, string> = {
+  stacks: 'bg-app-ember text-on-app',
+  diagrams: 'bg-app-lagoon text-on-app',
+};
+const NO_HUE_TILE = 'bg-app-none text-on-app';
+
+/** An app's hue as a tile's classes. An app on a connection takes none: hues are this deployment's. */
+export const hueTileOf = (entry: AppEntry) => (entry.handle ? null : HUE_TILES[entry.appId ?? '']) ?? NO_HUE_TILE;
+
 export const labelOf = (entry: AppEntry) => (entry.handle ? `${entry.label} · ${entry.handle}` : entry.label);

@@ -99,6 +99,6 @@ gc's own workspace app is the frame around everything, so it takes no hue.
 
 - `--color-accent` is neutral (`fg`) until an app sets it, so an app that hasn't chosen a hue still looks right.
 
-- gc's window chrome and dock still use Tailwind grays and do not show hues. Wiring hues in means reading an app's hue in `Dock.tsx` and `WindowNode.tsx` and restyling the canvas in `apps/workspace/react_frontend/style.css` to the tokens above.
+- gc's chrome (canvas, dock, window frames, settings, Kai's panel) uses the tokens above and follows dark mode. The dock paints each app's icon in its hue (`hueTileOf` in `apps/workspace/react_frontend/shared.tsx`, by app id). The title stripe is not drawn yet: a framed app reports only its address, and most pages are entity pages (`/e/…`), so gc cannot tell which app a window shows without the frame saying so.
 - A hue is assigned only in this table. When the first app from another deployment needs one, add a hue field to the catalog entry so a deployment can declare it, falling back to `app-none`.
 - There is no in-app theme switch; dark mode follows the operating system.

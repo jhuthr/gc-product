@@ -65,14 +65,14 @@ export function AssistantPanel({ width, onWidth, onClose, children }: {
 
   return (
     <aside aria-label={ASSISTANT_NAME} data-testid="assistant" style={{ width: shown }}
-      className={`relative flex shrink-0 flex-col border-l border-gray-200 bg-white ${closing ? 'opacity-40' : ''}`}>
+      className={`relative flex shrink-0 flex-col border-l border-line bg-surface ${closing ? 'opacity-40' : ''}`}>
       <div role="separator" aria-orientation="vertical" aria-label={`Resize ${ASSISTANT_NAME}`} aria-valuenow={shown} data-testid="assistant-resize"
         title="Drag to resize, double-click for the usual width" onPointerDown={begin} onDoubleClick={() => onWidth(PANEL_WIDTH)}
-        className={`group/edge absolute -left-1.5 bottom-0 top-0 z-30 w-3 cursor-col-resize ${dragging !== null ? 'bg-blue-500/10' : ''}`}>
-        <span className={`absolute bottom-0 left-1/2 top-0 w-0.5 -translate-x-1/2 transition-colors ${dragging !== null ? 'bg-blue-500' : 'group-hover/edge:bg-blue-400'}`} />
+        className={`group/edge absolute -left-1.5 bottom-0 top-0 z-30 w-3 cursor-col-resize ${dragging !== null ? 'bg-fg/5' : ''}`}>
+        <span className={`absolute bottom-0 left-1/2 top-0 w-0.5 -translate-x-1/2 transition-colors ${dragging !== null ? 'bg-fg/50' : 'group-hover/edge:bg-fg/30'}`} />
       </div>
       <button type="button" aria-label={`Hide ${ASSISTANT_NAME}`} title={`Hide ${ASSISTANT_NAME} (⌘\\)`} data-testid="close-assistant" onClick={onClose}
-        className="absolute -left-5 top-1/2 z-40 flex h-12 w-5 -translate-y-1/2 items-center justify-center rounded-l-lg border border-r-0 border-gray-200 bg-white text-gray-400 shadow-sm hover:text-gray-800">
+        className="absolute -left-5 top-1/2 z-40 flex h-12 w-5 -translate-y-1/2 items-center justify-center rounded-l-control border border-r-0 border-line bg-surface text-muted shadow-sm hover:text-fg">
         <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3.5 2l3 3-3 3" />
         </svg>

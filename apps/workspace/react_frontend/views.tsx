@@ -22,7 +22,7 @@ import { TokenSource } from './tokens';
 import { WindowFrame } from './WindowFrame';
 
 function Notice({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-full min-h-[50vh] items-center justify-center p-8 text-center text-sm text-gray-500">{children}</div>;
+  return <div className="flex h-full min-h-[50vh] items-center justify-center p-8 text-center text-sm text-muted">{children}</div>;
 }
 
 function useMyWorkspaces(enabled = true) {
@@ -74,7 +74,7 @@ function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; se
   };
   useEffect(() => { if (!editing) setName(workspace.name); }, [workspace.name, editing]);
 
-  const box = 'rounded-lg border border-gray-200 bg-white/95 px-3 py-1.5 text-sm font-semibold text-gray-700 shadow';
+  const box = 'rounded-control border border-line bg-surface/95 px-3 py-1.5 text-sm font-semibold text-fg shadow';
   return (
     <div data-workspace={workspace.entity_id} className="absolute left-3 top-3 z-10 flex items-start gap-1.5">
       {editing ? (
@@ -84,14 +84,14 @@ function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; se
             if (e.key === 'Enter') e.currentTarget.blur();
             if (e.key === 'Escape') { setName(workspace.name); setEditing(false); }
           }}
-          className={`${box} w-56 outline-none ring-2 ring-blue-500/40`} />
+          className={`${box} w-56 outline-none ring-2 ring-fg/25`} />
       ) : (
-        <button type="button" data-testid="workspace-name" title="Rename" onClick={() => setEditing(true)} className={`${box} hover:bg-gray-50`}>
+        <button type="button" data-testid="workspace-name" title="Rename" onClick={() => setEditing(true)} className={`${box} hover:bg-surface-2`}>
           {workspace.name || 'Workspace'}
         </button>
       )}
       {settings}
-      {problem && <p className="absolute left-0 top-full mt-1 whitespace-nowrap rounded bg-red-50 px-2 py-1 text-xs text-red-700">{problem}</p>}
+      {problem && <p className="absolute left-0 top-full mt-1 whitespace-nowrap rounded-control bg-bad/13 px-2 py-1 text-xs text-bad">{problem}</p>}
     </div>
   );
 }
@@ -100,7 +100,7 @@ function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; se
 function SettingsButton({ open, onClick }: { open: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-label="Settings" aria-pressed={open} data-testid="open-settings" onClick={onClick}
-      className={`flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-gray-200 shadow hover:bg-gray-50 ${open ? 'bg-gray-100 text-gray-900' : 'bg-white/95 text-gray-500'}`}>
+      className={`flex h-[34px] w-[34px] items-center justify-center rounded-control border border-line shadow hover:bg-surface-2 ${open ? 'bg-surface-2 text-fg' : 'bg-surface/95 text-muted'}`}>
       <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
@@ -155,7 +155,7 @@ function WindowAlone({ entityId }: { entityId?: string | null }) {
     <ShellProvider>
       <TokenSource>
         <div className="flex h-full w-full flex-col">
-          <div className="flex h-10 shrink-0 items-center border-b border-gray-200 bg-gray-50 px-3 text-sm font-medium text-gray-700">
+          <div className="flex h-10 shrink-0 items-center border-b border-line bg-surface-2 px-3 text-sm font-medium text-fg">
             <span className="flex-1 truncate">{win.title || win.path}</span>
             <UserMenu />
           </div>

@@ -30,6 +30,9 @@ test('the dock shows this deployment’s apps until the person chooses', async (
   await expect(dockApp(page, 'Notes')).toHaveAttribute('title', 'Notes · Mock');
   await expect(dockApp(page, 'Notes').getByTestId('app-connection')).toHaveText('M');
   await expect(dockApp(page, 'Notes')).not.toContainText('Mock');
+  // Each app's icon wears its hue; an app on a connection takes none (docs/APP_STYLING.md).
+  await expect(dockApp(page, 'Stacks').getByTestId('app-tile')).toHaveClass(/bg-app-ember/);
+  await expect(dockApp(page, 'Notes').getByTestId('app-tile')).toHaveClass(/bg-app-none/);
   // Added last; each move up takes it one place nearer the front.
   const labels = () => page.getByTestId('open-app').evaluateAll((nodes) => nodes.map((n) => n.textContent ?? ''));
   const place = async () => (await labels()).findIndex((label) => label.includes('Notes'));
