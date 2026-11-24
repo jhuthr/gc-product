@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { UserMenu, useEntity } from '@graphcore/react-kernel';
 
+import { addressOn } from './addresses';
 import { WorkspaceStrategies } from './generated/strategies';
 import {
   catalogEntries, errorText, labelOf, shownApps, useShell,
@@ -32,7 +33,8 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
     void setApps(next);
   };
   const connections = catalog?.deployments.filter((d) => !d.home) ?? [];
-  const focusedListed = focused && !focused.deleted && workspace.shortcuts.some((s) => s.address === focused.address);
+  const focusedAddress = focused ? addressOn(focused.backend_id, focused.path) : '';
+  const focusedListed = focused && !focused.deleted && workspace.shortcuts.some((s) => s.address === focusedAddress);
 
   return (
     <aside aria-label="Workspace settings" data-testid="settings"
@@ -90,8 +92,8 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
         </ul>
         {focused && !focused.deleted && !focusedListed && (
           <button type="button" data-testid="add-shortcut" className="w-full rounded border border-dashed border-gray-300 px-2 py-1 text-left text-gray-600 hover:bg-gray-50"
-            onClick={() => void update({ shortcuts: [...workspace.shortcuts.map((s) => ({ label: s.label ?? s.address, address: s.address })), { label: focused.title || focused.address, address: focused.address }] })}>
-            + Add “{focused.title || focused.address}”
+            onClick={() => void update({ shortcuts: [...workspace.shortcuts.map((s) => ({ label: s.label ?? s.address, address: s.address })), { label: focused.title || focused.path, address: focusedAddress }] })}>
+            + Add “{focused.title || focused.path}”
           </button>
         )}
       </div>

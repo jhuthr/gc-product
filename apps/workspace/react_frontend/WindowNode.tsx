@@ -2,7 +2,7 @@ import { memo, useCallback, type MouseEvent, type PointerEvent as ReactPointerEv
 import { useStoreApi, type NodeProps } from '@xyflow/react';
 import { useEntity } from '@graphcore/react-kernel';
 
-import { placeOf } from './addresses';
+import { addressOn } from './addresses';
 import { useCanvasState } from './canvasState';
 import { rectOf, useCanvas, type WindowNode } from './controller';
 import { resizeRect, type Rect, type ResizeDirection } from './layout';
@@ -90,11 +90,11 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
   const live = useIsLive(canvas.live, id);
   const focused = useCanvasState(canvas.state, (s) => s.focusedId === id);
   const { catalog, home } = useShell();
-  const backendId = win?.address ? placeOf(win.address)?.backendId : null;
+  const backendId = win?.backend_id || null;
   const handle = backendId && backendId !== home
     ? catalog?.deployments.find((d) => d.backend_id === backendId)?.handle ?? null
     : null;
-  const name = win?.title || win?.address;
+  const name = win?.title || win?.path;
 
   const openFromHere = useCallback((address: string) => canvas.open(address, undefined, id), [canvas, id]);
   const toggleFocus = useCallback(() => canvas.toggleFocus(id), [canvas, id]);
@@ -103,7 +103,7 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
   }, [canvas, id]);
 
   return (
-    <div className="relative h-full w-full" data-testid="window" data-window={id} data-address={win?.address ?? ''} data-focused={focused ? '' : undefined}>
+    <div className="relative h-full w-full" data-testid="window" data-window={id} data-address={win ? addressOn(win.backend_id, win.path) : ''} data-focused={focused ? '' : undefined}>
       {!focused && <ResizeHandles id={id} />}
       <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-xl bg-white">
         <div onPointerDown={raise} onDoubleClick={toggleFocus} data-testid="window-titlebar"
@@ -131,7 +131,7 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
             ) : (
               <div data-testid="window-card" className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-50 p-4 text-center text-sm text-gray-500">
                 <span className="font-medium text-gray-700">{name}</span>
-                <span className="truncate text-xs">{win?.address}</span>
+                <span className="truncate text-xs">{win?.path}</span>
                 <span className="text-xs">Click to load</span>
               </div>
             )}

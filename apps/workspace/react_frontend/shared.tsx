@@ -14,7 +14,9 @@ export type WorkspaceEntity = Entity & {
 };
 
 export type WindowEntity = Entity & {
-  address: string;
+  /** The deployment the window is on, and the path there. */
+  backend_id: string;
+  path: string;
   title: string;
   x: number;
   y: number;

@@ -159,7 +159,7 @@ function WindowAlone({ entityId }: { entityId?: string | null }) {
       <TokenSource>
         <div className="flex h-full w-full flex-col">
           <div className="flex h-10 shrink-0 items-center border-b border-gray-200 bg-gray-50 px-3 text-sm font-medium text-gray-700">
-            <span className="flex-1 truncate">{win.title || win.address}</span>
+            <span className="flex-1 truncate">{win.title || win.path}</span>
             <UserMenu />
           </div>
           <div className="min-h-0 flex-1">

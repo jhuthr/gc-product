@@ -88,7 +88,7 @@ export function ModeIndicator({ state }: { state: CanvasState }) {
   return (
     <div data-testid="mode-indicator" className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-white/95 px-3 py-1.5 text-[11px] text-gray-500 shadow-2xl ring-1 ring-blue-500/60 backdrop-blur">
       <span className="font-semibold tracking-wider text-blue-600">NAVIGATE</span>
-      {win && <span data-testid="mode-window" className="max-w-[160px] truncate text-gray-900">{win.title || win.address}</span>}
+      {win && <span data-testid="mode-window" className="max-w-[160px] truncate text-gray-900">{win.title || win.path}</span>}
       <span><Key>←↑→↓</Key> move</span>
       <span><Key>+ −</Key> zoom</span>
       <span><Key>↵</Key> / <Key>⌃Space</Key> open</span>

@@ -15,8 +15,10 @@ class Workspace(Entity):
 
 @register_entity()
 class Window(Entity):
-    """One framed page on a canvas: its address and where it sits."""
-    address: str = ''
+    """One framed page on a canvas: the deployment it is on (`backend_id`), the path there, and
+    where it sits."""
+    backend_id: str = ''
+    path: str = '/'
     title: str = ''
     x: float = 0.0
     y: float = 0.0

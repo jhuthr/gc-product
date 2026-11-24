@@ -73,20 +73,35 @@ async def _(w: WorkspaceDsl):
         assert (await ana.tries_to_open_a_window(studio, address))['status'] != 'succeeded', address
 
 
+@scenario('R3', 'A window keeps the deployment it is on and the path there')
+async def _(w: WorkspaceDsl):
+    ana = w.as_('Ana')
+    studio = await ana.creates_a_workspace('Studio')
+    me = await ana.entity_id()
+    own = me.removeprefix('gc://').split('/')[0]
+
+    for address in (me, address_of(me), f'/c/{own}/{me}', f'/c/{own}{address_of(me)}'):
+        await ana.opens_a_window(studio, address)
+    await ana.opens_a_window(studio, f'/c/{own}/agents/')
+
+    shown = [(window['backend_id'], window['path']) for window in await ana.windows_of(studio)]
+    assert sorted(shown) == sorted([(own, address_of(me))] * 4 + [(own, '/agents')]), shown
+
+
 @scenario('R6', 'An agent reads the canvas and opens a window on it')
 async def _(w: WorkspaceDsl):
     ana = w.as_('Ana')
     studio = await ana.creates_a_workspace('Studio')
-    page = await ana.own_page()
-    await ana.opens_a_window(studio, page, title='Me')
+    me = await ana.entity_id()
+    await ana.opens_a_window(studio, await ana.own_page(), title='Me')
 
     seen = await ana.agent_opens(address_of(studio))
     assert 'Workspace: Studio' in seen
-    assert f'Me · {page}' in seen
+    assert f'Me · {me}' in seen
 
-    opened = await ana.agent_calls(address_of(studio), 'open_window', address=page, title='Me again')
+    opened = await ana.agent_calls(address_of(studio), 'open_window', address=me, title='Me again')
 
-    assert opened['result']['address'] == page
+    assert opened['result']['address'] == me
     assert len(await ana.windows_of(studio)) == 2
     assert 'Me again' in await ana.agent_opens(address_of(studio))
 

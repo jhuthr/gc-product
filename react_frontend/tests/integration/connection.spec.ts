@@ -59,7 +59,7 @@ test('opens a connection’s app in a window, signed in with no prompt', async (
   await expect(windows(page)).toHaveCount(before.length + 2);
   const [noteWindow] = (await windowIds(page)).filter((w) => w !== id && !before.includes(w));
   await expect(windowOf(page, noteWindow)).toHaveAttribute('data-focused', '');
-  await expect(page.locator(`[data-window="${noteWindow}"]`)).toHaveAttribute('data-address', /^\/e\/[0-9a-z]{10}\/[0-9a-z]{12}$/);
+  await expect(page.locator(`[data-window="${noteWindow}"]`)).toHaveAttribute('data-address', new RegExp(`^gc://${(await mock(page)).deployment.backend_id}/[0-9a-z]{12}$`));
   await expect(frameOf(page, noteWindow).getByTestId('note-title')).toHaveText(title);
 
   // ⌃Space typed inside the connection's app, a page on another origin, still reaches the workspace.
