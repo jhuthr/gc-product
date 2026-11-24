@@ -1,0 +1,9 @@
+/* Shipped as `diagrams-frontend/style.css`. This package ships raw
+   `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
+   root — the project's Tailwind compilation (not this package's) scans it. */
+@source "./";
+
+/* Diagrams' accent is its hue, Lagoon (docs/APP_STYLING.md). An embedded diagram
+   has no .diagrams-app around it, so it takes the accent of the app showing it. */
+.diagrams-app { --color-accent: var(--color-app-lagoon); --color-on-accent: var(--color-on-app); }
+.gc-mermaid { font-family: var(--font-sans); }

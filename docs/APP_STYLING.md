@@ -4,7 +4,7 @@ The visual standard for every app in this repo and for gc's own workspace. Agree
 
 ## The idea
 
-gc shows many apps at once, each in a window on a canvas. Apps share one look (neutrals, type, shapes, spacing) so a workspace reads as one product. Each app also has one **hue** that tells you which app a window belongs to. gc paints it on the app's dock icon and as a stripe across its window's title bar. Inside its frame, an app does not use its hue.
+gc shows many apps at once, each in a window on a canvas. Apps share one look (neutrals, type, shapes, spacing) so a workspace reads as one product. Each app also has one **hue** that tells you which app a window belongs to. gc paints it on the app's dock icon and as a stripe across its window's title bar, and inside its frame the app uses it as its **accent**: on its primary actions, the selected item, the active tab, focus rings and highlights. Everything else stays neutral, so the hue marks what matters on a screen without turning the canvas into a rainbow.
 
 This direction is called Spectrum, in the Muted tone: each hue's saturation is lowered by about half, and every hue sits at the same lightness, so no app looks louder than another.
 
@@ -13,9 +13,9 @@ This direction is called Spectrum, in the Muted tone: each hue's saturation is l
 | Part | Drawn by | Uses |
 | --- | --- | --- |
 | Canvas, dock, window frame and title bar | gc (`apps/workspace`) | Neutrals, plus the app's hue on the dock icon and title stripe |
-| Everything inside a window | The app | Neutrals and status colors only |
+| Everything inside a window | The app | Neutrals, status colors, and its own hue as its accent |
 
-Because gc applies the hue, an app never needs to know its own color. That also holds for apps on other deployments that never import this stylesheet.
+gc applies the hue to its own chrome, so an app from another deployment that never imports this stylesheet still gets its stripe and icon.
 
 ## Tokens
 
@@ -66,9 +66,9 @@ Reserved for meaning: done, needs attention, failed, informational. Never use a 
 
 ## Rules inside an app
 
-- **Actions are neutral.** A primary button is `bg-fg text-on-fg`. A secondary button is `bg-surface border border-line text-fg`. Only one primary button per view.
-- **Selection is neutral.** A selected row or item is `bg-surface-2`. Links are `text-fg underline`.
-- **No app hue inside the frame.** The hue belongs to gc's chrome, so the canvas stays calm when many windows are open.
+- **The app's hue is its accent.** Set it once on the app's root element: `.stacks-app { --color-accent: var(--color-app-ember); --color-on-accent: var(--color-on-app); }`. Then use `accent` and `on-accent` like any token.
+- **Where the accent goes.** A primary button is `bg-accent text-on-accent`, one per view. The selected row is `bg-accent/10` with its icon in `text-accent`. The active tab is underlined in `border-accent`. Focus rings, text selection, links in rendered text and highlighted passages use the accent.
+- **Where it doesn't.** Body text, surfaces, borders and secondary buttons (`bg-surface border border-line text-fg`) stay neutral. Never use the accent for status: a status pill is always a status color.
 - **Design both themes.** Every screen must work in light and dark. Using only the tokens above gets you most of the way there.
 
 ## App hues
@@ -77,10 +77,10 @@ Six hues, in the Muted tone. Light values carry white text (at least 5.9:1 contr
 
 | Hue | Token | Light | Dark | Assigned to |
 | --- | --- | --- | --- | --- |
-| Ember | `app-ember` | `#914E39` | `#E3A981` | (free) |
+| Ember | `app-ember` | `#914E39` | `#E3A981` | Stacks (`stacks`) |
 | Saffron | `app-saffron` | `#7F5A3A` | `#CFB37F` | (free) |
 | Moss | `app-moss` | `#536C3D` | `#A1C675` | (free) |
-| Lagoon | `app-lagoon` | `#436C67` | `#81C7BB` | (free) |
+| Lagoon | `app-lagoon` | `#436C67` | `#81C7BB` | Diagrams (`diagrams`), proposed in DIAGRAMS_TDD.md |
 | Harbor | `app-harbor` | `#416A79` | `#7EC4D3` | (free) |
 | Cobalt | `app-cobalt` | `#4060A7` | `#9BB7EF` | (free) |
 | None | `app-none` | `#6E6E6A` | `#A3A39E` | Any app without a hue, including apps from other deployments |
@@ -96,6 +96,8 @@ gc's own workspace app is the frame around everything, so it takes no hue.
 - sit visibly apart from the status colors and from its neighbors on the wheel.
 
 ## Not built yet
+
+- `--color-accent` is neutral (`fg`) until an app sets it, so an app that hasn't chosen a hue still looks right.
 
 - gc's window chrome and dock still use Tailwind grays and do not show hues. Wiring hues in means reading an app's hue in `Dock.tsx` and `WindowNode.tsx` and restyling the canvas in `apps/workspace/react_frontend/style.css` to the tokens above.
 - A hue is assigned only in this table. When the first app from another deployment needs one, add a hue field to the catalog entry so a deployment can declare it, falling back to `app-none`.
