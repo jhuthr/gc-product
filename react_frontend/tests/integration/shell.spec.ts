@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openWorkspace, resetWorkspaces, windows } from './workspace';
+import { MAX_LIVE_WINDOWS } from '../../../apps/workspace/react_frontend/live';
+import { openWorkspace, resetWorkspaces, runStrategy, shownWorkspace, windows } from './workspace';
 
 const dockApp = (page: Page, label: string) => page.getByRole('navigation', { name: 'Dock' }).locator('[data-testid="open-app"]', { hasText: label });
 
@@ -127,19 +128,22 @@ test('Kai opens beside the canvas, resizes from its edge, and closes from itself
   await expect(page.getByTestId('assistant')).toHaveCount(0);
 });
 
-test('loads at most eight windows, the most recently focused', async ({ page }) => {
-  test.setTimeout(120_000);
-  for (let i = 0; i < 9; i += 1) {
-    await dockApp(page, 'Agents').click();
-    await expect(windows(page)).toHaveCount(i + 1);
+test('loads at most the cap of windows, the most recently focused', async ({ page }) => {
+  test.setTimeout(240_000);
+  const workspace = await shownWorkspace(page);
+  for (let i = 0; i < MAX_LIVE_WINDOWS; i += 1) {
+    expect((await runStrategy(page, 'OpenWindow', workspace, { address: '/agents', title: `Agents ${i}` })).status).toBe('succeeded');
   }
-  await expect(page.locator('[data-testid="window"] iframe')).toHaveCount(8);
+  await expect(windows(page)).toHaveCount(MAX_LIVE_WINDOWS);
+  await dockApp(page, 'Agents').click();
+  await expect(windows(page)).toHaveCount(MAX_LIVE_WINDOWS + 1);
+  await expect(page.locator('[data-testid="window"] iframe')).toHaveCount(MAX_LIVE_WINDOWS);
   await expect(page.getByTestId('window-card')).toHaveCount(1);
   const waiting = await page.locator('[data-testid="window"]', { has: page.getByTestId('window-card') }).getAttribute('data-window');
 
   await page.locator(`[data-window="${waiting}"]`).getByTestId('window-card').dispatchEvent('click');
   await expect(page.locator(`[data-window="${waiting}"] iframe`)).toHaveCount(1);
-  await expect(page.locator('[data-testid="window"] iframe')).toHaveCount(8);
+  await expect(page.locator('[data-testid="window"] iframe')).toHaveCount(MAX_LIVE_WINDOWS);
   await expect(page.getByTestId('window-card')).toHaveCount(1);
   expect(await page.locator('[data-testid="window"]', { has: page.getByTestId('window-card') }).getAttribute('data-window')).not.toBe(waiting);
 });
