@@ -10,6 +10,7 @@ import {
 import { codePointOffset, resolve } from './anchors';
 import { StacksStrategies } from './generated/strategies';
 import { rehypeThreadMarks, withMarks, type Range } from './marks';
+import { spotInTextarea, spotOfRange } from './selection';
 import { ShareDialog } from './Share';
 import {
   BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, IconButton, Problem, STACK, ShareIcon, errorText,
@@ -108,9 +109,9 @@ export function DocumentPane({ entityId }: { entityId: string }) {
       )}
       {pending && (
         <div role="toolbar" aria-label="Selection" style={{ left: pending.x, top: pending.y }}
-          className="stacks-app fixed z-40 -translate-x-1/2 -translate-y-full pb-2">
+          className="stacks-app fixed z-40 -translate-y-full pb-1.5">
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={startComment} disabled={!!pending.blocked}
-            className="flex h-8 items-center gap-1.5 rounded-control bg-fg px-2.5 text-sm font-medium text-on-fg shadow-lg disabled:cursor-default disabled:opacity-80">
+            className="flex h-7.5 items-center gap-1.5 rounded-control bg-accent px-2.5 text-sm font-medium text-on-accent shadow-lg disabled:cursor-default disabled:bg-fg disabled:text-on-fg disabled:opacity-90">
             <CommentIcon />{pending.blocked ?? 'Comment'}
           </button>
         </div>
@@ -180,8 +181,8 @@ function Reading({ doc, threads, active, setActive, composing, onSelect }: {
     const selection = window.getSelection();
     const text = selection?.toString() ?? '';
     if (!selection || selection.isCollapsed || !text.trim() || !ref.current?.contains(selection.anchorNode)) return;
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    const place = { x: rect.left + rect.width / 2, y: rect.top, top: rect.top };
+    const spot = spotOfRange(selection.getRangeAt(0), ref.current);
+    const place = { x: spot.left, y: spot.top, top: spot.top };
     const found: number[] = [];
     for (let at = doc.body.indexOf(text); at !== -1; at = doc.body.indexOf(text, at + 1)) found.push(at);
     if (!found.length) {
@@ -246,15 +247,14 @@ export function Editor({ doc, onSelect }: { doc: DocumentEntity; onSelect: (pend
     }
   }, [doc.entity_id, value.body, reset, sendStrategyRequest]);
 
-  const selected = (point?: { x: number; y: number }) => {
+  const selected = () => {
     const el = area.current;
     if (!el || el.selectionStart === el.selectionEnd) { onSelect(null); return; }
-    const box = el.getBoundingClientRect();
-    const at = point ?? { x: box.left + box.width / 2, y: box.top + 8 };
     const quote = value.body.slice(el.selectionStart, el.selectionEnd);
     if (!quote.trim()) { onSelect(null); return; }
+    const spot = spotInTextarea(el, el.selectionStart);
     onSelect({
-      quote, start: codePointOffset(value.body, el.selectionStart), x: at.x, y: at.y - 6, top: 0,
+      quote, start: codePointOffset(value.body, el.selectionStart), x: spot.left, y: spot.top, top: spot.top,
       blocked: editing ? 'Save your changes to comment' : undefined,
     });
   };
@@ -277,7 +277,7 @@ export function Editor({ doc, onSelect }: { doc: DocumentEntity; onSelect: (pend
           <textarea
             id={`body-${doc.entity_id}`} ref={area} value={value.body} onKeyDown={onKeyDown} spellCheck
             onChange={(e) => { edit({ body: e.target.value }); onSelect(null); }}
-            onMouseUp={(e) => selected({ x: e.clientX, y: e.clientY })}
+            onMouseUp={() => selected()}
             onKeyUp={(e) => e.shiftKey && selected()}
             className="min-h-[65vh] w-full resize-y rounded-window border border-line bg-surface px-8 py-7 font-mono text-sm leading-6 text-fg shadow-xs focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
           />
