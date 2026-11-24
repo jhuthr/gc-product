@@ -80,7 +80,7 @@ Six hues, in the Muted tone. Light values carry white text (at least 5.9:1 contr
 | Ember | `app-ember` | `#914E39` | `#E3A981` | Stacks (`stacks`) |
 | Saffron | `app-saffron` | `#7F5A3A` | `#CFB37F` | (free) |
 | Moss | `app-moss` | `#536C3D` | `#A1C675` | (free) |
-| Lagoon | `app-lagoon` | `#436C67` | `#81C7BB` | (free) |
+| Lagoon | `app-lagoon` | `#436C67` | `#81C7BB` | Diagrams (`diagrams`), proposed in DIAGRAMS_TDD.md |
 | Harbor | `app-harbor` | `#416A79` | `#7EC4D3` | (free) |
 | Cobalt | `app-cobalt` | `#4060A7` | `#9BB7EF` | (free) |
 | None | `app-none` | `#6E6E6A` | `#A3A39E` | Any app without a hue, including apps from other deployments |
