@@ -1,7 +1,9 @@
 """Stacks' vocabulary for spec tests: the only module that knows strategy
 names, request shapes and type ids. Scenarios reach the app the way its
 clients do: the HTTP API, the WebSocket and `/mcp`."""
+import asyncio
 import json
+import urllib.request
 
 from graphcore.public.live_testing import Actor, Dsl, HttpError, strategy
 
@@ -96,6 +98,23 @@ class Person(Actor):
         if result.get('isError'):
             return {'refused': text}
         return json.loads(text)
+
+
+def _post(url: str, token: str, payload: dict) -> dict:
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(), method='POST', headers={
+        'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(request, timeout=60) as reply:
+        return json.loads(reply.read())
+
+
+async def shell_uploads(how: dict, filename: str, body: str) -> dict:
+    """What an agent's shell does with `upload_document`'s answer: read the file into the
+    request and POST it with the token, so the file never passes through the conversation."""
+    payload = json.loads(json.dumps(how['request']))
+    payload['strategy']['param_config'] = {'filename': filename, 'body': body}
+    reply = await asyncio.to_thread(_post, how['url'], how['token'], payload)
+    [outcome] = reply['results']
+    return outcome
 
 
 class StacksDsl(Dsl):

@@ -6,11 +6,11 @@ from graphcore.public.entities import Deployment
 from graphcore.public.strategies import DeleteEntity
 
 from stacks.entities import Comment, Document, Folder, Stack
-from stacks.strategies import CreateComment, CreateDocument, CreateFolder, CreateStack, UpdateComment
+from stacks.strategies import CreateComment, CreateDocument, CreateFolder, CreateStack, UpdateComment, UploadDocument
 
 
 def configure(policy: AccessPolicy) -> None:
-    create_inside = {CreateFolder: Create(), CreateDocument: Create()}
+    create_inside = {CreateFolder: Create(), CreateDocument: Create(), UploadDocument: Create()}
     policy.define(Stack, shareable=True, can_contain=[Folder, Document], strategies=create_inside)
     policy.define(Folder, contained_by=[Stack, Folder], can_contain=[Folder, Document], strategies=create_inside)
     policy.define(

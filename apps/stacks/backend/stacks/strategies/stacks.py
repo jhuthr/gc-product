@@ -8,6 +8,7 @@ from graphcore.public.strategies import Strategy, StrategyRequestPayload, regist
 from stacks.anchors import make_anchor
 from stacks.editing import apply_edits
 from stacks.entities import Comment, Document, Folder, Stack
+from stacks.uploads import title_of
 from stacks.strategies._schema import EDIT, NAME, TEXT, VERSION, params
 
 
@@ -102,6 +103,26 @@ class CreateDocument(_CreateInside):
         given = self.strategy_request.param_config
         document = await self._create(Document, title=given['title'].strip(), body=given.get('body') or '')
         self.strategy_request.ret_val.update({'document_id': document.entity_id, 'version': document.version})
+        return self.strategy_request, self.entity
+
+
+@register_strategy(Entity)
+class UploadDocument(_CreateInside):
+    strategy_description = (
+        "Creates a document from a Markdown file, inside a stack or folder. Send the file's name and its text; "
+        "the title is the file's first `# Heading`, else its name, unless you pass `title`."
+    )
+    param_schema = params({
+        "filename": {"type": "string", "minLength": 1, "maxLength": 255, "description": "The file's name, such as expenses.md"},
+        "body": {**TEXT, "description": "The file's text, exactly as it is on disk"},
+        "title": NAME,
+    }, required=('filename', 'body'))
+
+    async def apply(self) -> tuple:
+        given = self.strategy_request.param_config
+        title = (given.get('title') or '').strip() or title_of(given['filename'], given['body'])
+        document = await self._create(Document, title=title, body=given['body'])
+        self.strategy_request.ret_val.update({'document_id': document.entity_id, 'title': title, 'version': document.version})
         return self.strategy_request, self.entity
 
 

@@ -70,7 +70,26 @@ async def home(ctx) -> list:
 
 # --- stack and folder ---------------------------------------------------
 
-@operation('create_document', 'Creates a Markdown document here, or in `folder`, a folder id from the outline', {
+UPLOAD_HINT = (
+    "To add a Markdown file from disk, use `upload_document`: your shell sends the file, so its text never passes "
+    "through this conversation. Use `create_document` only for text you are writing now."
+)
+
+
+def upload_tool(target_id: str):
+    return strategy_tool(
+        'UploadDocument', name='upload_document', bind=target_id, from_shell=True,
+        description=(
+            "Upload a Markdown file from disk as a new document here (recommended for any existing file). "
+            "Returns a token; your shell POSTs the file with it, e.g. "
+            "jq -n --arg filename F.md --rawfile body F.md '{await_response:true,strategy:{strategy_name:\"UploadDocument\","
+            "target_entity_id:\"<target>\",param_config:{filename:$filename,body:$body}}}' | "
+            "curl -sS -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' --data-binary @- <url>"
+        ),
+    )
+
+
+@operation('create_document', 'Creates a document from text you write now, here or in `folder`. For a file on disk use upload_document', {
     'type': 'object',
     'properties': {
         'title': {'type': 'string', 'minLength': 1, 'maxLength': 255},
@@ -98,7 +117,7 @@ async def create_folder(ctx, name, parent=None):
 
 
 async def stack_tools(ctx, stack) -> list:
-    return [create_document, create_folder,
+    return [upload_tool(stack.entity_id), create_document, create_folder,
             strategy_tool('UpdateStack', name='update_stack', bind=stack.entity_id)]
 
 
@@ -107,12 +126,13 @@ async def stack(ctx, s) -> list:
     return [
         f"Stack: {s.name}",
         *([s.description] if s.description else []),
-        "## Contents", '\n'.join(await _outline(ctx, s)) or "Empty. Add a document with `create_document`.",
+        "## Contents", '\n'.join(await _outline(ctx, s)) or "Empty.",
+        UPLOAD_HINT + " To upload into a folder, open it and use its `upload_document`.",
     ]
 
 
 async def folder_tools(ctx, folder) -> list:
-    return [create_document, create_folder,
+    return [upload_tool(folder.entity_id), create_document, create_folder,
             strategy_tool('RenameFolder', name='rename_folder', bind=folder.entity_id)]
 
 
@@ -122,6 +142,7 @@ async def folder(ctx, f) -> list:
         f"Folder: {f.name}",
         await _in(ctx, f),
         "## Contents", '\n'.join(await _outline(ctx, f)) or "Empty.",
+        UPLOAD_HINT,
     ]
 
 

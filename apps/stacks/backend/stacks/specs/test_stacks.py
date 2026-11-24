@@ -1,9 +1,10 @@
 """Stacks' requirements and worked examples (STACKS_TDD.md), as its clients see them."""
 import asyncio
+import json
 
 from graphcore.public.live_testing import scenario
 
-from stacks.specs.dsl import StacksDsl
+from stacks.specs.dsl import StacksDsl, shell_uploads
 
 EXPENSES = (
     "# Expenses\n\nTravel expenses are reimbursed within 30 days of submission.\n\n"
@@ -205,3 +206,20 @@ async def _(s: StacksDsl):
     await alice.patches(expenses, ('30 days', '45 days'))
 
     await other_tab.sees(expenses, body=EXPENSES.replace('30 days', '45 days'))
+
+
+@scenario('R6', 'Agent upload: a file on disk becomes a document without passing through the conversation')
+async def _(s: StacksDsl):
+    alice = s.as_('Alice')
+    handbook = await alice.creates_a_stack('Handbook')
+    policies = await alice.creates_a_folder('Policies', inside=handbook)
+    travel = "# Travel policy\n\nBook through the portal at least 14 days ahead.\n"
+
+    called = await alice.agent_calls(policies, 'upload_document')
+    assert 'body' not in json.dumps(called.get('result', {}).get('request', {})), called
+    outcome = await shell_uploads(called['result'], 'travel.md', travel)
+
+    assert outcome['status'] == 'succeeded', outcome
+    document = await alice.opens(outcome['ret_val']['document_id'])
+    assert (document['title'], document['body'], document['parent_id']) == ('Travel policy', travel, policies)
+    assert 'Travel policy' in await alice.agent_opens(policies)

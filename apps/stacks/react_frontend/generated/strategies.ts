@@ -51,6 +51,25 @@ export const StacksStrategies = {
     };
   },
 
+  uploadDocument(
+    targetEntityId: string | null,
+    params: {
+      filename: string;
+      body: string;
+      title?: string;
+    },
+  ) {
+    return {
+      strategy_name: 'UploadDocument',
+      target_entity_id: targetEntityId,
+      param_config: {
+        filename: params.filename,
+        body: params.body,
+        title: params.title,
+      },
+    };
+  },
+
   createComment(
     targetEntityId: string | null,
     params: {

@@ -199,6 +199,7 @@ def configure(policy):
 | `CreateFolder` | Stack or Folder | `name` | `Create` | New folder inside the target | `folder_id` |
 | `RenameFolder` | Folder | `name` | `Write` | Sets `name` | — |
 | `CreateDocument` | Stack or Folder | `title`, `body?` | `Create` | New document inside the target | `document_id` |
+| `UploadDocument` | Stack or Folder | `filename`, `body`, `title?` | `Create` | New document from a Markdown file; title from its first `# Heading`, else its name (see Uploading a file) | `document_id`, `title` |
 | `UpdateDocument` | Document | `title?`, `body?` or `edits?`, `base_version?` | `Write` | Sets the title; replaces or patches the body (see Editing a body) | `version` |
 | `CreateComment` | Document or Comment | `body`, `quote` (on a document), `start?`, `base_version?` | `Read` | On a document: a thread anchored to `quote`. On a comment: a reply in that comment's thread | `comment_id` |
 | `UpdateComment` | Comment | `body?`, `resolved?` | `Read`; `body` only by the author; `resolved` only on a thread | Sets the given fields | — |
@@ -243,6 +244,35 @@ def configure(policy):
   executor does retry, it reruns the strategy against the reloaded
   document: a `body` replacement then fails its version check, and `edits`
   are reapplied to the newer body.
+
+### Uploading a file
+
+An agent with an existing Markdown file uploads it with `upload_document`, on
+a stack's or folder's place. It is the recommended way for an agent to add
+any file it has on disk; `create_document` is for text the agent writes in
+the conversation.
+
+- `upload_document` runs nothing. It returns a strategy token for
+  `UploadDocument` on that stack or folder, the request to send, and the URL.
+  The agent's shell reads the file into the request and POSTs it with the
+  token, so the file's text never passes through the conversation: the agent
+  neither reads it into context nor writes it back out as tool arguments.
+- The token runs only `UploadDocument`, only on that stack or folder, as the
+  user, for 15 minutes. Authorization is the same as any create there.
+- The title is the file's first level-one heading outside a code block, else
+  the file name without folders or extension, `-` and `_` read as spaces.
+  `title` overrides both. The body is stored exactly as sent.
+
+```bash
+jq -n --arg filename expenses.md --rawfile body expenses.md \
+  '{await_response: true, strategy: {strategy_name: "UploadDocument",
+    target_entity_id: "<target>", param_config: {filename: $filename, body: $body}}}' \
+| curl -sS -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+    --data-binary @- '<url>'
+```
+
+An MCP client without a shell cannot use the token; it falls back to
+`create_document` with the text in the call.
 
 ### Comments and anchors
 
@@ -354,8 +384,8 @@ two side by side for the editor to merge and save against the new version.
 | Agent view | Default for | Render | Tools |
 | --- | --- | --- | --- |
 | `stacks.home` | — | My stacks, and the stacks and documents shared with me, as places | `create_stack(name, description?)` |
-| `stacks.stack` | `Stack` | Description, folder outline, documents as places | `create_document(title, body?, folder?)`, `create_folder(name, parent?)`, `update_stack(name?, description?)` |
-| `stacks.folder` | `Folder` | Where it is, its outline | `create_document(title, body?, folder?)`, `create_folder(name, parent?)`, `rename_folder(name)` |
+| `stacks.stack` | `Stack` | Description, folder outline, documents as places | `upload_document()` (a token for the shell; see Uploading a file), `create_document(title, body?, folder?)`, `create_folder(name, parent?)`, `update_stack(name?, description?)` |
+| `stacks.folder` | `Folder` | Where it is, its outline | `upload_document()`, `create_document(title, body?, folder?)`, `create_folder(name, parent?)`, `rename_folder(name)` |
 | `stacks.document` | `Document` | Title, version, body, open threads with their quotes | `update_document(edits? or body?, base_version?, title?)`, `comment(body, quote)` |
 | `stacks.thread` | `Comment` | The quote, the thread and its replies | `reply(body)`, `update_comment(body?, resolved?)` |
 

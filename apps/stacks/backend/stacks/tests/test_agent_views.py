@@ -41,7 +41,7 @@ class StackViewTests(StacksTestCase):
         self.assertLess(outline.index(folder_id), outline.index(welcome_id))
         self.assertIn(f'  - ', outline)
         self.assertIn(document_id, outline)
-        self.assertEqual(place.tools, ('create_document', 'create_folder', 'update_stack'))
+        self.assertEqual(place.tools, ('upload_document', 'create_document', 'create_folder', 'update_stack'))
 
     async def test_an_agent_creates_a_document_in_a_folder_of_the_stack(self):
         alice, stack_id, folder_id, _ = await self.handbook()
