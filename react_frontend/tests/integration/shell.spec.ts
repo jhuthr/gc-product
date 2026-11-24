@@ -26,8 +26,13 @@ test('the dock shows this deployment’s apps until the person chooses', async (
 
   await expect(dockApp(page, 'Notes')).toHaveCount(1);
   await expect(dockApp(page, 'Notes')).toContainText('Mock');
+  // Added last; each move up takes it one place nearer the front.
+  const labels = () => page.getByTestId('open-app').evaluateAll((nodes) => nodes.map((n) => n.textContent ?? ''));
+  const place = async () => (await labels()).findIndex((label) => label.includes('Notes'));
+  const added = await place();
+  expect(added).toBe((await labels()).length - 1);
   await page.getByRole('button', { name: 'Move Notes · Mock up' }).click();
-  await expect(page.getByTestId('open-app').first()).toContainText('Notes');
+  await expect.poll(place).toBe(added - 1);
 
   await page.getByRole('button', { name: 'Remove Agents' }).click();
   await expect(dockApp(page, 'Agents')).toHaveCount(0);
@@ -77,11 +82,19 @@ test('the account and sign-out are behind the settings button', async ({ page })
 
 test('Kai opens beside the canvas, resizes from its edge, and closes from itself', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.getByTestId('open-assistant').click();
   const panel = page.getByTestId('assistant');
+  // The panel's openness is kept per person, so an earlier run may have left it open.
+  if (await panel.isVisible()) {
+    await page.getByTestId('close-assistant').click();
+    await expect(panel).toHaveCount(0);
+  }
+  await page.getByTestId('open-assistant').click();
   await expect(panel).toBeVisible();
   await expect(panel.getByPlaceholder('Message Kai')).toBeVisible();
-  const before = (await panel.boundingBox())!.width;
+  // A double-click on the edge gives back the usual width, whatever an earlier run left.
+  await page.getByTestId('assistant-resize').dblclick({ position: { x: 6, y: 200 } });
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBe(440);
+  const before = 440;
 
   const edge = (await page.getByTestId('assistant-resize').boundingBox())!;
   const y = edge.y + 200;

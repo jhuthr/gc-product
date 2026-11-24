@@ -129,8 +129,9 @@ test('a dragged window snaps beside its neighbour, and ⌥ lets it go anywhere',
   await dragWindow(page, moved, 7 * scale, 5 * scale);
   await page.keyboard.up('Alt');
   const free = await placeOf(page, moved);
-  expect(free.x).toBeCloseTo(onGrid.x + 7, 0);
-  expect(free.y).toBeCloseTo(onGrid.y + 5, 0);
+  // Within a pixel: the drag is in screen pixels at the canvas's scale.
+  expect(Math.abs(free.x - (onGrid.x + 7))).toBeLessThan(1);
+  expect(Math.abs(free.y - (onGrid.y + 5))).toBeLessThan(1);
 });
 
 test('a resized window keeps its edges on the grid, and its new size after a reload', async ({ page }) => {

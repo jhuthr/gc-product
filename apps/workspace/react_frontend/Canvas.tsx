@@ -74,14 +74,14 @@ function SyncWindows({ canvas }: { canvas: CanvasController }) {
 function useSnapping(canvas: CanvasController, zoom: () => number) {
   const free = useRef(false);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { free.current = event.altKey; };
+    // Pointer events carry ⌥ too: its keydown goes to a window's frame when that has focus.
+    const onInput = (event: KeyboardEvent | PointerEvent) => { free.current = event.altKey; };
     const onBlur = () => { free.current = false; };
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('keyup', onKey, true);
+    const inputs = ['keydown', 'keyup', 'pointerdown', 'pointermove'] as const;
+    inputs.forEach((type) => window.addEventListener(type, onInput, true));
     window.addEventListener('blur', onBlur);
     return () => {
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('keyup', onKey, true);
+      inputs.forEach((type) => window.removeEventListener(type, onInput, true));
       window.removeEventListener('blur', onBlur);
     };
   }, []);
