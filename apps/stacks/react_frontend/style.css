@@ -1,0 +1,4 @@
+/* Shipped as `stacks-frontend/style.css`. This package ships raw
+   `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
+   root — the project's Tailwind compilation (not this package's) scans it. */
+@source "./";

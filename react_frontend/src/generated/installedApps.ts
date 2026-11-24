@@ -2,6 +2,7 @@
 // Do not edit by hand — this list mirrors the project's apps/ directory
 // and the app frontend packages it has installed.
 
+import * as stacksExports from 'stacks-frontend';
 import * as workspaceExports from 'workspace-frontend';
 
-export const installedApps = [{ app: 'workspace', exports: workspaceExports }];
+export const installedApps = [{ app: 'stacks', exports: stacksExports }, { app: 'workspace', exports: workspaceExports }];

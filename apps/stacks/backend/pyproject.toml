@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graphcore-stacks"
+version = "0.1.0"
+description = "GraphCore app: stacks"
+requires-python = ">=3.13"
+dependencies = ["graphcore-kernel>=0.5.2,<1"]
+
+[project.entry-points."graphcore.apps"]
+stacks = "stacks"
+
+[project.entry-points."graphcore.agent_frontends"]
+stacks = "stacks_agent_frontend"
+
+[tool.setuptools.packages.find]
+include = ["stacks*"]

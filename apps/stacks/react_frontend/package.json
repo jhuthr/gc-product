@@ -1,0 +1,18 @@
+{
+  "name": "stacks-frontend",
+  "private": true,
+  "type": "module",
+  "graphcore": {
+    "app": "stacks"
+  },
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./style.css": "./style.css"
+  },
+  "peerDependencies": {
+    "@graphcore/react-kernel": ">=0.5.2 <1",
+    "react": "^19.2.5"
+  }
+}
