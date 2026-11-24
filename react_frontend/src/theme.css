@@ -1,0 +1,74 @@
+/* gc app styling: the Spectrum tokens. The standard and its rules are in
+   docs/APP_STYLING.md; change the two together.
+
+   Imported once from index.css, so every app in apps/ and the workspace
+   shell compile against the same names: `bg-surface`, `text-fg`,
+   `text-muted`, `border-line`, `rounded-control`, `rounded-window`,
+   `text-good` and so on. Light values live in @theme; dark mode redefines
+   the same variables, so a class never needs a `dark:` twin.
+
+   `static` emits every variable even when no class uses it yet, so gc's
+   chrome can read the app hues with var() and the light values always exist. */
+
+@theme static {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-control: 6px;
+  --radius-window: 10px;
+
+  /* Neutrals: a slightly warm gray. */
+  --color-canvas: #ECECEA;
+  --color-canvas-dot: #CACAC6;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F5F5F3;
+  --color-line: #E2E2DF;
+  --color-line-soft: #EFEFEC;
+  --color-fg: #171717;
+  --color-muted: #6E6E6A;
+  --color-on-fg: #FFFFFF;
+
+  /* Status: reserved for meaning, never decoration. */
+  --color-good: #15803D;
+  --color-warn: #A16207;
+  --color-bad: #B91C1C;
+  --color-info: #4338CA;
+
+  /* App hues, Muted tone. gc's window chrome and dock use these; an app
+     does not use them inside its own frame. Assignments: docs/APP_STYLING.md. */
+  --color-app-ember: #914E39;
+  --color-app-saffron: #7F5A3A;
+  --color-app-moss: #536C3D;
+  --color-app-lagoon: #436C67;
+  --color-app-harbor: #416A79;
+  --color-app-cobalt: #4060A7;
+  --color-app-none: #6E6E6A;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-canvas: #0D0D0C;
+    --color-canvas-dot: #262624;
+    --color-surface: #171716;
+    --color-surface-2: #20201E;
+    --color-line: #2D2D2A;
+    --color-line-soft: #232321;
+    --color-fg: #F2F2F0;
+    --color-muted: #A3A39E;
+    --color-on-fg: #121212;
+
+    --color-good: #4ADE80;
+    --color-warn: #FACC15;
+    --color-bad: #F87171;
+    --color-info: #A5B4FC;
+
+    --color-app-ember: #E3A981;
+    --color-app-saffron: #CFB37F;
+    --color-app-moss: #A1C675;
+    --color-app-lagoon: #81C7BB;
+    --color-app-harbor: #7EC4D3;
+    --color-app-cobalt: #9BB7EF;
+    --color-app-none: #A3A39E;
+  }
+}
