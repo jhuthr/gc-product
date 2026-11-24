@@ -1,78 +1,89 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  AccessPanel, Loading, OpenLink, SkeletonLines, SkeletonList, defineView, entityPath, useEntities,
-  useEntity, useEntityQuery, useViewState, useWebSocketConsumer,
+  Loading, SkeletonLines, SkeletonList, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery,
+  useViewState,
 } from '@graphcore/react-kernel';
 
+import { DeleteDialog } from './Delete';
 import { DocumentPane } from './DocumentView';
 import { StacksStrategies } from './generated/strategies';
+import { ShareDialog } from './Share';
 import {
-  AppHeader, Button, DOCUMENT, DocIcon, FOLDER, FolderIcon, Problem, STACK, TextInput, byName, errorText, kernel,
-  nameOf, useStrategy, type FolderEntity, type StackEntity,
+  BackIcon, Button, ChevronIcon, DOCUMENT, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
+  PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
+  useOpenElsewhere, useStrategy, type FolderEntity, type StackEntity,
 } from './shared';
 
-interface TreeState { expanded: string[]; selected: string | null }
+type Kind = 'folder' | 'document';
+interface Creating { inside: string; kind: Kind }
 
-/** A stack or a folder: its tree on the left, the selected document on the right. */
+interface Tree {
+  expanded: string[];
+  selected: string | null;
+  creating: Creating | null;
+  toggle: (id: string) => void;
+  select: (id: string | null) => void;
+  create: (creating: Creating | null) => void;
+}
+const TreeContext = createContext<Tree | null>(null);
+const useTree = () => useContext(TreeContext)!;
+
+/** A stack or a folder: its tree on the left, the selected document filling the rest. */
 function Collection({ entityId }: { entityId?: string | null }) {
   const root = useEntity(entityId, { suspend: true }) as StackEntity | FolderEntity | null;
-  const [state, update] = useViewState<TreeState>({ expanded: [], selected: null });
-  const [sharing, setSharing] = useState(false);
-  const { sendStrategyRequest } = useWebSocketConsumer();
-  if (!root) return <p className="p-6 text-sm text-muted">This stack was deleted, or it isn’t shared with you.</p>;
-  const isStack = root.entity_type_id === STACK;
-
-  const toggle = (id: string) => void update({
-    expanded: state.expanded.includes(id) ? state.expanded.filter((x) => x !== id) : [...state.expanded, id],
-  });
+  const [state, update] = useViewState<{ expanded: string[]; selected: string | null }>({ expanded: [], selected: null });
+  const [creating, setCreating] = useState<Creating | null>(null);
+  if (!root || root.deleted || root.forbidden) {
+    return <p className="stacks-app p-6 text-sm text-muted">This stack was deleted, or it isn’t shared with you.</p>;
+  }
+  const tree: Tree = {
+    expanded: state.expanded,
+    selected: state.selected,
+    creating,
+    toggle: (id) => void update({
+      expanded: state.expanded.includes(id) ? state.expanded.filter((x) => x !== id) : [...state.expanded, id],
+    }),
+    select: (selected) => void update({ selected }),
+    create: (next) => {
+      setCreating(next);
+      if (next && next.inside !== root.entity_id && !state.expanded.includes(next.inside)) {
+        void update({ expanded: [...state.expanded, next.inside] });
+      }
+    },
+  };
 
   return (
-    <div className="flex h-full flex-col bg-canvas text-fg">
-      <AppHeader
-        trail={[{ label: nameOf(root) }]}
-        actions={isStack && <Button onClick={() => setSharing(!sharing)} aria-expanded={sharing}>Share</Button>}
-      />
-      {sharing && (
-        <div className="border-b border-line bg-surface px-4 py-3">
-          <AccessPanel entityId={root.entity_id} sendStrategyRequest={sendStrategyRequest} />
-        </div>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="flex max-h-[45vh] shrink-0 flex-col border-b border-line bg-surface md:max-h-none md:w-72 md:border-b-0 md:border-r">
-          <RootHeading root={root} />
-          <Creator root={root} selected={state.selected} onCreated={(id, inside) => void update({
-            selected: id, expanded: inside === root.entity_id || state.expanded.includes(inside) ? state.expanded : [...state.expanded, inside],
-          })} />
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3" onDragOver={(e) => e.preventDefault()}>
-            <DropTarget into={root.entity_id}>
+    <TreeContext.Provider value={tree}>
+      <div className="stacks-app flex h-full flex-col bg-canvas text-fg md:flex-row">
+        <aside aria-label="Stack contents"
+          className="flex max-h-[50vh] shrink-0 flex-col border-b border-line bg-surface md:max-h-none md:w-80 md:border-b-0 md:border-r">
+          <SidebarHeading root={root} />
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            <DropTarget into={root.entity_id} className="min-h-full">
               <Loading fallback={<SkeletonList rows={5} />}>
-                <Level parentId={root.entity_id} depth={0} state={state} toggle={toggle} select={(selected) => void update({ selected })} />
+                <Level parentId={root.entity_id} depth={0} />
               </Loading>
             </DropTarget>
           </div>
+          <div className="hidden border-t border-line px-3 py-2 md:block"><UserMenu placement="above" /></div>
         </aside>
-        <section className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <Loading fallback={<div className="p-6"><SkeletonLines count={8} /></div>}>
-            <Reader selected={state.selected} root={root} />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <Loading fallback={<div className="p-8"><SkeletonLines count={10} /></div>}>
+            <Reader root={root} />
           </Loading>
-        </section>
+        </main>
       </div>
-    </div>
+    </TreeContext.Provider>
   );
 }
 
-/** The selected document, or the stack's overview when a folder or nothing is selected. */
-function Reader({ selected, root }: { selected: string | null; root: StackEntity | FolderEntity }) {
-  const entity = useEntity(selected, { suspend: true });
-  if (entity && entity.entity_type_id === DOCUMENT && !entity.deleted && !entity.forbidden) {
-    return <DocumentPane entityId={entity.entity_id} />;
-  }
-  return <Overview root={root} />;
-}
-
-function RootHeading({ root }: { root: StackEntity | FolderEntity }) {
+function SidebarHeading({ root }: { root: StackEntity | FolderEntity }) {
   const isStack = root.entity_type_id === STACK;
+  const navigate = useNavigate();
+  const { create } = useTree();
   const [name, setName] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
   const { run, error } = useStrategy();
   const save = async () => {
     if (name === null) return;
@@ -82,146 +93,145 @@ function RootHeading({ root }: { root: StackEntity | FolderEntity }) {
     await run(isStack ? StacksStrategies.updateStack(root.entity_id, { name: next }) : StacksStrategies.renameFolder(root.entity_id, { name: next }));
   };
   return (
-    <div className="flex flex-col gap-1 px-3 pb-2 pt-3">
-      {name === null ? (
-        <button type="button" onClick={() => setName(nameOf(root))} title="Rename"
-          className="truncate text-left text-base font-semibold tracking-tight hover:underline">
-          {nameOf(root)}
-        </button>
-      ) : (
-        <TextInput autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)}
-          onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setName(null); }} />
-      )}
-      {!isStack && root.parent_id && (
-        <OpenLink to={entityPath(root.parent_id)} className="text-xs text-muted hover:text-fg hover:underline">Up one level</OpenLink>
-      )}
+    <div className="flex flex-col gap-1 border-b border-line px-2 py-2.5">
+      <div className="flex items-center gap-1">
+        <IconButton label={isStack ? 'Back to all stacks' : 'Up one level'}
+          onClick={() => navigate(isStack || !root.parent_id ? '/stacks' : entityPath(root.parent_id))}>
+          <BackIcon />
+        </IconButton>
+        {name === null ? (
+          <button type="button" onClick={() => setName(nameOf(root))} title="Rename"
+            className="min-w-0 flex-1 truncate rounded-control px-1.5 py-1 text-left text-[15px] font-semibold tracking-tight hover:bg-surface-2">
+            {nameOf(root)}
+          </button>
+        ) : (
+          <TextInput autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} className="flex-1"
+            onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setName(null); }} />
+        )}
+        {isStack && <IconButton label="Share this stack" onClick={() => setSharing(true)}><ShareIcon /></IconButton>}
+        <Menu label="New" icon={<PlusIcon />} items={[
+          { label: 'New document', icon: <DocIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'document' }) },
+          { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'folder' }) },
+        ]} />
+      </div>
       <Problem>{error && errorText(error)}</Problem>
+      {sharing && <ShareDialog entityId={root.entity_id} name={nameOf(root)} onClose={() => setSharing(false)} />}
     </div>
   );
 }
 
-/** Creates a folder or document in the selected folder, else at the root. */
-function Creator({ root, selected, onCreated }: {
-  root: StackEntity | FolderEntity; selected: string | null; onCreated: (id: string, inside: string) => void;
-}) {
-  const chosen = useEntity(selected) as FolderEntity | null;
-  const inside = chosen?.entity_type_id === FOLDER ? chosen.entity_id
-    : chosen?.parent_id && chosen.entity_type_id === DOCUMENT ? chosen.parent_id : root.entity_id;
-  const insideEntity = useEntity(inside);
-  const [making, setMaking] = useState<'folder' | 'document' | null>(null);
-  const [name, setName] = useState('');
-  const { run, busy, error } = useStrategy();
-  const create = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const label = name.trim();
-    if (!label || !making) return;
-    const done = making === 'folder'
-      ? await run<{ folder_id: string }>(StacksStrategies.createFolder(inside, { name: label }))
-      : await run<{ document_id: string }>(StacksStrategies.createDocument(inside, { title: label, body: `# ${label}\n\n` }));
-    if (done) {
-      setMaking(null); setName('');
-      onCreated('folder_id' in done ? done.folder_id : done.document_id, inside);
-    }
-  };
-  return (
-    <div className="flex flex-col gap-2 border-b border-line-soft px-3 pb-3">
-      {making ? (
-        <form onSubmit={create} className="flex flex-col gap-2">
-          <label htmlFor="new-item-name" className="text-xs text-muted">
-            New {making} in {nameOf(insideEntity)}
-          </label>
-          <div className="flex gap-1.5">
-            <TextInput id="new-item-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} className="flex-1"
-              placeholder={making === 'folder' ? 'Policies' : 'Expenses'} onKeyDown={(e) => e.key === 'Escape' && setMaking(null)} />
-            <Button kind="primary" type="submit" disabled={busy || !name.trim()}>Create</Button>
-          </div>
-        </form>
-      ) : (
-        <div className="flex gap-1.5">
-          <Button onClick={() => setMaking('document')} className="flex-1 justify-center">New document</Button>
-          <Button onClick={() => setMaking('folder')} className="flex-1 justify-center">New folder</Button>
-        </div>
-      )}
-      <Problem>{error && errorText(error)}</Problem>
-    </div>
-  );
-}
-
-function Level({ parentId, depth, state, toggle, select }: {
-  parentId: string; depth: number; state: TreeState; toggle: (id: string) => void; select: (id: string) => void;
-}) {
+function Level({ parentId, depth }: { parentId: string; depth: number }) {
+  const { expanded, creating } = useTree();
   const { ids } = useEntityQuery({ typeIds: [FOLDER, DOCUMENT], parentId, all: true, suspend: true });
   const children = useEntities(ids);
   const folders = byName(children.filter((c) => c.entity_type_id === FOLDER));
   const documents = byName(children.filter((c) => c.entity_type_id === DOCUMENT));
-  if (depth === 0 && children.length === 0) {
-    return <p className="px-2 py-4 text-sm text-muted">Empty. Create a document to start writing.</p>;
-  }
+  const here = creating?.inside === parentId ? creating : null;
   return (
-    <ul role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Contents' : undefined}>
+    <ul role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Contents' : undefined} className="flex flex-col gap-px">
+      {here && <CreateRow parentId={parentId} kind={here.kind} depth={depth} />}
+      {depth === 0 && children.length === 0 && !here && (
+        <li className="px-3 py-6 text-center text-sm text-muted">Empty. Use + to add a document or folder.</li>
+      )}
       {[...folders, ...documents].map((child) => {
         const isFolder = child.entity_type_id === FOLDER;
-        const open = state.expanded.includes(child.entity_id);
+        const open = expanded.includes(child.entity_id);
         return (
-          <li key={child.entity_id} role="treeitem" aria-expanded={isFolder ? open : undefined} aria-selected={state.selected === child.entity_id}>
-            <Row entityId={child.entity_id} depth={depth} isFolder={isFolder} open={open}
-              selected={state.selected === child.entity_id}
-              onClick={() => { select(child.entity_id); if (isFolder) toggle(child.entity_id); }} />
+          <li key={child.entity_id} role="treeitem" aria-expanded={isFolder ? open : undefined}>
+            <Row entityId={child.entity_id} depth={depth} isFolder={isFolder} open={open} />
             {isFolder && open && (
               <DropTarget into={child.entity_id}>
                 <Loading fallback={<div style={{ paddingLeft: (depth + 1) * 16 + 8 }}><SkeletonList rows={2} /></div>}>
-                  <Level parentId={child.entity_id} depth={depth + 1} state={state} toggle={toggle} select={select} />
+                  <Level parentId={child.entity_id} depth={depth + 1} />
                 </Loading>
               </DropTarget>
             )}
           </li>
         );
       })}
-      {depth > 0 && children.length === 0 && (
-        <li className="py-1 text-xs text-muted" style={{ paddingLeft: depth * 16 + 30 }}>Empty</li>
+      {depth > 0 && children.length === 0 && !here && (
+        <li className="py-1 text-xs text-muted" style={{ paddingLeft: (depth + 1) * 16 + 14 }}>Empty</li>
       )}
     </ul>
   );
 }
 
-function Row({ entityId, depth, isFolder, open, selected, onClick }: {
-  entityId: string; depth: number; isFolder: boolean; open: boolean; selected: boolean; onClick: () => void;
-}) {
+function Row({ entityId, depth, isFolder, open }: { entityId: string; depth: number; isFolder: boolean; open: boolean }) {
   const entity = useEntity(entityId);
-  const [confirming, setConfirming] = useState(false);
-  const { run, error, clearError } = useStrategy();
+  const { selected, select, toggle, create } = useTree();
+  const { label, openElsewhere } = useOpenElsewhere();
+  const [dialog, setDialog] = useState<'share' | 'delete' | null>(null);
+  const isSelected = selected === entityId;
+  const name = nameOf(entity);
   return (
-    <div className="group/row">
-      <div
-        draggable onDragStart={(e) => e.dataTransfer.setData('text/x-stacks-entity', entityId)}
-        className={`flex h-8.5 items-center gap-1.5 rounded-control pr-1 text-sm ${selected ? 'bg-surface-2 font-medium' : 'hover:bg-surface-2'}`}
-        style={{ paddingLeft: depth * 16 + 8 }}
-      >
-        <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-          {isFolder ? <FolderIcon open={open} /> : <DocIcon />}
-          <span className="truncate">{nameOf(entity)}</span>
-        </button>
-        <OpenLink to={entityPath(entityId)} title="Open on its own" aria-label={`Open ${nameOf(entity)} on its own`}
-          className="hidden rounded-control px-1 text-xs text-muted hover:text-fg group-hover/row:inline focus:inline">↗</OpenLink>
-        <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete ${nameOf(entity)}`}
-          className="hidden rounded-control px-1 text-xs text-muted hover:text-bad group-hover/row:inline focus:inline">Delete</button>
-      </div>
-      {confirming && (
-        <div className="my-1 flex flex-col gap-1.5 rounded-control border border-line bg-surface-2 p-2 text-xs" style={{ marginLeft: depth * 16 + 8 }}>
-          <span>Delete {nameOf(entity)}{isFolder ? ' and everything in it' : ' and its comments'}? This can’t be undone.</span>
-          <span className="flex gap-1.5">
-            <Button kind="primary" onClick={async () => { if (await run(kernel.remove(entityId))) setConfirming(false); }}>Delete</Button>
-            <Button onClick={() => { setConfirming(false); clearError(); }}>Keep it</Button>
-          </span>
-          <Problem>{error && errorText(error)}</Problem>
-        </div>
+    <div
+      draggable onDragStart={(e) => e.dataTransfer.setData('text/x-stacks-entity', entityId)}
+      aria-selected={isSelected}
+      className={`group/row flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors ${isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
+      style={{ paddingLeft: depth * 16 + 4 }}
+    >
+      <button type="button" onClick={() => { if (isFolder) toggle(entityId); else select(entityId); }}
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-control pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+        <span className="flex w-3.5 justify-center text-muted">{isFolder && <ChevronIcon open={open} />}</span>
+        <span className={isSelected ? 'text-accent' : 'text-muted'}>{isFolder ? <FolderIcon open={open} /> : <DocIcon />}</span>
+        <span className="truncate">{name}</span>
+      </button>
+      <span className={`flex items-center transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100'}`}>
+        {isFolder && (
+          <Menu label={`New in ${name}`} icon={<PlusIcon />} items={[
+            { label: 'New document', icon: <DocIcon />, onSelect: () => create({ inside: entityId, kind: 'document' }) },
+            { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: entityId, kind: 'folder' }) },
+          ]} />
+        )}
+        <IconButton label={`Delete ${name}`} onClick={() => setDialog('delete')} className="hover:text-bad"><TrashIcon /></IconButton>
+        <Menu label={`More for ${name}`} icon={<DotsIcon />} items={[
+          ...(isFolder ? [] : [{ label: 'Share', icon: <ShareIcon />, onSelect: () => setDialog('share') }]),
+          { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entityId)) },
+        ]} />
+      </span>
+      {dialog === 'share' && <ShareDialog entityId={entityId} name={name} onClose={() => setDialog(null)} />}
+      {dialog === 'delete' && (
+        <DeleteDialog entityId={entityId} name={name} onClose={() => setDialog(null)}
+          onDeleted={() => { if (isSelected) select(null); }}
+          what={isFolder ? 'the folder with everything in it' : 'the document and its comments'} />
       )}
     </div>
   );
 }
 
-/** Moving a document or folder: drop it onto a folder, or onto the root. */
-function DropTarget({ into, children }: { into: string; children: React.ReactNode }) {
+/** Names a new folder or document in place, where it will appear in the tree. */
+function CreateRow({ parentId, kind, depth }: { parentId: string; kind: Kind; depth: number }) {
+  const { create, select } = useTree();
+  const [name, setName] = useState('');
+  const { run, busy, error } = useStrategy();
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const label = name.trim();
+    if (!label) return;
+    const done = kind === 'folder'
+      ? await run<{ folder_id: string }>(StacksStrategies.createFolder(parentId, { name: label }))
+      : await run<{ document_id: string }>(StacksStrategies.createDocument(parentId, { title: label, body: `# ${label}\n\n` }));
+    if (!done) return;
+    create(null);
+    if ('document_id' in done) select(done.document_id);
+  };
+  return (
+    <li className="flex flex-col gap-1">
+      <form onSubmit={submit} className="flex h-8.5 items-center gap-1 pr-1" style={{ paddingLeft: depth * 16 + 24 }}>
+        <span className="text-accent">{kind === 'folder' ? <FolderIcon /> : <DocIcon />}</span>
+        <label htmlFor="new-tree-item" className="sr-only">{kind === 'folder' ? 'Folder name' : 'Document title'}</label>
+        <TextInput id="new-tree-item" autoFocus value={name} onChange={(e) => setName(e.target.value)} className="h-7 flex-1"
+          placeholder={kind === 'folder' ? 'Folder name' : 'Document title'} onKeyDown={(e) => e.key === 'Escape' && create(null)} />
+        <Button kind="primary" type="submit" disabled={busy || !name.trim()} className="h-7 px-2.5">Add</Button>
+        <IconButton label="Cancel" onClick={() => create(null)}><XIcon /></IconButton>
+      </form>
+      <Problem>{error && errorText(error)}</Problem>
+    </li>
+  );
+}
+
+/** Moving a document or folder: drop it onto a folder, or onto the stack. */
+function DropTarget({ into, children, className = '' }: { into: string; children: React.ReactNode; className?: string }) {
   const [over, setOver] = useState(false);
   const { run, error } = useStrategy();
   return (
@@ -233,12 +243,22 @@ function DropTarget({ into, children }: { into: string; children: React.ReactNod
         const moved = e.dataTransfer.getData('text/x-stacks-entity');
         if (moved && moved !== into) void run(kernel.move(moved, into));
       }}
-      className={over ? 'rounded-control bg-surface-2 outline-1 outline-dashed outline-line' : undefined}
+      className={`${className} rounded-control ${over ? 'bg-accent/8 outline-1 outline-dashed outline-accent/50' : ''}`}
     >
       {children}
       <Problem>{error && errorText(error)}</Problem>
     </div>
   );
+}
+
+/** The selected document, or the stack's overview when nothing is selected. */
+function Reader({ root }: { root: StackEntity | FolderEntity }) {
+  const { selected } = useTree();
+  const entity = useEntity(selected, { suspend: true });
+  if (entity && entity.entity_type_id === DOCUMENT && !entity.deleted && !entity.forbidden) {
+    return <DocumentPane entityId={entity.entity_id} />;
+  }
+  return <Overview root={root} />;
 }
 
 function Overview({ root }: { root: StackEntity | FolderEntity }) {
@@ -247,21 +267,21 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
   const [draft, setDraft] = useState<string | null>(null);
   const { run, busy, error } = useStrategy();
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-3 px-6 py-8">
-      <h1 className="text-lg font-semibold tracking-tight">{nameOf(root)}</h1>
+    <div className="flex max-w-3xl flex-col gap-4 px-8 py-10">
+      <h1 className="text-2xl font-semibold tracking-tight">{nameOf(root)}</h1>
       {isStack && (draft === null ? (
         <div className="flex flex-col items-start gap-2">
-          <p className="whitespace-pre-wrap text-sm text-muted">{description || 'No description yet.'}</p>
-          <Button kind="ghost" onClick={() => setDraft(description)}>{description ? 'Edit description' : 'Add a description'}</Button>
+          <p className="whitespace-pre-wrap text-[15px] text-muted">{description || 'No description yet.'}</p>
+          <Button kind="ghost" className="-ml-3" onClick={() => setDraft(description)}>{description ? 'Edit description' : 'Add a description'}</Button>
         </div>
       ) : (
         <form className="flex flex-col gap-2" onSubmit={async (e) => {
           e.preventDefault();
           if (await run(StacksStrategies.updateStack(root.entity_id, { description: draft }))) setDraft(null);
         }}>
-          <label htmlFor="stack-description" className="text-xs text-muted">Description</label>
+          <label htmlFor="stack-description" className="text-xs font-medium text-muted">Description</label>
           <textarea id="stack-description" autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)}
-            className="rounded-control border border-line bg-surface p-2.5 text-sm focus:border-fg focus:outline-none" />
+            className="rounded-control border border-line bg-surface p-2.5 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
           <span className="flex gap-1.5">
             <Button kind="primary" type="submit" disabled={busy}>Save</Button>
             <Button onClick={() => setDraft(null)}>Cancel</Button>
@@ -269,15 +289,15 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
         </form>
       ))}
       <Problem>{error && errorText(error)}</Problem>
-      <p className="text-sm text-muted">Pick a document on the left to read it, or create one. Drag a document onto a folder to move it.</p>
+      <p className="text-sm text-muted">Choose a document on the left to read it, or use + to add one. Drag a document onto a folder to move it.</p>
     </div>
   );
 }
 
 const fallback = (
   <div className="flex h-full">
-    <div className="w-72 border-r border-line p-3"><SkeletonList rows={8} /></div>
-    <div className="flex-1 p-6"><SkeletonLines count={10} /></div>
+    <div className="w-80 border-r border-line p-3"><SkeletonList rows={8} /></div>
+    <div className="flex-1 p-8"><SkeletonLines count={10} /></div>
   </div>
 );
 

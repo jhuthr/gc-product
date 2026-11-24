@@ -19,7 +19,7 @@ const doc = (version: number, body: string): DocumentEntity =>
 describe('the editor', () => {
   it('saves the whole body against the version it loaded', async () => {
     send.mockResolvedValue({ version: 4 });
-    render(<Editor doc={doc(3, 'Reimbursed within 30 days.')} onQuote={() => undefined} />);
+    render(<Editor doc={doc(3, 'Reimbursed within 30 days.')} onSelect={() => undefined} />);
 
     fireEvent.change(screen.getByLabelText('Body'), { target: { value: 'Reimbursed within 45 days.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -32,9 +32,9 @@ describe('the editor', () => {
 
   it('keeps the text after a stale save, shows the newer body, and saves the merge against it', async () => {
     send.mockRejectedValueOnce(new StrategyError('The document changed', { code: 'conflict', details: { version: 4 } }));
-    const { rerender } = render(<Editor doc={doc(3, 'Original.')} onQuote={() => undefined} />);
+    const { rerender } = render(<Editor doc={doc(3, 'Original.')} onSelect={() => undefined} />);
     fireEvent.change(screen.getByLabelText('Body'), { target: { value: 'Alice’s text.' } });
-    rerender(<Editor doc={doc(4, 'Bob’s text.')} onQuote={() => undefined} />);
+    rerender(<Editor doc={doc(4, 'Bob’s text.')} onSelect={() => undefined} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -50,16 +50,26 @@ describe('the editor', () => {
     expect(send.mock.calls[1][0].param_config).toEqual({ body: 'Bob’s text. Alice’s text.', base_version: 4 });
   });
 
-  it('does not quote unsaved text for a comment', () => {
-    const onQuote = vi.fn();
-    render(<Editor doc={doc(3, 'Saved text.')} onQuote={onQuote} />);
+  it('offers a comment on selected saved text, quoting it with its offset in code points', () => {
+    const onSelect = vi.fn();
+    render(<Editor doc={doc(3, '🚀 Saved text.')} onSelect={onSelect} />);
+    const area = screen.getByLabelText('Body') as HTMLTextAreaElement;
+    area.setSelectionRange(3, 8);
+
+    fireEvent.mouseUp(area, { clientX: 100, clientY: 50 });
+
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ quote: 'Saved', start: 2, blocked: undefined }));
+  });
+
+  it('does not let unsaved text be quoted for a comment', () => {
+    const onSelect = vi.fn();
+    render(<Editor doc={doc(3, 'Saved text.')} onSelect={onSelect} />);
     const area = screen.getByLabelText('Body') as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: 'Changed text.' } });
     area.setSelectionRange(0, 7);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Comment on selection' }));
+    fireEvent.mouseUp(area, { clientX: 100, clientY: 50 });
 
-    expect(onQuote).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toMatch(/Save your changes first/);
+    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ blocked: 'Save your changes to comment' }));
   });
 });

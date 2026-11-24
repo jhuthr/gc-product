@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { OpenLink, StrategyError, UserMenu, useStrategy, type Entity } from '@graphcore/react-kernel';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { StrategyError, useStrategy, webPath, useHost, type Entity } from '@graphcore/react-kernel';
 
 export const STACK = 'stacks.Stack';
 export const FOLDER = 'stacks.Folder';
@@ -27,7 +27,7 @@ export function errorText(error: unknown): string {
   return (error as Error)?.message || 'Something went wrong.';
 }
 
-/** Runs a strategy request built by hand, for the kernel's own strategies. */
+/** The kernel's own strategies, which have no generated builders. */
 export const kernel = {
   move: (entityId: string, parentId: string) =>
     ({ strategy_name: 'ReparentChild', target_entity_id: entityId, param_config: { parent_id: parentId } }),
@@ -36,83 +36,148 @@ export const kernel = {
 
 export { useStrategy };
 
-type Kind = 'primary' | 'secondary' | 'ghost';
+/** Opens an address beside this one: a new window in a workspace, a new tab on its own. */
+export function useOpenElsewhere(): { label: string; openElsewhere: (address: string) => void } {
+  const { hosted, open } = useHost();
+  return hosted
+    ? { label: 'Open in new window', openElsewhere: (address) => void open(address) }
+    : { label: 'Open in new tab', openElsewhere: (address) => void window.open(webPath(address), '_blank', 'noopener') };
+}
+
+// --- controls --------------------------------------------------------------
+
+type Kind = 'primary' | 'secondary' | 'ghost' | 'danger';
 const KIND: Record<Kind, string> = {
-  primary: 'bg-fg text-on-fg hover:opacity-90',
+  primary: 'bg-accent text-on-accent hover:bg-accent/90 shadow-xs',
   secondary: 'border border-line bg-surface text-fg hover:bg-surface-2',
   ghost: 'text-muted hover:bg-surface-2 hover:text-fg',
+  danger: 'bg-bad text-on-app hover:bg-bad/90',
 };
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
 export function Button({ kind = 'secondary', className = '', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind }) {
   return (
-    <button
-      type="button"
-      {...props}
-      className={`inline-flex h-7.5 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg ${KIND[kind]} ${className}`}
-    />
+    <button type="button" {...props}
+      className={`inline-flex h-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`} />
+  );
+}
+
+/** A square button holding one icon; `label` is what it says to a screen reader and on hover. */
+export function IconButton({ label, className = '', children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button type="button" aria-label={label} title={label} {...props}
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-45 ${FOCUS} ${className}`}>
+      {children}
+    </button>
   );
 }
 
 export function TextInput({ className = '', ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <input
-      {...props}
-      className={`h-7.5 min-w-0 rounded-control border border-line bg-surface px-2.5 text-sm text-fg placeholder:text-muted focus:border-fg focus:outline-none ${className}`}
-    />
+    <input {...props}
+      className={`h-7.5 min-w-0 rounded-control border border-line bg-surface px-2.5 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 ${className}`} />
   );
 }
 
 export function Problem({ children }: { children: ReactNode }) {
   if (!children) return null;
-  return <p role="alert" className="rounded-control bg-bad/13 px-2.5 py-1.5 text-sm text-bad">{children}</p>;
+  return <p role="alert" className="rounded-control bg-bad/10 px-2.5 py-1.5 text-sm text-bad">{children}</p>;
 }
 
-/** The app's own header: where you are in Stacks, this page's actions, and the user menu. */
-export function AppHeader({ trail = [], actions }: { trail?: { label: string; to?: string }[]; actions?: ReactNode }) {
+// --- menus and dialogs -----------------------------------------------------
+
+export interface MenuItem { label: string; icon?: ReactNode; onSelect: () => void; danger?: boolean }
+
+/** A button that opens a short list of actions below it. */
+export function Menu({ label, icon, items, align = 'end', className = '' }: {
+  label: string; icon: ReactNode; items: MenuItem[]; align?: 'start' | 'end'; className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    root.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
+  }, [open]);
+  const move = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const all = [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+  };
   return (
-    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-      <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1.5 text-sm">
-        <OpenLink to="/stacks" className="font-semibold tracking-tight text-fg hover:underline">Stacks</OpenLink>
-        {trail.map((step, i) => (
-          <span key={i} className="flex min-w-0 items-center gap-1.5">
-            <span aria-hidden className="text-muted">/</span>
-            {step.to ? (
-              <OpenLink to={step.to} className="truncate text-muted hover:text-fg hover:underline">{step.label}</OpenLink>
-            ) : (
-              <span className="truncate text-fg">{step.label}</span>
-            )}
-          </span>
-        ))}
-      </nav>
-      <span className="flex-1" />
-      {actions}
-      <UserMenu />
-    </header>
+    <div ref={root} className={`relative ${className}`} onClick={(e) => e.stopPropagation()}>
+      <IconButton label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
+        className={open ? 'bg-surface-2 text-fg' : ''}>
+        {icon}
+      </IconButton>
+      {open && (
+        <div id={id} role="menu" onKeyDown={move}
+          className={`absolute top-full z-30 mt-1 min-w-44 rounded-window border border-line bg-surface p-1 shadow-lg ${align === 'end' ? 'right-0' : 'left-0'}`}>
+          {items.map((item) => (
+            <button key={item.label} type="button" role="menuitem" onClick={() => { setOpen(false); item.onSelect(); }}
+              className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none focus:bg-surface-2 hover:bg-surface-2 ${item.danger ? 'text-bad' : 'text-fg'}`}>
+              <span className="text-muted">{item.icon}</span>{item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-export function StackIcon() {
+/** A modal dialog: Escape or the X closes it, and focus stays inside while it is open. */
+export function Modal({ title, onClose, children, width = 'max-w-lg' }: { title: string; onClose: () => void; children: ReactNode; width?: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal?.();
+  }, []);
   return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-muted">
-      <path d="M2 5.5 8 2.5l6 3-6 3-6-3Zm0 2.75 6 3 6-3M2 11l6 3 6-3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
+    <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      className={`stacks-app m-auto w-[calc(100%-2rem)] ${width} rounded-window border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30`}>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <h2 id={id} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>
+        <IconButton label="Close" onClick={onClose}><XIcon /></IconButton>
+      </div>
+      <div className="max-h-[70vh] overflow-y-auto p-4">{children}</div>
+    </dialog>
   );
 }
 
-export function FolderIcon({ open = false }: { open?: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-muted">
-      {open
-        ? <path d="M1.5 4.5v8h11l2-5.5H4.5l-2 5.5M1.5 4.5V3h4l1.5 1.5H12.5V7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-        : <path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13v-9.5Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />}
-    </svg>
-  );
-}
+// --- icons -----------------------------------------------------------------
 
-export function DocIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-muted">
-      <path d="M3.5 1.5h6l3 3v10h-9v-13Zm6 0v3h3M5.5 8h5M5.5 10.5h5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
-  );
-}
+const icon = (path: ReactNode, size = 16) => (
+  <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+    {path}
+  </svg>
+);
+
+export const StackIcon = () => icon(<path d="M2 5.5 8 2.5l6 3-6 3-6-3Zm0 2.75 6 3 6-3M2 11l6 3 6-3" />);
+export const FolderIcon = ({ open = false }: { open?: boolean }) => icon(open
+  ? <path d="M1.5 12.5v-9h4l1.5 1.5h5.5v2M1.5 12.5h11l2-5.5H3.5l-2 5.5Z" />
+  : <path d="M1.5 3.5h4l1.5 1.5h7.5v7.5h-13v-9Z" />);
+export const DocIcon = () => icon(<path d="M3.5 1.5h6l3 3v10h-9v-13Zm6 0v3h3M5.5 8h5M5.5 10.5h5" />);
+export const BackIcon = () => icon(<path d="M10 3 5 8l5 5" />);
+export const ChevronIcon = ({ open = false }: { open?: boolean }) =>
+  icon(<path d={open ? 'm4 6 4 4 4-4' : 'm6 4 4 4-4 4'} />, 14);
+export const PlusIcon = () => icon(<path d="M8 3v10M3 8h10" />);
+export const XIcon = () => icon(<path d="m4 4 8 8M12 4l-8 8" />);
+export const TrashIcon = () => icon(<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5" />);
+export const DotsIcon = () => (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="currentColor" className="shrink-0">
+    <circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" />
+  </svg>
+);
+export const ShareIcon = () => icon(<path d="M8 10V2.5M5 5.5l3-3 3 3M3.5 8v5.5h9V8" />);
+export const ExternalIcon = () => icon(<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v4H2.5V4h4" />);
+export const CommentIcon = () => icon(<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5Z" />);
+export const CheckIcon = () => icon(<path d="m3 8.5 3 3 7-7" />);
