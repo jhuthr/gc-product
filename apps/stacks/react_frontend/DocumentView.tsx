@@ -81,6 +81,14 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
         <span className="flex-1" />
         <span className="text-xs text-muted tabular-nums">Version {doc.version}</span>
+        {resolvedCount > 0 && (
+          <button type="button" aria-pressed={state.showResolved} onClick={() => void update({ showResolved: !state.showResolved })}
+            title={state.showResolved ? 'Hide resolved threads' : 'Show resolved threads'}
+            className={`flex h-7.5 items-center gap-1.5 rounded-control border px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${state.showResolved ? 'border-accent/40 bg-accent/10 text-fg' : 'border-line bg-surface text-muted hover:text-fg'}`}>
+            <CheckIcon />Resolved
+            <span className={`rounded-full px-1.5 text-xs tabular-nums ${state.showResolved ? 'bg-accent text-on-accent' : 'bg-surface-2'}`}>{resolvedCount}</span>
+          </button>
+        )}
         <div role="tablist" aria-label="Mode" className="flex rounded-control border border-line bg-surface p-0.5 shadow-xs">
           {(['preview', 'edit'] as Mode[]).map((mode) => (
             <button key={mode} type="button" role="tab" aria-selected={state.mode === mode}
@@ -99,14 +107,6 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
           closeComposer={() => setComposing(null)} positioned={state.mode === 'preview'} />
       </div>
-      <Detached doc={doc} threads={shown} />
-      {resolvedCount > 0 && (
-        <label className="flex items-center gap-2 text-sm text-muted">
-          <input type="checkbox" className="accent-[var(--color-accent)]" checked={state.showResolved}
-            onChange={(e) => void update({ showResolved: e.target.checked })} />
-          Show resolved threads ({resolvedCount})
-        </label>
-      )}
       {pending && (
         <div role="toolbar" aria-label="Selection" style={{ left: pending.x, top: pending.y }}
           className="stacks-app fixed z-40 -translate-y-full pb-1.5">
@@ -322,6 +322,7 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
     .map((t) => ({ thread: t, at: t.anchor ? resolve(t.anchor, doc.body) : null }))
     .filter((p) => p.at)
     .sort((a, b) => a.at!.start - b.at!.start), [threads, doc.body]);
+  const detached = useMemo(() => threads.filter((t) => t.anchor && !resolve(t.anchor, doc.body)), [threads, doc.body]);
 
   useLayoutEffect(() => {
     const el = column.current;
@@ -339,6 +340,8 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
       items.sort((a, b) => a.wanted - b.wanted);
       const next: Record<string, number> = {};
       let floor = 0;
+      // Threads whose passage is gone stack below the rest.
+      for (const thread of detached) items.push({ id: thread.entity_id, wanted: -Infinity });
       for (const item of items) {
         const card = el.querySelector(`[data-card="${item.id}"]`) as HTMLElement | null;
         const top = Math.max(item.wanted, floor);
@@ -352,7 +355,7 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
     observer.observe(el);
     el.querySelectorAll('[data-card]').forEach((card) => observer.observe(card));
     return () => observer.disconnect();
-  }, [placed, positioned, composing, doc.body]);
+  }, [placed, detached, positioned, composing, doc.body]);
 
   const height = Math.max(0, ...Object.entries(tops).map(([id, top]) =>
     top + ((column.current?.querySelector(`[data-card="${id}"]`) as HTMLElement | null)?.offsetHeight ?? 0)));
@@ -364,7 +367,7 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
       {composing && (
         <div data-card={COMPOSING} {...place(COMPOSING)}><Composer doc={doc} quote={composing} close={closeComposer} /></div>
       )}
-      {placed.length === 0 && !composing && (
+      {placed.length === 0 && detached.length === 0 && !composing && (
         <div className="flex flex-col items-center gap-2 rounded-window border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
           <span className="text-accent"><CommentIcon /></span>
           Select any passage to start a discussion about it.
@@ -378,21 +381,12 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
           }} />
         </div>
       ))}
+      {detached.map((thread) => (
+        <div key={thread.entity_id} data-card={thread.entity_id} {...place(thread.entity_id)}>
+          <ThreadCard thread={thread} detached active={active === thread.entity_id} onFocus={() => setActive(thread.entity_id)} />
+        </div>
+      ))}
     </aside>
-  );
-}
-
-function Detached({ doc, threads }: { doc: DocumentEntity; threads: CommentEntity[] }) {
-  const detached = threads.filter((t) => t.anchor && !resolve(t.anchor, doc.body));
-  if (!detached.length) return null;
-  return (
-    <section aria-labelledby="detached-heading" className="flex flex-col gap-2 border-t border-line pt-5">
-      <h2 id="detached-heading" className="text-sm font-semibold">Comments on text that has since changed ({detached.length})</h2>
-      <p className="text-xs text-muted">The passages these threads quote are no longer in the document.</p>
-      <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-        {detached.map((t) => <ThreadCard key={t.entity_id} thread={t} active={false} onFocus={() => undefined} />)}
-      </div>
-    </section>
   );
 }
 
@@ -427,10 +421,10 @@ function Composer({ doc, quote, close }: { doc: DocumentEntity; quote: Quote; cl
 export const plain = (text: string): string =>
   text.replace(/(\*\*|__|~~|`)/g, '').replace(/^#{1,6}\s+/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 
-function Quoted({ text }: { text: string }) {
+function Quoted({ text, gone = false }: { text: string; gone?: boolean }) {
   const clean = plain(text);
   const short = clean.length > 120 ? `${clean.slice(0, 117)}…` : clean;
-  return <p className="line-clamp-2 border-l-2 border-accent/50 pl-2 text-xs text-muted">{short}</p>;
+  return <p className={`line-clamp-2 border-l-2 pl-2 text-xs text-muted ${gone ? 'border-line line-through decoration-muted/60' : 'border-accent/50'}`}>{short}</p>;
 }
 
 function Author({ id }: { id?: string | null }) {
@@ -444,7 +438,7 @@ function Author({ id }: { id?: string | null }) {
   );
 }
 
-function ThreadCard({ thread, active, onFocus }: { thread: CommentEntity; active: boolean; onFocus: () => void }) {
+function ThreadCard({ thread, active, onFocus, detached = false }: { thread: CommentEntity; active: boolean; onFocus: () => void; detached?: boolean }) {
   const replies = useChildren(thread.entity_id, { types: [COMMENT] }) as CommentEntity[];
   const [reply, setReply] = useState('');
   const { run, busy, error } = useStrategy();
@@ -456,7 +450,10 @@ function ThreadCard({ thread, active, onFocus }: { thread: CommentEntity; active
     <div onClick={onFocus}
       className={`flex cursor-default flex-col gap-2.5 rounded-window border bg-surface p-3 text-sm shadow-xs transition-shadow ${active ? 'border-accent shadow-md ring-2 ring-accent/15' : 'border-line hover:shadow-sm'} ${thread.resolved ? 'opacity-70' : ''}`}>
       <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">{thread.anchor && <Quoted text={thread.anchor.quote} />}</div>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {detached && <span className="text-[11px] font-medium uppercase tracking-wide text-warn">Text changed</span>}
+          {thread.anchor && <Quoted text={thread.anchor.quote} gone={detached} />}
+        </div>
         <IconButton label={thread.resolved ? 'Reopen thread' : 'Resolve thread'} className={`-mr-1 -mt-1 ${thread.resolved ? 'text-good' : 'hover:text-good'}`}
           onClick={(e) => { e.stopPropagation(); void run(StacksStrategies.updateComment(thread.entity_id, { resolved: !thread.resolved })); }}>
           <CheckIcon />
