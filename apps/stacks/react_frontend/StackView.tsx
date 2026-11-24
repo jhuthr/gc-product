@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Loading, SkeletonLines, SkeletonList, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery,
+  EntityView, Loading, SkeletonLines, SkeletonList, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery,
   useViewState,
 } from '@graphcore/react-kernel';
 
@@ -10,7 +10,7 @@ import { DocumentPane } from './DocumentView';
 import { StacksStrategies } from './generated/strategies';
 import { ShareDialog } from './Share';
 import {
-  BackIcon, Button, ChevronIcon, DOCUMENT, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
+  BackIcon, Button, ChevronIcon, DIAGRAM, DOCUMENT, DiagramIcon, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
   PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
   useOpenElsewhere, useStrategy, type FolderEntity, type StackEntity,
 } from './shared';
@@ -153,10 +153,11 @@ function Description({ stack }: { stack: StackEntity }) {
 
 function Level({ parentId, depth }: { parentId: string; depth: number }) {
   const { expanded, creating } = useTree();
-  const { ids } = useEntityQuery({ typeIds: [FOLDER, DOCUMENT], parentId, all: true, suspend: true });
+  const { ids } = useEntityQuery({ typeIds: [FOLDER, DOCUMENT, DIAGRAM], parentId, all: true, suspend: true });
   const children = useEntities(ids);
   const folders = byName(children.filter((c) => c.entity_type_id === FOLDER));
   const documents = byName(children.filter((c) => c.entity_type_id === DOCUMENT));
+  const diagrams = byName(children.filter((c) => c.entity_type_id === DIAGRAM));
   const here = creating?.inside === parentId ? creating : null;
   return (
     <ul role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Contents' : undefined} className="flex flex-col gap-px">
@@ -164,7 +165,7 @@ function Level({ parentId, depth }: { parentId: string; depth: number }) {
       {depth === 0 && children.length === 0 && !here && (
         <li className="px-3 py-6 text-center text-sm text-muted">Empty. Use + to add a document or folder.</li>
       )}
-      {[...folders, ...documents].map((child) => {
+      {[...folders, ...documents, ...diagrams].map((child) => {
         const isFolder = child.entity_type_id === FOLDER;
         const open = expanded.includes(child.entity_id);
         return (
@@ -204,7 +205,7 @@ function Row({ entityId, depth, isFolder, open }: { entityId: string; depth: num
       <button type="button" onClick={() => { if (isFolder) toggle(entityId); else select(entityId); }}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-control pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
         <span className="flex w-3.5 justify-center text-muted">{isFolder && <ChevronIcon open={open} />}</span>
-        <span className={isSelected ? 'text-accent' : 'text-muted'}>{isFolder ? <FolderIcon open={open} /> : <DocIcon />}</span>
+        <span className={isSelected ? 'text-accent' : 'text-muted'}>{isFolder ? <FolderIcon open={open} /> : entity?.entity_type_id === DIAGRAM ? <DiagramIcon /> : <DocIcon />}</span>
         <span className="truncate">{name}</span>
       </button>
       <span className={`flex items-center transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100'}`}>
@@ -288,6 +289,9 @@ function Reader({ root }: { root: StackEntity | FolderEntity }) {
   const entity = useEntity(selected, { suspend: true });
   if (entity && entity.entity_type_id === DOCUMENT && !entity.deleted && !entity.forbidden) {
     return <DocumentPane entityId={entity.entity_id} />;
+  }
+  if (entity && entity.entity_type_id === DIAGRAM && !entity.deleted && !entity.forbidden) {
+    return <div className="px-6 py-6 lg:px-8"><EntityView entityId={entity.entity_id} context={[root.entity_id]} inline /></div>;
   }
   return <Overview root={root} />;
 }

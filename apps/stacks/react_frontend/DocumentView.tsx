@@ -4,16 +4,17 @@ import remarkGfm from 'remark-gfm';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   SkeletonLines, StrategyError, UserMenu, defineView, entityPath, useAuth, useChildren, useEditable, useEntities,
-  useEntity, useEntityQuery, useViewState, useWebSocketConsumer,
+  useEntity, useEntityQuery, usePlacementContext, useViewState, useWebSocketConsumer,
 } from '@graphcore/react-kernel';
 
 import { codePointOffset, resolve } from './anchors';
 import { StacksStrategies } from './generated/strategies';
+import { paragraph } from './embed';
 import { rehypeThreadMarks, withMarks, type Range } from './marks';
 import { spotInTextarea, spotOfRange } from './selection';
 import { ShareDialog } from './Share';
 import {
-  BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, IconButton, Problem, STACK, ShareIcon, errorText,
+  BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, DocIcon, IconButton, Problem, STACK, ShareIcon, errorText,
   kernel, nameOf, useStrategy, type CommentEntity, type DocumentEntity,
 } from './shared';
 
@@ -28,7 +29,9 @@ const COMPOSING = 'composing';
 function DocumentPage({ entityId }: { entityId?: string | null }) {
   const doc = useEntity(entityId, { suspend: true }) as DocumentEntity | null;
   const navigate = useNavigate();
+  const embedded = usePlacementContext().length > 0;
   const gone = !doc || doc.deleted || doc.forbidden;
+  if (embedded) return <EmbeddedDocument doc={gone ? null : doc} />;
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <div className="flex items-center gap-2 px-6 pt-4">
@@ -41,6 +44,20 @@ function DocumentPage({ entityId }: { entityId?: string | null }) {
         ? <p className="p-6 text-sm text-muted">This document was deleted, or it isn’t shared with you.</p>
         : <DocumentPane entityId={doc.entity_id} />}
     </div>
+  );
+}
+
+/** A document embedded in another: its title and body, with ids in it shown as links so embeds never nest. */
+function EmbeddedDocument({ doc }: { doc: DocumentEntity | null }) {
+  const links = useMemo(() => ({ p: paragraph(null) }), []);
+  if (!doc) return <p className="rounded-control border border-dashed border-line px-3 py-2 text-sm text-muted">This document was deleted, or it isn’t shared with you.</p>;
+  return (
+    <section className="rounded-window border border-line bg-surface-2/60 px-5 py-4">
+      <Link to={entityPath(doc.entity_id)} className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted hover:text-fg">
+        <DocIcon />{doc.title || 'Untitled'}
+      </Link>
+      <div className="stacks-prose"><Markdown remarkPlugins={[remarkGfm]} components={links}>{doc.body}</Markdown></div>
+    </section>
   );
 }
 
@@ -176,6 +193,7 @@ function Reading({ doc, threads, active, setActive, composing, onSelect }: {
   }, [threads, doc.body, composing]);
   const { source, ids } = useMemo(() => withMarks(doc.body, ranges), [doc.body, ranges]);
   const plugins = useMemo(() => [rehypeThreadMarks(ids)], [ids]);
+  const embedParagraph = useMemo(() => paragraph(doc.entity_id), [doc.entity_id]);
 
   const selected = () => {
     const selection = window.getSelection();
@@ -208,6 +226,7 @@ function Reading({ doc, threads, active, setActive, composing, onSelect }: {
       {doc.body.trim() ? (
         <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins}
           components={{
+            p: embedParagraph,
             mark: ({ node: _node, ...props }) => {
               const here = String((props as Record<string, unknown>)['data-threads'] ?? '').split(' ');
               const lit = here.includes(COMPOSING) || (!!active && here.includes(active));

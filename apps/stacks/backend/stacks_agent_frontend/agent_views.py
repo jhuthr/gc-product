@@ -7,7 +7,8 @@ from graphcore.public.persistence import AllOf, Equal
 from stacks.anchors import resolve
 
 STACK, FOLDER, DOCUMENT, COMMENT = 'stacks.Stack', 'stacks.Folder', 'stacks.Document', 'stacks.Comment'
-CONTENTS = frozenset({FOLDER, DOCUMENT})
+DIAGRAM = 'diagrams.Diagram'
+CONTENTS = frozenset({FOLDER, DOCUMENT, DIAGRAM})
 OUTLINE_MAX = 400
 
 
@@ -30,6 +31,11 @@ ABOUT = (
     "discussed in comment threads anchored to quoted passages. Open a stack to see its folder tree, open a "
     "document to read it, and edit or comment there."
 )
+DIAGRAM_HINT = (
+    "To draw a diagram, use `create_diagram` with Mermaid source (`upload_diagram` for a .mmd file on disk). To show "
+    "it, or any other entity, in a document, put its id on a line of its own with `update_document`. Open a diagram "
+    "and call `look` to see it before you call it done."
+)
 EDITING_HINT = (
     "To read or change a document, open it by its id. A document's place has `update_document`, which changes "
     "the body by exact-text edits (each `old` quoted from the body, occurring once), and `comment`, which "
@@ -44,7 +50,8 @@ async def _tree(ctx, parent, prefix: str = '', budget: list = None) -> list:
     children = await ctx.query(CONTENTS, parent_id=parent.entity_id)
     folders = _by_name(c for c in children if c.entity_type_id == FOLDER)
     documents = _by_name(c for c in children if c.entity_type_id == DOCUMENT)
-    entries = [*folders, *documents]
+    diagrams = _by_name(c for c in children if c.entity_type_id == DIAGRAM)
+    entries = [*folders, *documents, *diagrams]
     for n, child in enumerate(entries):
         last = n == len(entries) - 1
         if budget[0] <= 0:
@@ -52,7 +59,7 @@ async def _tree(ctx, parent, prefix: str = '', budget: list = None) -> list:
             break
         budget[0] -= 1
         is_folder = child.entity_type_id == FOLDER
-        name = (child.name + '/') if is_folder else child.title
+        name = (child.name + '/') if is_folder else child.title + (' (diagram)' if child.entity_type_id == DIAGRAM else '')
         lines.append(f"{prefix}{'└── ' if last else '├── '}{name}  {child.entity_id}")
         if is_folder:
             lines += await _tree(ctx, child, prefix + ('    ' if last else '│   '), budget)
@@ -142,8 +149,17 @@ async def create_folder(ctx, name, parent=None):
     return await ctx.execute('CreateFolder', parent or ctx.entity.entity_id, {'name': name})
 
 
+def diagram_tools(target_id: str) -> list:
+    return [
+        strategy_tool('CreateDiagram', name='create_diagram', bind=target_id,
+                      description='Draws a Mermaid diagram here; source that does not parse is refused with the line'),
+        strategy_tool('UploadDiagram', name='upload_diagram', bind=target_id, from_shell=True,
+                      description='Upload a Mermaid file (.mmd) from disk as a diagram here: returns a token your shell POSTs the file with, as for upload_document'),
+    ]
+
+
 async def stack_tools(ctx, stack) -> list:
-    return [upload_tool(stack.entity_id), create_document, create_folder,
+    return [upload_tool(stack.entity_id), create_document, create_folder, *diagram_tools(stack.entity_id),
             strategy_tool('UpdateStack', name='update_stack', bind=stack.entity_id)]
 
 
@@ -154,13 +170,13 @@ async def stack(ctx, s) -> list:
         f"Description: {s.description}" if s.description else "No description yet; set one with `update_stack`.",
         ABOUT,
         "## Contents", await _outline_block(ctx, s),
-        "## Working with documents", EDITING_HINT,
+        "## Working with documents", EDITING_HINT, DIAGRAM_HINT,
         UPLOAD_HINT + " To upload into a folder, open it and use its `upload_document`.",
     ]
 
 
 async def folder_tools(ctx, folder) -> list:
-    return [upload_tool(folder.entity_id), create_document, create_folder,
+    return [upload_tool(folder.entity_id), create_document, create_folder, *diagram_tools(folder.entity_id),
             strategy_tool('RenameFolder', name='rename_folder', bind=folder.entity_id)]
 
 
@@ -170,7 +186,7 @@ async def folder(ctx, f) -> list:
         f"Folder: {f.name}",
         await _in(ctx, f),
         "## Contents", await _outline_block(ctx, f),
-        "## Working with documents", EDITING_HINT,
+        "## Working with documents", EDITING_HINT, DIAGRAM_HINT,
         UPLOAD_HINT,
     ]
 

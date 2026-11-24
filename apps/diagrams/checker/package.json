@@ -1,0 +1,10 @@
+{
+  "name": "diagrams-checker",
+  "private": true,
+  "type": "module",
+  "description": "Mermaid's parser in Node, without a browser: the syntax check every diagram save runs (DIAGRAMS_TDD.md, Syntax check)",
+  "dependencies": {
+    "jsdom": "26.1.0",
+    "mermaid": "11.4.1"
+  }
+}

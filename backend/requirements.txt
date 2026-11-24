@@ -1,3 +1,5 @@
 graphcore-distro~=0.5.2
+-e ./packages/textedit
 -e ./apps/workspace/backend
 -e ./apps/stacks/backend
+-e ./apps/diagrams/backend

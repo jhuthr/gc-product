@@ -41,3 +41,8 @@
   border-bottom-color: var(--color-accent);
 }
 .stacks-app ::selection { background: color-mix(in srgb, var(--color-accent) 28%, transparent); }
+
+/* An embedded entity takes the document's width; a wide diagram scrolls inside it. */
+.stacks-embed { min-width: 0; max-width: 100%; margin-block: 0.75em; }
+/* The kernel wraps an inline placement in a box sized to its content; hold every wrapper to the document's width. */
+.stacks-embed div { min-width: 0; max-width: 100%; }

@@ -44,7 +44,7 @@ class StackViewTests(StacksTestCase):
         self.assertIn('update_document', place.text.split('## Working with documents')[1])
         self.assertIn('Stacks is a wiki', place.text)
         self.assertIn(document_id, outline)
-        self.assertEqual(place.tools, ('upload_document', 'create_document', 'create_folder', 'update_stack'))
+        self.assertEqual(place.tools, ('upload_document', 'create_document', 'create_folder', 'create_diagram', 'upload_diagram', 'update_stack'))
 
     async def test_an_agent_creates_a_document_in_a_folder_of_the_stack(self):
         alice, stack_id, folder_id, _ = await self.handbook()

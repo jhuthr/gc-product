@@ -5,6 +5,8 @@ export const STACK = 'stacks.Stack';
 export const FOLDER = 'stacks.Folder';
 export const DOCUMENT = 'stacks.Document';
 export const COMMENT = 'stacks.Comment';
+/** Diagrams app's type: Stacks admits diagrams in stacks and folders (DIAGRAMS_TDD.md). */
+export const DIAGRAM = 'diagrams.Diagram';
 
 export interface StackEntity extends Entity { name: string; description: string }
 export interface FolderEntity extends Entity { name: string }
@@ -188,6 +190,7 @@ export const StackIcon = () => icon(<path d="M2 5.5 8 2.5l6 3-6 3-6-3Zm0 2.75 6 
 export const FolderIcon = ({ open = false }: { open?: boolean }) => icon(open
   ? <path d="M1.5 12.5v-9h4l1.5 1.5h5.5v2M1.5 12.5h11l2-5.5H3.5l-2 5.5Z" />
   : <path d="M1.5 3.5h4l1.5 1.5h7.5v7.5h-13v-9Z" />);
+export const DiagramIcon = () => icon(<path d="M2.5 2.5h4v3.5h-4zM9.5 10h4v3.5h-4zM4.5 6v5.75h5" />);
 export const DocIcon = () => icon(<path d="M3.5 1.5h6l3 3v10h-9v-13Zm6 0v3h3M5.5 8h5M5.5 10.5h5" />);
 export const BackIcon = () => icon(<path d="M10 3 5 8l5 5" />);
 export const ChevronIcon = ({ open = false }: { open?: boolean }) =>

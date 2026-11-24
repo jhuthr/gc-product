@@ -1,6 +1,6 @@
 # Diagrams — Technical Design
 
-Status: draft for review. Built on Stacks (`docs/STACKS_TDD.md`), which it extends with embedding.
+Status: built. Extends Stacks (`docs/STACKS_TDD.md`) with diagrams in stacks and embedding by id.
 
 ## Introduction
 
@@ -81,20 +81,23 @@ Kernel roles and permissions only. `ReadDiagram` is a read-only strategy at `Rea
 | `ReadDiagram` (read-only) | Diagram | — | `Read` | Nothing | `title`, `source`, `version` |
 | `DeleteEntity`, `CreateGrant`, `ReparentChild` (kernel) | Diagram | as usual | as usual | as usual | as usual |
 
-`UpdateDiagram` uses Stacks' edit protocol unchanged: `source` with a required `base_version` (stale replacements refused with `Conflict` and the current version), or `edits` of `{old, new, replace_all}` applied in order, all or none. The shared module `stacks.editing` moves to a place both apps import; its behaviour does not change.
+`UpdateDiagram` uses Stacks' edit protocol unchanged: `source` with a required `base_version` (stale replacements refused with `Conflict` and the current version), or `edits` of `{old, new, replace_all}` applied in order, all or none. The edit rules live in `packages/textedit` (`gc_textedit.apply_edits`), a small package both apps depend on; their behaviour did not change.
 
 ### Syntax check
 
 - Every write of `source` (create, update, upload) runs Mermaid's parser on the result before saving. Source that does not parse is refused with `InvalidRequest` naming the parser's message and line; nothing is saved.
 - The parser runs in Node, as `mermaid.parse` with a minimal DOM from `jsdom`. Measured: a cold check takes about 250 ms; flowchart, sequence, ER, state and Gantt sources parse, broken syntax and unknown diagram types are refused with the line. No browser is involved: parsing does not lay anything out.
 - The strategy runs the check as a subprocess (`node check.mjs`, source on stdin, JSON out) with `asyncio`, so it never blocks the worker's loop. A long-running checker is an optimisation for later.
-- Deployment: the backend image gains Node and the two packages (`mermaid`, `jsdom`, about 140 MB installed). The check is part of the strategy, so a backend without Node cannot save diagrams: it fails loudly at startup rather than saving unchecked source.
+- The checker is its own Node package, `apps/diagrams/checker` (`mermaid` and `jsdom` pinned, with a lockfile). `mermaid` is pinned to the version the frontend renders with, so what passes the check also renders.
+- Deployment: the backend image installs `nodejs` and `npm` from Debian (Node 20) and runs `npm ci --omit=dev` in the checker. CI sets up Node and does the same before the backend tests.
+- A Django system check (`diagrams.E001`) fails startup, `migrate` and the test runner when Node or the checker's packages are missing, rather than letting the first save fail.
 
 ### Rendering
 
 One React component, `MermaidDiagram`, draws every diagram: on its own page, embedded, and on the render page.
 
 - It loads Mermaid in the browser on first use (a separate chunk, so apps that show no diagram do not load it) and renders with `securityLevel: 'strict'`: no HTML labels, no click handlers, no scripts from source.
+- A diagram keeps its natural size where it fits. Wider than its place, it shrinks to fit down to 60% of its size, so its text stays readable, and scrolls sideways past that (a phone, a very wide flowchart).
 - Colors come from the shared tokens read from CSS at render time: surfaces and lines from the neutrals, text from `fg`, emphasis from `--color-accent`. An embedded diagram therefore takes the accent of the app showing it (Ember inside Stacks). It re-renders when the theme changes.
 - The Diagrams app's own hue is Lagoon (`docs/APP_STYLING.md`), used on its own page and in gc's chrome.
 
@@ -116,10 +119,12 @@ An agent sees a diagram by opening the render page in its own browser:
 
 ### Embedding in Stacks (R5)
 
-- In a Stacks document, a paragraph whose whole text is one entity id (`gc://<backend>/<local>`) or its address (`/e/<backend>/<local>`) renders as `<EntityView entityId={id} />`: the entity's default view, whatever its type. An id inside a sentence stays a link.
+- In a Stacks document, a paragraph whose whole text is one entity id (`gc://<backend>/<local>`) or its address (`/e/<backend>/<local>`) renders as `<EntityView entityId={id} context={[document]} inline />`: the entity's default view, whatever its type, with no view switcher. An id inside a sentence stays text.
+- The document's id as the placement's `context` is how any view knows it is embedded (`usePlacementContext()` is not empty): the diagram view draws a figure with its title as a caption, a Stacks document draws a compact panel of its title and body. Nested placements do not inherit context, so this holds one level at a time.
+- An embedded entity takes the document's width: the kernel wraps an inline placement in a box sized to its content, and Stacks holds every wrapper inside an embed to the embed's width.
 - Embedding is generic: a diagram, another document, a stack, or another app's entity embeds the same way. Nothing in Stacks names Diagrams except `can_contain`.
 - A reader who cannot read the entity sees the kernel's placeholder in its place; the document still renders. An id of another connected deployment shows as a link, since `EntityView` places this deployment's entities only.
-- An embedded document does not embed again inside itself: an embed inside an embed shows as a link, which also stops a document embedding itself.
+- An embedded document does not embed again: inside an embed, ids show as links. A document naming itself shows a link too.
 - Anchored comments are unaffected: an embed line is ordinary text in the body, so a passage may quote it, and an agent's edits treat it as text.
 - The document's agent view shows the body verbatim, so the agent sees the id line and can open it. Nothing is expanded in the agent's text.
 
@@ -130,7 +135,7 @@ An agent sees a diagram by opening the render page in its own browser:
 | My diagrams | `Diagram` | — | `AllOf(Equal('parent_id', None), Equal('owner', me))` |
 | Diagrams in a stack or folder | `Diagram` | container | — |
 
-Stacks lists a container's diagrams in its tree and outline beside folders and documents.
+Stacks lists a container's diagrams in its tree (after folders and documents, with their own icon) and in its agent outline, marked `(diagram)`. Selecting one in the tree shows it in the reading pane. People cannot create a diagram from the web client yet: agents draw them.
 
 ### Routes and addresses
 

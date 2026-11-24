@@ -6,7 +6,7 @@ from graphcore.public.errors import Conflict, Forbidden, InvalidRequest
 from graphcore.public.strategies import Strategy, StrategyRequestPayload, register_strategy
 
 from stacks.anchors import make_anchor
-from stacks.editing import apply_edits
+from gc_textedit import apply_edits
 from stacks.entities import Comment, Document, Folder, Stack
 from stacks.uploads import title_of
 from stacks.strategies._schema import EDIT, NAME, TEXT, VERSION, params

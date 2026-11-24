@@ -2,5 +2,6 @@
 /* Do not edit by hand — this list mirrors the project's apps/ directory */
 /* and the app frontend packages it has installed. */
 
+@import 'diagrams-frontend/style.css';
 @import 'stacks-frontend/style.css';
 @import 'workspace-frontend/style.css';

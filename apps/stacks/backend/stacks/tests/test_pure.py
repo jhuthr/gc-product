@@ -6,7 +6,7 @@ from django.test import SimpleTestCase
 from graphcore.public.errors import Conflict
 
 from stacks.anchors import make_anchor, resolve
-from stacks.editing import apply_edits
+from gc_textedit import apply_edits
 
 FIXTURES = json.loads((Path(__file__).parent / 'anchor_fixtures.json').read_text())
 

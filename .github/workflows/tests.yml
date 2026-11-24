@@ -41,6 +41,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt
+      # Diagrams' syntax check: Mermaid's parser in Node (DIAGRAMS_TDD.md).
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - run: npm ci --prefix apps/diagrams/checker
       - run: python manage.py test
         working-directory: backend
       # Each app's spec scenarios, against a throwaway stack on the services above.
@@ -48,6 +53,8 @@ jobs:
         working-directory: apps/workspace/backend
       - run: python -m graphcore.testing.live stacks
         working-directory: apps/stacks/backend
+      - run: python -m graphcore.testing.live diagrams
+        working-directory: apps/diagrams/backend
 
   frontend:
     runs-on: ubuntu-24.04

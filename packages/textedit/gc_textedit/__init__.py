@@ -1,4 +1,4 @@
-"""Patch edits to a document body (STACKS_TDD.md, Editing a body). Pure: no I/O."""
+"""Exact-text edits to a text field (STACKS_TDD.md, Editing a body), shared by Stacks and Diagrams. Pure: no I/O."""
 from graphcore.public.errors import Conflict
 
 

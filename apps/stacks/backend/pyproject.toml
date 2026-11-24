@@ -7,7 +7,7 @@ name = "graphcore-stacks"
 version = "0.1.0"
 description = "GraphCore app: stacks"
 requires-python = ">=3.13"
-dependencies = ["graphcore-kernel>=0.5.2,<1"]
+dependencies = ["graphcore-kernel>=0.5.2,<1", "gc-textedit", "graphcore-diagrams"]
 
 [project.entry-points."graphcore.apps"]
 stacks = "stacks"
