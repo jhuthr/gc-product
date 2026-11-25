@@ -23,6 +23,7 @@
   --color-canvas-dot: #CACAC6;
   --color-surface: #FFFFFF;
   --color-surface-2: #F5F5F3;
+  --color-raised: #FFFFFF;
   --color-line: #E2E2DF;
   --color-line-soft: #EFEFEC;
   --color-fg: #171717;
@@ -63,6 +64,7 @@
   --color-canvas-dot: #3A3A36;
   --color-surface: #171716;
   --color-surface-2: #20201E;
+  --color-raised: #262624;
   --color-line: #2D2D2A;
   --color-line-soft: #232321;
   --color-fg: #F2F2F0;

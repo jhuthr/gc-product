@@ -29,6 +29,7 @@ All names below are Tailwind v4 theme variables, so they work as classes: `bg-su
 | `canvas-dot` | `#CACAC6` | `#3A3A36` | Canvas dot grid (gc only) |
 | `surface` | `#FFFFFF` | `#171716` | Window and page background |
 | `surface-2` | `#F5F5F3` | `#20201E` | Selected rows, totals, inset panels |
+| `raised` | `#FFFFFF` | `#262624` | gc's floating chrome: dock, toolbars, dialogs (gc only) |
 | `line` | `#E2E2DF` | `#2D2D2A` | Borders, dividers, input outlines |
 | `line-soft` | `#EFEFEC` | `#232321` | Row separators inside tables and lists |
 | `fg` | `#171717` | `#F2F2F0` | Body text, and the background of primary buttons |
@@ -103,5 +104,5 @@ The person picks Light, Dark or System under Appearance in gc's settings. The ch
 
 - `--color-accent` is neutral (`fg`) until an app sets it, so an app that hasn't chosen a hue still looks right.
 
-- gc's chrome (canvas, dock, window frames, settings, Kai's panel) uses the tokens above and follows dark mode. The dock paints each app's icon in its hue (`hueTileOf` in `apps/workspace/react_frontend/shared.tsx`, by app id). The title stripe is not drawn yet: a framed app reports only its address, and most pages are entity pages (`/e/…`), so gc cannot tell which app a window shows without the frame saying so.
+- gc's chrome (canvas, dock, window frames, settings, Kai's panel) uses the tokens above and follows dark mode. Chrome that floats over the canvas sits on `raised`, lighter than the canvas in dark mode, with its hairline and shadow from `apps/workspace/react_frontend/style.css` (`gc-float`, `gc-dialog`); its hovers and dividers are `fg` at low opacity (`hover:bg-fg/6`, `border-fg/10`), so they hold on either theme. Its icons are one stroke set in `apps/workspace/react_frontend/icons.tsx`. The dock paints each app's icon in its hue (`hueTileOf` in `apps/workspace/react_frontend/shared.tsx`, by app id). The title stripe is not drawn yet: a framed app reports only its address, and most pages are entity pages (`/e/…`), so gc cannot tell which app a window shows without the frame saying so.
 - A hue is assigned only in this table. When the first app from another deployment needs one, add a hue field to the catalog entry so a deployment can declare it, falling back to `app-none`.

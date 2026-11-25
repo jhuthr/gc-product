@@ -4,6 +4,7 @@ import { useEntity } from '@graphcore/react-kernel';
 
 import { useCanvasState, type CanvasState, type Ghost } from './canvasState';
 import { useCanvas } from './controller';
+import { FitIcon, MinusIcon, PlusIcon } from './icons';
 import { GRID, type Guide } from './layout';
 import type { WindowEntity } from './shared';
 
@@ -76,7 +77,7 @@ function Marks({ guides, ghosts }: { guides: Guide[]; ghosts: Ghost[] }) {
 }
 
 function Key({ children }: { children: ReactNode }) {
-  return <kbd className="rounded-control bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg ring-1 ring-line">{children}</kbd>;
+  return <kbd className="rounded-[4px] border border-fg/10 bg-fg/6 px-1.5 py-0.5 font-mono text-[10px] text-fg">{children}</kbd>;
 }
 
 /** Says the keyboard has the canvas, which window is highlighted, and the keys that work. */
@@ -86,9 +87,10 @@ export function ModeIndicator({ state }: { state: CanvasState }) {
   const win = useEntity(navigating ? selectedId : null) as WindowEntity | null;
   if (!navigating) return null;
   return (
-    <div data-testid="mode-indicator" className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-3 rounded-window bg-surface/95 px-3 py-1.5 text-[11px] text-muted shadow-2xl ring-1 ring-line backdrop-blur">
+    <div data-testid="mode-indicator" className="gc-float absolute left-1/2 top-3 z-30 flex h-9 -translate-x-1/2 items-center gap-3 rounded-[10px] px-3 text-[11px] text-muted">
       <span className="font-semibold tracking-wider text-fg">NAVIGATE</span>
       {win && <span data-testid="mode-window" className="max-w-[160px] truncate text-fg">{win.title || win.path}</span>}
+      <span aria-hidden className="h-4 w-px bg-fg/10" />
       <span><Key>←↑→↓</Key> move</span>
       <span><Key>+ −</Key> zoom</span>
       <span><Key>↵</Key> / <Key>⌃Space</Key> open</span>
@@ -101,19 +103,16 @@ export function ModeIndicator({ state }: { state: CanvasState }) {
 export function ZoomControl() {
   const canvas = useCanvas();
   const zoom = useStore((s) => s.transform[2]);
-  const button = 'flex h-7 min-w-7 items-center justify-center px-1.5 text-muted hover:bg-surface-2';
+  const button = 'flex h-7 min-w-7 items-center justify-center rounded-control text-muted hover:bg-fg/6 hover:text-fg';
   return (
-    <div data-testid="zoom-control" className="absolute bottom-4 right-4 z-10 flex items-center overflow-hidden rounded-control border border-line bg-surface/95 text-xs shadow">
-      <button type="button" aria-label="Zoom out" onClick={() => canvas.zoomBy(-1)} className={button}>−</button>
-      <button type="button" aria-label="Zoom to 100%" title="Zoom to 100%" data-testid="zoom-level" onClick={canvas.resetZoom} className={`${button} w-12 tabular-nums`}>
+    <div data-testid="zoom-control" className="gc-float absolute bottom-4 left-3 z-10 flex h-9 items-center rounded-[10px] p-1 text-xs">
+      <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => canvas.zoomBy(-1)} className={button}><MinusIcon size={14} /></button>
+      <button type="button" aria-label="Zoom to 100%" title="Zoom to 100%" data-testid="zoom-level" onClick={canvas.resetZoom} className={`${button} w-11 font-medium tabular-nums`}>
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" aria-label="Zoom in" onClick={() => canvas.zoomBy(1)} className={button}>+</button>
-      <button type="button" aria-label="Show all windows" title="Show all windows" data-testid="show-all" onClick={canvas.showAll} className={`${button} border-l border-line`}>
-        <svg aria-hidden width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
-        </svg>
-      </button>
+      <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => canvas.zoomBy(1)} className={button}><PlusIcon size={14} /></button>
+      <span aria-hidden className="mx-1 h-4 w-px bg-fg/10" />
+      <button type="button" aria-label="Show all windows" title="Show all windows" data-testid="show-all" onClick={canvas.showAll} className={button}><FitIcon size={14} /></button>
     </div>
   );
 }

@@ -4,9 +4,20 @@ import { openWorkspace, resetWorkspaces, runStrategy, shownWorkspace, windows } 
 
 const dockApp = (page: Page, label: string) => page.getByRole('navigation', { name: 'Dock' }).locator('[data-testid="open-app"]', { hasText: label });
 
-async function openSettings(page: Page) {
+type Section = 'Apps' | 'Shortcuts' | 'Connections' | 'Appearance' | 'Account';
+
+/** Open the settings dialog at one of its sections. */
+async function openSettings(page: Page, section: Section = 'Apps') {
   await page.getByTestId('open-settings').click();
   await expect(page.getByTestId('settings')).toBeVisible();
+  await showSection(page, section);
+}
+
+const showSection = (page: Page, section: Section) => page.getByTestId('settings').getByRole('button', { name: section, exact: true }).click();
+
+async function closeSettings(page: Page) {
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('settings')).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -18,9 +29,10 @@ test('the dock shows this deployment’s apps until the person chooses', async (
   await expect(dockApp(page, 'Agents')).toHaveCount(1);
   await expect(dockApp(page, 'Notes')).toHaveCount(0);
 
-  await openSettings(page);
+  await openSettings(page, 'Connections');
   await expect(page.getByTestId('settings-connections')).toContainText('Mock');
   await expect(page.getByTestId('settings-connections')).toContainText('Answered');
+  await showSection(page, 'Apps');
   // The connection's own Agents is offered too, marked as installed here as well.
   await expect(page.getByRole('button', { name: 'Add Agents · Mock' })).toContainText('also here');
   await page.getByRole('button', { name: 'Add Notes · Mock' }).click();
@@ -51,9 +63,10 @@ test('the dock shows this deployment’s apps until the person chooses', async (
 test('a shortcut opens the page it was made from', async ({ page }) => {
   await dockApp(page, 'Agents').click();
   await expect(windows(page)).toHaveCount(1);
-  await openSettings(page);
+  await openSettings(page, 'Shortcuts');
   await page.getByTestId('add-shortcut').click();
   await expect(page.getByTestId('open-shortcut')).toHaveCount(1);
+  await closeSettings(page);
 
   await page.getByTestId('open-shortcut').click();
   await expect(windows(page)).toHaveCount(2);
@@ -80,18 +93,24 @@ test('the workspace is renamed in place, and the name is kept', async ({ page })
 
 test('the account and sign-out are behind the settings button', async ({ page }) => {
   await expect(page.getByText('integration@example.com')).toHaveCount(0);
-  await openSettings(page);
+  await openSettings(page, 'Account');
   const account = page.getByTestId('settings-account');
   await expect(account).toContainText('integration@example.com');
   await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await page.getByTestId('open-settings').click();
+  // The dialog closes by Esc, by its own button, or by a click outside it.
+  await closeSettings(page);
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByTestId('settings')).toHaveCount(0);
+  await openSettings(page);
+  await page.getByTestId('settings-scrim').click({ position: { x: 5, y: 300 } });
   await expect(page.getByTestId('settings')).toHaveCount(0);
 });
 
 test('light, dark or the system’s, chosen in settings and kept', async ({ page }) => {
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await openSettings(page);
+  await openSettings(page, 'Appearance');
   const appearance = page.getByRole('group', { name: 'Appearance' });
 
   await appearance.getByRole('button', { name: 'Light' }).click();
@@ -99,7 +118,7 @@ test('light, dark or the system’s, chosen in settings and kept', async ({ page
   await page.reload();
   expect(await theme()).toBe('light');
 
-  await openSettings(page);
+  await openSettings(page, 'Appearance');
   await expect(appearance.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true');
   await appearance.getByRole('button', { name: 'System' }).click();
   await expect.poll(theme).toBe('dark');
