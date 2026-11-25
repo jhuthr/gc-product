@@ -37,6 +37,7 @@ vi.mock('@graphcore/react-kernel', () => {
   return {
     StrategyRequests: { deleteEntity: (id: string) => ({ strategy_name: 'DeleteEntity', target_entity_id: id, param_config: {} }) },
     useCatalog: () => catalog,
+    entityIdFromPath: () => null,
     useWebSocketConsumer: () => ({ sendStrategyRequest: send }),
     useEntity: (id: string) => {
       kernel.reads.set(id, (kernel.reads.get(id) ?? 0) + 1);
@@ -74,7 +75,7 @@ const WORKSPACE = 'gc://home000001/workspace001';
 let version = 0;
 const windowAt = (id: string, fields: object = {}) => ({
   entity_id: id, entity_type_id: 'workspace.Window', parent_id: WORKSPACE, version: ++version,
-  address: '/c/home000001/agents', title: id, x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
+  backend_id: 'home000001', path: '/agents', title: id, x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
 });
 
 beforeAll(() => {
@@ -120,7 +121,7 @@ describe('one window changing', () => {
   it('renders that window and no other when its page changes', async () => {
     await canvasWithThreeWindows();
 
-    await act(async () => kernel.put(windowAt('w1', { address: '/e/home000001/abcdefghjkmn', title: 'A note', z: 1 })));
+    await act(async () => kernel.put(windowAt('w1', { path: '/e/home000001/abcdefghjkmn', title: 'A note', z: 1 })));
 
     expect(rendered()).toEqual({ w1: true, w2: false, w3: false });
   });

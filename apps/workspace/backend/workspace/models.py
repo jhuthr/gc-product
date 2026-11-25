@@ -11,7 +11,8 @@ class WorkspaceModel(EntityModel):
 
 
 class WindowModel(EntityModel):
-    address = models.CharField(max_length=1024, default='', blank=True)
+    backend_id = models.CharField(max_length=32, default='', blank=True)
+    path = models.CharField(max_length=1024, default='/')
     title = models.CharField(max_length=255, default='', blank=True)
     x = models.FloatField(default=0.0)
     y = models.FloatField(default=0.0)

@@ -7,7 +7,7 @@ name = "graphcore-workspace"
 version = "0.1.0"
 description = "GraphCore app: workspace"
 requires-python = ">=3.13"
-dependencies = ["graphcore-kernel>=0.5.0,<1", "graphcore-apps>=0.5.0,<1"]
+dependencies = ["graphcore-kernel>=0.6.1,<1", "graphcore-apps>=0.5.0,<1"]
 
 [project.entry-points."graphcore.apps"]
 workspace = "workspace"

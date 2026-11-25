@@ -1,5 +1,6 @@
 from typing import Optional
 
+from graphcore.agent_frontend import join_address
 from graphcore.public.entities import Deployment
 from graphcore.public.errors import InvalidRequest
 from graphcore.public.persistence import EntityFilter
@@ -100,10 +101,10 @@ class OpenWindow(Strategy):
     async def apply(self) -> tuple:
         given = self.strategy_request.param_config
         own = backend_of(self.entity.entity_id)
-        address = await frameable(self.session, given['address'], own)
+        backend_id, path = await frameable(self.session, given['address'], own)
         windows = await windows_of(self.session, self.entity.entity_id)
         focused = next((w for w in windows if w.entity_id == self.entity.focused_window_id), None)
-        window = self.session.create(Window, parent_id=self.entity.entity_id, address=address)
+        window = self.session.create(Window, parent_id=self.entity.entity_id, backend_id=backend_id, path=path)
         window.title = given.get('title') or ''
         window.width = given.get('width', focused.width if focused else window.width)
         window.height = given.get('height', focused.height if focused else window.height)
@@ -113,7 +114,7 @@ class OpenWindow(Strategy):
         window = await self.save_entity(window)
         self.entity.focused_window_id = window.entity_id
         self.entity = await self.save_entity(self.entity)
-        self.strategy_request.ret_val.update({'window_id': window.entity_id, 'address': address})
+        self.strategy_request.ret_val.update({'window_id': window.entity_id, 'address': join_address(backend_id, path)})
         return self.strategy_request, self.entity
 
     @classmethod
@@ -144,12 +145,12 @@ class NavigateWindow(Strategy):
 
     async def apply(self) -> tuple:
         given = self.strategy_request.param_config
-        address = await frameable(self.session, given['address'], backend_of(self.entity.entity_id))
-        self.entity.address = address
+        backend_id, path = await frameable(self.session, given['address'], backend_of(self.entity.entity_id))
+        self.entity.backend_id, self.entity.path = backend_id, path
         if 'title' in given:
             self.entity.title = given['title']
         self.entity = await self.save_entity(self.entity)
-        self.strategy_request.ret_val['address'] = address
+        self.strategy_request.ret_val['address'] = join_address(backend_id, path)
         return self.strategy_request, self.entity
 
     @classmethod

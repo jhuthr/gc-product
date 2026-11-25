@@ -1,16 +1,36 @@
 import { useCallback } from 'react';
 
 import { useCanvas } from './controller';
-import { ASSISTANT_NAME, errorText, labelOf, shownApps, useFlash, useShell, type AppEntry, type WorkspaceEntity } from './shared';
+import { ShortcutIcon, SparkIcon } from './icons';
+import { ASSISTANT_NAME, errorText, hueTileOf, labelOf, shownApps, useFlash, useShell, type AppEntry, type WorkspaceEntity } from './shared';
 
-function Icon({ entry }: { entry: AppEntry }) {
-  if (entry.icon) return <img src={entry.icon} alt="" className="h-8 w-8 rounded-lg" />;
+const SIZES = {
+  dock: { tile: 'h-9 w-9 rounded-[9px] text-[15px]', badge: '-bottom-1 -right-1 h-4 min-w-4 text-[9px]' as string | null },
+  row: { tile: 'h-6 w-6 rounded-control text-[11px]', badge: null },
+};
+
+/** The app's icon, in its hue; in the dock, one on a connection wears the connection's initial in its corner. */
+export function AppIcon({ entry, size = 'dock' }: { entry: AppEntry; size?: keyof typeof SIZES }) {
+  const { tile, badge } = SIZES[size];
   return (
-    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-800 text-sm font-semibold text-white">
-      {entry.label.charAt(0).toUpperCase()}
+    <span className="relative shrink-0">
+      {entry.icon ? <img src={entry.icon} alt="" className={tile} /> : (
+        <span data-testid="app-tile" className={`gc-tile flex items-center justify-center font-semibold ${tile} ${hueTileOf(entry)}`}>
+          {entry.label.charAt(0).toUpperCase()}
+        </span>
+      )}
+      {entry.handle && badge && (
+        <span aria-hidden data-testid="app-connection" className={`absolute flex items-center justify-center rounded-full bg-raised px-0.5 font-semibold leading-none text-muted ring-1 ring-fg/15 ${badge}`}>
+          {entry.handle.charAt(0).toUpperCase()}
+        </span>
+      )}
     </span>
   );
 }
+
+const item = 'group flex w-[60px] flex-col items-center gap-1 rounded-[10px] px-1 pb-1 pt-1.5 text-[11px] leading-tight transition-colors hover:bg-fg/6 active:bg-fg/10';
+const label = 'w-full truncate text-center text-muted group-hover:text-fg';
+const divider = <span aria-hidden className="mx-1 h-8 w-px self-center bg-fg/10" />;
 
 /** The workspace's apps and shortcuts; each opens a window. */
 export function Dock({ workspace, onAssistant, assistantOpen }: {
@@ -29,32 +49,29 @@ export function Dock({ workspace, onAssistant, assistantOpen }: {
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex flex-col items-center gap-2">
-      {flash && <div className="pointer-events-auto rounded bg-red-50 px-3 py-1 text-sm text-red-700 shadow">{flash}</div>}
-      <nav aria-label="Dock" className="pointer-events-auto flex items-end gap-1 rounded-2xl border border-gray-200 bg-white/95 px-2 py-1.5 shadow-lg">
+      {flash && <div role="alert" className="gc-float pointer-events-auto rounded-control px-3 py-1.5 text-sm text-bad">{flash}</div>}
+      <nav aria-label="Dock" className="gc-float pointer-events-auto flex items-end rounded-[16px] p-1.5">
         {apps.map((app) => (
-          <button key={app.address} type="button" data-testid="open-app" data-address={app.address} title={labelOf(app)}
-            onClick={() => open(app.address, app.label)}
-            className="flex w-16 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs text-gray-700 hover:bg-gray-100">
-            <Icon entry={app} />
-            <span className="w-full truncate">{app.label}</span>
-            {app.handle && <span className="w-full truncate text-[10px] text-gray-400">{app.handle}</span>}
+          <button key={app.address} type="button" data-testid="open-app" data-address={app.address} title={labelOf(app)} aria-label={labelOf(app)}
+            onClick={() => open(app.address, app.label)} className={item}>
+            <AppIcon entry={app} />
+            <span className={label}>{app.label}</span>
           </button>
         ))}
-        {catalog && apps.length === 0 && <span className="px-3 py-2 text-sm text-gray-400">No apps</span>}
-        {workspace.shortcuts.length > 0 && <span className="mx-1 h-10 w-px self-center bg-gray-200" />}
+        {catalog && apps.length === 0 && <span className="px-3 py-3 text-sm text-muted">No apps</span>}
+        {workspace.shortcuts.length > 0 && divider}
         {workspace.shortcuts.map((shortcut) => (
           <button key={shortcut.address} type="button" data-testid="open-shortcut" title={shortcut.address}
-            onClick={() => open(shortcut.address, shortcut.label ?? shortcut.address)}
-            className="flex w-16 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs text-gray-700 hover:bg-gray-100">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-300 text-sm">↗</span>
-            <span className="w-full truncate">{shortcut.label}</span>
+            onClick={() => open(shortcut.address, shortcut.label ?? shortcut.address)} className={item}>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-fg/6 text-muted ring-1 ring-inset ring-fg/10 group-hover:text-fg"><ShortcutIcon /></span>
+            <span className={label}>{shortcut.label}</span>
           </button>
         ))}
-        <span className="mx-1 h-10 w-px self-center bg-gray-200" />
+        {divider}
         <button type="button" aria-label={assistantOpen ? `Hide ${ASSISTANT_NAME}` : `Ask ${ASSISTANT_NAME}`} aria-pressed={assistantOpen} data-testid="open-assistant" onClick={onAssistant}
-          className={`flex w-14 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-xs hover:bg-gray-100 ${assistantOpen ? 'bg-gray-100 text-gray-900' : 'text-gray-500'}`}>
-          <span className="flex h-8 w-8 items-center justify-center text-lg">✦</span>
-          <span>{ASSISTANT_NAME}</span>
+          className={`${item} ${assistantOpen ? 'bg-fg/8' : ''}`}>
+          <span className="gc-tile flex h-9 w-9 items-center justify-center rounded-[9px] bg-fg text-on-fg"><SparkIcon size={18} /></span>
+          <span className={`w-full truncate text-center ${assistantOpen ? 'text-fg' : 'text-muted group-hover:text-fg'}`}>{ASSISTANT_NAME}</span>
         </button>
       </nav>
     </div>

@@ -2,8 +2,9 @@ import { memo, useCallback, type MouseEvent, type PointerEvent as ReactPointerEv
 import { useStoreApi, type NodeProps } from '@xyflow/react';
 import { useEntity } from '@graphcore/react-kernel';
 
-import { placeOf } from './addresses';
+import { addressOn } from './addresses';
 import { useCanvasState } from './canvasState';
+import { CloseIcon, CollapseIcon, ExpandIcon } from './icons';
 import { rectOf, useCanvas, type WindowNode } from './controller';
 import { resizeRect, type Rect, type ResizeDirection } from './layout';
 import { useIsLive } from './live';
@@ -64,7 +65,7 @@ function ResizeHandles({ id }: { id: string }) {
       {HANDLES.map((h) => (
         <div key={h.name} data-testid={`resize-${h.name}`} onPointerDown={begin(h.dir)} className={`nodrag nopan absolute z-10 ${h.className}`} />
       ))}
-      <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 text-gray-400">
+      <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 text-muted">
         <circle cx="10" cy="10" r="1.2" fill="currentColor" />
         <circle cx="6" cy="10" r="1.2" fill="currentColor" />
         <circle cx="10" cy="6" r="1.2" fill="currentColor" />
@@ -78,6 +79,7 @@ const quiet = (act: () => void) => (event: MouseEvent) => {
   act();
 };
 const swallow = (event: MouseEvent) => event.stopPropagation();
+const control = 'flex h-6 w-6 items-center justify-center rounded-control text-muted';
 
 /**
  * A window on the canvas. Only the focused window's app takes input: every
@@ -90,11 +92,11 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
   const live = useIsLive(canvas.live, id);
   const focused = useCanvasState(canvas.state, (s) => s.focusedId === id);
   const { catalog, home } = useShell();
-  const backendId = win?.address ? placeOf(win.address)?.backendId : null;
+  const backendId = win?.backend_id || null;
   const handle = backendId && backendId !== home
     ? catalog?.deployments.find((d) => d.backend_id === backendId)?.handle ?? null
     : null;
-  const name = win?.title || win?.address;
+  const name = win?.title || win?.path;
 
   const openFromHere = useCallback((address: string) => canvas.open(address, undefined, id), [canvas, id]);
   const toggleFocus = useCallback(() => canvas.toggleFocus(id), [canvas, id]);
@@ -103,36 +105,40 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
   }, [canvas, id]);
 
   return (
-    <div className="relative h-full w-full" data-testid="window" data-window={id} data-address={win?.address ?? ''} data-focused={focused ? '' : undefined}>
+    <div className="relative h-full w-full" data-testid="window" data-window={id} data-address={win ? addressOn(win.backend_id, win.path) : ''} data-focused={focused ? '' : undefined}>
       {!focused && <ResizeHandles id={id} />}
-      <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-xl bg-white">
+      <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-window bg-surface">
         <div onPointerDown={raise} onDoubleClick={toggleFocus} data-testid="window-titlebar"
-          className={`gc-window-titlebar flex h-8 shrink-0 items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
-          <span className="flex shrink-0 items-center gap-1.5">
-            <button type="button" aria-label="Close window" title="Close" data-testid="close-window" onClick={quiet(() => canvas.close(id))} onDoubleClick={swallow}
-              className="nodrag h-3 w-3 rounded-full bg-red-500 hover:brightness-110" />
-            <button type="button" aria-label={focused ? 'Leave focus' : 'Focus window'} title={focused ? 'Leave focus' : 'Focus (or double-click the window)'}
-              data-testid="focus-window" onClick={quiet(toggleFocus)} onDoubleClick={swallow}
-              className="nodrag h-3 w-3 rounded-full bg-green-500 hover:brightness-110" />
-          </span>
-          <span data-testid="window-title" className="min-w-0 flex-1 truncate text-center text-xs font-medium text-gray-600">{name}</span>
-          {handle && <span className="shrink-0 rounded bg-gray-200 px-1.5 text-[11px] text-gray-600">{handle}</span>}
+          className={`gc-window-titlebar flex h-9 shrink-0 items-center gap-2 border-b border-line bg-surface-2 pl-3 pr-1.5 ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
+          <span data-testid="window-title" className="min-w-0 truncate text-xs font-medium text-fg">{name}</span>
+          {handle && <span className="shrink-0 rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">{handle}</span>}
+          <span className="flex-1" />
           {focused && (
             <button type="button" data-testid="leave-focus" onClick={quiet(toggleFocus)} onDoubleClick={swallow}
-              className="nodrag shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-gray-500 hover:bg-gray-200 hover:text-gray-800">
+              className="nodrag flex h-6 shrink-0 items-center rounded-control border border-line bg-surface px-2 text-[11px] font-medium text-fg hover:bg-fg/5">
               Done
             </button>
           )}
+          <span className="flex shrink-0 items-center">
+            <button type="button" aria-label={focused ? 'Leave focus' : 'Focus window'} title={focused ? 'Leave focus' : 'Focus (or double-click the window)'}
+              data-testid="focus-window" onClick={quiet(toggleFocus)} onDoubleClick={swallow} className={`nodrag ${control} hover:bg-fg/8 hover:text-fg`}>
+              {focused ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+            </button>
+            <button type="button" aria-label="Close window" title="Close" data-testid="close-window" onClick={quiet(() => canvas.close(id))} onDoubleClick={swallow}
+              className={`nodrag ${control} hover:bg-bad/13 hover:text-bad`}>
+              <CloseIcon size={14} />
+            </button>
+          </span>
         </div>
         <div className={`relative min-h-0 flex-1 ${focused ? 'nodrag nopan nowheel' : ''}`}>
           <div className="h-full w-full" inert={!focused} data-testid="window-content">
             {live ? (
               <WindowFrame windowId={id} workspaceId={canvas.workspaceId} open={openFromHere} onLeader={canvas.toggleNavigate} />
             ) : (
-              <div data-testid="window-card" className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-50 p-4 text-center text-sm text-gray-500">
-                <span className="font-medium text-gray-700">{name}</span>
-                <span className="truncate text-xs">{win?.address}</span>
-                <span className="text-xs">Click to load</span>
+              <div data-testid="window-card" className="flex h-full w-full flex-col items-center justify-center gap-1 bg-surface p-4 text-center text-sm text-muted">
+                <span className="font-medium text-fg">{name}</span>
+                <span className="max-w-full truncate font-mono text-[11px]">{win?.path}</span>
+                <span className="mt-2 rounded-control border border-line px-2 py-1 text-xs">Click to load</span>
               </div>
             )}
           </div>
