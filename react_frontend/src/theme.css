@@ -5,7 +5,8 @@
    shell compile against the same names: `bg-surface`, `text-fg`,
    `text-muted`, `border-line`, `rounded-control`, `rounded-window`,
    `text-good` and so on. Light values live in @theme; dark mode redefines
-   the same variables, so a class never needs a `dark:` twin.
+   the same variables, so a class never needs a `dark:` twin. Which one
+   applies is `data-theme` on <html>, set by the script in index.html.
 
    `static` emits every variable even when no class uses it yet, so gc's
    chrome can read the app hues with var() and the light values always exist. */
@@ -22,6 +23,7 @@
   --color-canvas-dot: #CACAC6;
   --color-surface: #FFFFFF;
   --color-surface-2: #F5F5F3;
+  --color-raised: #FFFFFF;
   --color-line: #E2E2DF;
   --color-line-soft: #EFEFEC;
   --color-fg: #171717;
@@ -52,31 +54,34 @@
   --color-on-accent: var(--color-on-fg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --color-canvas: #0D0D0C;
-    --color-canvas-dot: #262624;
-    --color-surface: #171716;
-    --color-surface-2: #20201E;
-    --color-line: #2D2D2A;
-    --color-line-soft: #232321;
-    --color-fg: #F2F2F0;
-    --color-muted: #A3A39E;
-    --color-on-fg: #121212;
+:root {
+  color-scheme: light;
+}
 
-    --color-good: #4ADE80;
-    --color-warn: #FACC15;
-    --color-bad: #F87171;
-    --color-info: #A5B4FC;
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: #1E1E1C;
+  --color-canvas-dot: #3A3A36;
+  --color-surface: #171716;
+  --color-surface-2: #20201E;
+  --color-raised: #262624;
+  --color-line: #2D2D2A;
+  --color-line-soft: #232321;
+  --color-fg: #F2F2F0;
+  --color-muted: #A3A39E;
+  --color-on-fg: #121212;
 
-    --color-app-ember: #E3A981;
-    --color-app-saffron: #CFB37F;
-    --color-app-moss: #A1C675;
-    --color-app-lagoon: #81C7BB;
-    --color-app-harbor: #7EC4D3;
-    --color-app-cobalt: #9BB7EF;
-    --color-app-none: #A3A39E;
-    --color-on-app: #121212;
-  }
+  --color-good: #4ADE80;
+  --color-warn: #FACC15;
+  --color-bad: #F87171;
+  --color-info: #A5B4FC;
+
+  --color-app-ember: #E3A981;
+  --color-app-saffron: #CFB37F;
+  --color-app-moss: #A1C675;
+  --color-app-lagoon: #81C7BB;
+  --color-app-harbor: #7EC4D3;
+  --color-app-cobalt: #9BB7EF;
+  --color-app-none: #A3A39E;
+  --color-on-app: #121212;
 }
