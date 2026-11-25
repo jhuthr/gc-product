@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { UserMenu, useEntity } from '@graphcore/react-kernel';
+import { useState, type ReactNode } from 'react';
+import { ADMIN_ROUTE, useAuth, useEntity, useIsDeploymentAdmin } from '@graphcore/react-kernel';
+
+import { chooseTheme, readTheme, type ThemeChoice } from './appearance';
 
 import { addressOn } from './addresses';
 import { WorkspaceStrategies } from './generated/strategies';
@@ -10,6 +12,47 @@ import {
 
 const section = 'space-y-2 border-t border-line pt-4';
 const quiet = 'rounded-control px-1.5 text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30';
+const icon = (d: ReactNode) => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
+);
+const THEMES: { choice: ThemeChoice; label: string; glyph: ReactNode }[] = [
+  { choice: 'light', label: 'Light', glyph: icon(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>) },
+  { choice: 'dark', label: 'Dark', glyph: icon(<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />) },
+  { choice: 'system', label: 'System', glyph: icon(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>) },
+];
+
+/** Light, dark or the system's, for every page of this origin. */
+function Appearance() {
+  const [theme, setTheme] = useState(readTheme);
+  return (
+    <div className={section}>
+      <h3 className="font-medium">Appearance</h3>
+      <div role="group" aria-label="Appearance" className="flex rounded-control border border-line p-0.5">
+        {THEMES.map(({ choice, label, glyph }) => (
+          <button key={choice} type="button" aria-pressed={theme === choice} onClick={() => { chooseTheme(choice); setTheme(choice); }}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-control px-2 py-1 ${theme === choice ? 'bg-surface-2 text-fg' : 'text-muted hover:text-fg'}`}>
+            {glyph}{label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Who is signed in, the admin pages for a deployment admin, and signing out. */
+function Account() {
+  const { isAuthenticated, username, principalEntityId, logout } = useAuth();
+  const admin = useIsDeploymentAdmin(isAuthenticated);
+  const user = useEntity(principalEntityId) as { username?: string } | null;
+  if (!isAuthenticated) return null;
+  return (
+    <div data-testid="settings-account" className="flex items-center gap-2 border-t border-line-soft px-4 py-2">
+      <span className="min-w-0 flex-1 truncate text-fg" title={user?.username || username}>{user?.username || username || 'Signed in'}</span>
+      {admin && <a href={ADMIN_ROUTE} className={quiet}>Admin</a>}
+      <button type="button" onClick={() => void logout()} className={quiet}>Sign out</button>
+    </div>
+  );
+}
 
 /** A workspace's apps, shortcuts and the connections its catalog reaches, and the person's account. */
 export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; onClose: () => void }) {
@@ -41,7 +84,6 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
       className="absolute bottom-24 left-3 top-14 z-20 flex w-80 flex-col rounded-window border border-line bg-surface text-sm shadow-xl">
       <div className="flex items-center gap-2 border-b border-line-soft px-4 py-2">
         <h2 className="flex-1 text-base font-semibold">Settings</h2>
-        <UserMenu className="-mr-1" />
         <button type="button" aria-label="Close settings" onClick={onClose} className={quiet}>×</button>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -112,7 +154,10 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
           </ul>
         </div>
       )}
+
+      <Appearance />
       </div>
+      <Account />
     </aside>
   );
 }

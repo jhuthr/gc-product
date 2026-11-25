@@ -79,12 +79,37 @@ test('the workspace is renamed in place, and the name is kept', async ({ page })
 });
 
 test('the account and sign-out are behind the settings button', async ({ page }) => {
-  await expect(page.getByRole('button', { name: /integration@example\.com/ })).toHaveCount(0);
+  await expect(page.getByText('integration@example.com')).toHaveCount(0);
   await openSettings(page);
-  await page.getByTestId('settings').getByRole('button', { name: /integration@example\.com/ }).click();
-  await expect(page.getByRole('menuitem', { name: 'Logout' })).toBeVisible();
+  const account = page.getByTestId('settings-account');
+  await expect(account).toContainText('integration@example.com');
+  await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.getByTestId('open-settings').click();
   await expect(page.getByTestId('settings')).toHaveCount(0);
+});
+
+test('light, dark or the system’s, chosen in settings and kept', async ({ page }) => {
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openSettings(page);
+  const appearance = page.getByRole('group', { name: 'Appearance' });
+
+  await appearance.getByRole('button', { name: 'Light' }).click();
+  await expect.poll(theme).toBe('light');
+  await page.reload();
+  expect(await theme()).toBe('light');
+
+  await openSettings(page);
+  await expect(appearance.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true');
+  await appearance.getByRole('button', { name: 'System' }).click();
+  await expect.poll(theme).toBe('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(theme).toBe('light');
+
+  await appearance.getByRole('button', { name: 'Dark' }).click();
+  await expect.poll(theme).toBe('dark');
+  await appearance.getByRole('button', { name: 'System' }).click();
+  await expect.poll(theme).toBe('light');
 });
 
 test('Kai opens beside the canvas, resizes from its edge, and closes from itself', async ({ page }) => {
