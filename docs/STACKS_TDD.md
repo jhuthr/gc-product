@@ -76,6 +76,10 @@ them without knowing where any of it is contained.
 and to an agent connected over MCP, through the same strategies, with
 identical authorization.
 
+**R9 — Listening.** Anyone reading a document has it read aloud, the
+whole of it, a selected passage, or from a selected passage to the end,
+with the sentence being read highlighted in the text.
+
 ## Architecture
 
 ### Entity model
@@ -378,6 +382,17 @@ the shared neutrals and status colors.
 The document editor sends `base_version` with every save. On a stale-edit
 failure it keeps the unsaved text, loads the current body, and shows the
 two side by side for the editor to merge and save against the new version.
+
+**Reading aloud (R9)** uses the built-in audio app; Stacks adds no
+entities or strategies for it. In Read mode, the document's Read aloud
+button and the Read / From here buttons beside a selection's Comment button
+take the rendered text (headings and paragraphs; code blocks and embedded
+entities are skipped), run the audio app's `OpenSpeech` with it, and place
+the returned speech with `EntityView` in a bar kept at the bottom of the
+pane. The bar's `gc-read-aloud` events give the sentence's offsets in that
+text, which Stacks maps back to the DOM and highlights with the CSS Custom
+Highlight API. Switching to Edit stops the reading. R9 is a web-client
+requirement: an agent reads the text itself.
 
 ### Agent views and tools
 

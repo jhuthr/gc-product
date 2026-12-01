@@ -12,6 +12,7 @@ import { StacksStrategies } from './generated/strategies';
 import { paragraph } from './embed';
 import { rehypeThreadMarks, withMarks, type Range } from './marks';
 import { spotInTextarea, spotOfRange } from './selection';
+import { ReadAloudPlayer, SpeakerIcon, useReadAloud } from './readAloud';
 import { ShareDialog } from './Share';
 import {
   BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, DocIcon, IconButton, Problem, STACK, ShareIcon, errorText,
@@ -21,7 +22,8 @@ import {
 type Mode = 'preview' | 'edit';
 /** A passage someone selected to comment on: its text, its offset in code points, and where it sits on screen. */
 export interface Quote { quote: string; start: number; top: number }
-interface Pending extends Quote { x: number; y: number; blocked?: string }
+/** A selection: where its toolbar sits and, in the reading view, its DOM range to read aloud. */
+interface Pending extends Quote { x: number; y: number; blocked?: string; range?: globalThis.Range }
 
 const COMPOSING = 'composing';
 
@@ -71,6 +73,12 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   const [active, setActive] = useState<string | null>(null);
   const threadIds = useEntityQuery({ typeIds: [COMMENT], parentId: entityId, all: true, suspend: true }).ids;
   const threads = useEntities(threadIds) as CommentEntity[];
+  const prose = useRef<HTMLDivElement>(null);
+  const aloud = useReadAloud(prose);
+  const { stop } = aloud;
+
+  // The reading follows the rendered text, which only the Read mode shows.
+  useEffect(() => { if (state.mode !== 'preview') stop(); }, [state.mode, stop]);
 
   useEffect(() => {
     if (!pending) return;
@@ -91,11 +99,24 @@ export function DocumentPane({ entityId }: { entityId: string }) {
     document.getSelection()?.removeAllRanges();
   };
 
+  const readSelection = (whole: boolean) => {
+    if (!pending?.range) return;
+    aloud.read({ range: pending.range, toEnd: whole });
+    setPending(null);
+    document.getSelection()?.removeAllRanges();
+  };
+
   return (
     <article className="@container flex w-full flex-col gap-5 px-6 py-6 @3xl:px-8">
       <div className="flex flex-wrap items-center gap-3">
         <Title doc={doc} />
         <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
+        {state.mode === 'preview' && doc.body.trim() && (
+          <IconButton label="Read aloud" aria-pressed={!!aloud.reading} disabled={aloud.opening}
+            onClick={() => (aloud.reading ? stop() : aloud.read())} className={aloud.reading ? 'bg-surface-2 text-fg' : ''}>
+            <SpeakerIcon />
+          </IconButton>
+        )}
         <span className="flex-1" />
         <span className="text-xs text-muted tabular-nums">Version {doc.version}</span>
         {resolvedCount > 0 && (
@@ -120,19 +141,29 @@ export function DocumentPane({ entityId }: { entityId: string }) {
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
         {state.mode === 'edit'
           ? <Editor doc={doc} onSelect={setPending} />
-          : <Reading doc={doc} threads={shown} active={active} setActive={setActive} composing={composing} onSelect={setPending} />}
+          : <Reading proseRef={prose} doc={doc} threads={shown} active={active} setActive={setActive} composing={composing} onSelect={setPending} />}
         <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
           closeComposer={() => setComposing(null)} positioned={state.mode === 'preview'} />
       </div>
       {pending && (
         <div role="toolbar" aria-label="Selection" style={{ left: pending.x, top: pending.y }}
-          className="stacks-app fixed z-40 -translate-y-full pb-1.5">
+          className="stacks-app fixed z-40 flex -translate-y-full items-center pb-1.5">
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={startComment} disabled={!!pending.blocked}
             className="flex h-7.5 items-center gap-1.5 rounded-control bg-accent px-2.5 text-sm font-medium text-on-accent shadow-lg disabled:cursor-default disabled:bg-fg disabled:text-on-fg disabled:opacity-90">
             <CommentIcon />{pending.blocked ?? 'Comment'}
           </button>
+          {pending.range && (
+            <div className="ml-1 flex h-7.5 items-center rounded-control bg-fg text-sm text-on-fg shadow-lg" aria-label="Read aloud" role="group">
+              <span className="pl-2 opacity-70"><SpeakerIcon /></span>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => readSelection(false)}
+                className="h-full rounded-control px-2.5 font-medium hover:bg-on-fg/15">Read</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => readSelection(true)}
+                className="h-full rounded-control px-2.5 font-medium hover:bg-on-fg/15">From here</button>
+            </div>
+          )}
         </div>
       )}
+      <ReadAloudPlayer reading={aloud.reading} error={aloud.error} prose={prose} onClose={stop} />
     </article>
   );
 }
@@ -178,11 +209,11 @@ function Title({ doc }: { doc: DocumentEntity }) {
 
 // --- reading -------------------------------------------------------------
 
-function Reading({ doc, threads, active, setActive, composing, onSelect }: {
-  doc: DocumentEntity; threads: CommentEntity[]; active: string | null; setActive: (id: string | null) => void;
+function Reading({ proseRef, doc, threads, active, setActive, composing, onSelect }: {
+  proseRef: React.RefObject<HTMLDivElement | null>; doc: DocumentEntity; threads: CommentEntity[]; active: string | null; setActive: (id: string | null) => void;
   composing: Quote | null; onSelect: (pending: Pending | null) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = proseRef;
   const ranges = useMemo(() => {
     const placed: Range[] = threads.flatMap((t) => {
       const at = t.anchor ? resolve(t.anchor, doc.body) : null;
@@ -199,8 +230,9 @@ function Reading({ doc, threads, active, setActive, composing, onSelect }: {
     const selection = window.getSelection();
     const text = selection?.toString() ?? '';
     if (!selection || selection.isCollapsed || !text.trim() || !ref.current?.contains(selection.anchorNode)) return;
-    const spot = spotOfRange(selection.getRangeAt(0), ref.current);
-    const place = { x: spot.left, y: spot.top, top: spot.top };
+    const range = selection.getRangeAt(0).cloneRange();
+    const spot = spotOfRange(range, ref.current);
+    const place = { x: spot.left, y: spot.top, top: spot.top, range };
     const found: number[] = [];
     for (let at = doc.body.indexOf(text); at !== -1; at = doc.body.indexOf(text, at + 1)) found.push(at);
     if (!found.length) {
