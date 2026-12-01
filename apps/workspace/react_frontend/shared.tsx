@@ -103,6 +103,7 @@ export function shownApps(catalog: Catalog | null, workspace: WorkspaceEntity): 
 const HUE_TILES: Record<string, string> = {
   stacks: 'bg-app-ember text-on-app',
   diagrams: 'bg-app-lagoon text-on-app',
+  tracks: 'bg-app-cobalt text-on-app',
 };
 const NO_HUE_TILE = 'bg-app-none text-on-app';
 

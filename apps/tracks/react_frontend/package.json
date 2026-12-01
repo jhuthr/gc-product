@@ -1,0 +1,26 @@
+{
+  "name": "tracks-frontend",
+  "private": true,
+  "type": "module",
+  "graphcore": {
+    "app": "tracks"
+  },
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./style.css": "./style.css"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "peerDependencies": {
+    "@graphcore/react-kernel": ">=0.5.2 <1",
+    "react": "^19.2.5",
+    "react-router-dom": ">=7.0.0"
+  }
+}

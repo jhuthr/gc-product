@@ -68,6 +68,26 @@ on the first run, and reset its workspaces before each spec. Don't use that
 account by hand. The token specs put the page on a fake clock and jump to the
 renewal point; the renewals themselves are real.
 
+The Tracks specs (`tracks*.spec.ts`) need only gc itself. They also sign in
+as `tracks-reviewer@example.com` and `tracks-viewer@example.com`, and scan
+every Tracks view for accessibility in light and dark.
+`TRACKS_SCREENSHOTS=1 npm run test:integration -- tracks.screens` retakes the
+pictures in `docs/screenshots/tracks/`.
+
+## Tracks
+
+Tracks (`apps/tracks`) is the task tracker: projects of work items in an
+outline, boards over them, and artifacts (a product scope, a technical
+design, a pull request) attached to an item and sent to a person for review.
+Its scope is `docs/TRACKS_PRODUCT_SCOPE.md` and its design
+`docs/TRACKS_TDD.md`, which ends with what was built and how each tier of
+tests is run.
+
+| | |
+|---|---|
+| ![The outline](docs/screenshots/tracks/outline-window-light.png) | ![A board](docs/screenshots/tracks/board-window-dark.png) |
+| ![A work item](docs/screenshots/tracks/work-item-window-light.png) | ![The review inbox](docs/screenshots/tracks/inbox-window-dark.png) |
+
 ## Agent Skills
 
 `.agents/skills/graphcore-*/` and `.claude/skills/graphcore-*/` are

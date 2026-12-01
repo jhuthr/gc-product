@@ -3,3 +3,4 @@ graphcore-distro~=0.6.2
 -e ./apps/workspace/backend
 -e ./apps/stacks/backend
 -e ./apps/diagrams/backend
+-e ./apps/tracks/backend

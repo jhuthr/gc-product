@@ -53,8 +53,9 @@ INSTALLED_APPS = [
     'graphcore',
 ] + GRAPHCORE_APPS
 
-# `manage.py test` with no labels also runs the tests of apps in apps/.
-TEST_RUNNER = 'graphcore.public.testing.GraphCoreTestRunner'
+# `manage.py test` with no labels also runs the tests of apps in apps/. The project's runner is GraphCore's,
+# with worker processes that `--parallel` can start on Python 3.14 (gc_product/test_runner.py).
+TEST_RUNNER = 'gc_product.test_runner.TestRunner'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',

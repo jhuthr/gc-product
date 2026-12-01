@@ -33,7 +33,7 @@ All names below are Tailwind v4 theme variables, so they work as classes: `bg-su
 | `line` | `#E2E2DF` | `#2D2D2A` | Borders, dividers, input outlines |
 | `line-soft` | `#EFEFEC` | `#232321` | Row separators inside tables and lists |
 | `fg` | `#171717` | `#F2F2F0` | Body text, and the background of primary buttons |
-| `muted` | `#6E6E6A` | `#A3A39E` | Secondary text, labels, placeholders |
+| `muted` | `#696965` | `#A3A39E` | Secondary text, labels, placeholders |
 | `on-fg` | `#FFFFFF` | `#121212` | Text on a primary button |
 
 ### Status
@@ -70,6 +70,8 @@ Reserved for meaning: done, needs attention, failed, informational. Never use a 
 - **The app's hue is its accent.** Set it once on the app's root element: `.stacks-app { --color-accent: var(--color-app-ember); --color-on-accent: var(--color-on-app); }`. Then use `accent` and `on-accent` like any token.
 - **Where the accent goes.** A primary button is `bg-accent text-on-accent`, one per view. The selected row is `bg-accent/10` with its icon in `text-accent`. The active tab is underlined in `border-accent`. Focus rings, text selection, links in rendered text and highlighted passages use the accent.
 - **Where it doesn't.** Body text, surfaces, borders and secondary buttons (`bg-surface border border-line text-fg`) stay neutral. Never use the accent for status: a status pill is always a status color.
+- **Category badges may use the hues.** Where an app's own data has kinds a person tells apart at a glance (Tracks' work item types), a small badge may take one of the six app hues as a tint. Nothing larger does, and the hue never carries status.
+- **Text on a tint.** A pill of colored text on a tint of the same color (`bg-warn/13 text-warn`) falls short of 4.5:1 on the canvas. Pull the text toward the foreground: `color-mix(in srgb, <color> 70%, var(--color-fg))`, as `.tracks-tint-*` does in `apps/tracks/react_frontend/style.css`.
 - **Design both themes.** Every screen must work in light and dark. Using only the tokens above gets you most of the way there.
 
 ## App hues
@@ -83,7 +85,7 @@ Six hues, in the Muted tone. Light values carry white text (at least 5.9:1 contr
 | Moss | `app-moss` | `#536C3D` | `#A1C675` | (free) |
 | Lagoon | `app-lagoon` | `#436C67` | `#81C7BB` | Diagrams (`diagrams`), proposed in DIAGRAMS_TDD.md |
 | Harbor | `app-harbor` | `#416A79` | `#7EC4D3` | (free) |
-| Cobalt | `app-cobalt` | `#4060A7` | `#9BB7EF` | (free) |
+| Cobalt | `app-cobalt` | `#4060A7` | `#9BB7EF` | Tracks (`tracks`) |
 | None | `app-none` | `#6E6E6A` | `#A3A39E` | Any app without a hue, including apps from other deployments |
 
 gc's own workspace app is the frame around everything, so it takes no hue.

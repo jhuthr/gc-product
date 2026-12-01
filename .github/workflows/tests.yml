@@ -46,7 +46,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --prefix apps/diagrams/checker
-      - run: python manage.py test
+      # Tests wait on Postgres more than they use CPU, so more workers than cores still helps:
+      # 8 workers ran the suite in under a third of the serial time on a 4-core machine.
+      - run: python manage.py test --parallel 8
         working-directory: backend
       # Each app's spec scenarios, against a throwaway stack on the services above.
       - run: python -m graphcore.testing.live workspace
@@ -55,6 +57,8 @@ jobs:
         working-directory: apps/stacks/backend
       - run: python -m graphcore.testing.live diagrams
         working-directory: apps/diagrams/backend
+      - run: python -m graphcore.testing.live tracks
+        working-directory: apps/tracks/backend
 
   frontend:
     runs-on: ubuntu-24.04

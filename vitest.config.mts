@@ -30,6 +30,15 @@ export default defineConfig({
           exclude: ['**/node_modules/**'],
         },
       },
+      {
+        test: {
+          name: 'tracks',
+          root: 'apps/tracks/react_frontend',
+          environment: 'jsdom',
+          include: ['**/*.test.{ts,tsx}'],
+          exclude: ['**/node_modules/**'],
+        },
+      },
     ],
   },
 });

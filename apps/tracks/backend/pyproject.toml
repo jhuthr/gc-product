@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "graphcore-tracks"
+version = "0.1.0"
+description = "GraphCore app: tracks"
+requires-python = ">=3.13"
+dependencies = ["graphcore-kernel>=0.6.1,<1"]
+
+[project.entry-points."graphcore.apps"]
+tracks = "tracks"
+
+[project.entry-points."graphcore.agent_frontends"]
+tracks = "tracks_agent_frontend"
+
+[tool.setuptools.packages.find]
+include = ["tracks*"]

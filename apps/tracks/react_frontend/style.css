@@ -1,0 +1,55 @@
+/* Shipped as `tracks-frontend/style.css`. This package ships raw
+   `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
+   root — the project's Tailwind compilation (not this package's) scans it. */
+@source "./";
+
+/* Tracks' accent is its hue, Cobalt (docs/APP_STYLING.md). */
+.tracks-app { --color-accent: var(--color-app-cobalt); --color-on-accent: var(--color-on-app); }
+.tracks-app ::selection { background: color-mix(in srgb, var(--color-accent) 28%, transparent); }
+
+/* Text on a tint of its own colour (a status pill, a type badge, a count). The colour is pulled toward the
+   foreground so it reads at 4.5:1 on the tint over any surface, in light and in dark. */
+[class*='tracks-tint-'] { background: color-mix(in srgb, var(--tint) 13%, transparent); color: color-mix(in srgb, var(--tint) 70%, var(--color-fg)); }
+.tracks-tint-good { --tint: var(--color-good); }
+.tracks-tint-warn { --tint: var(--color-warn); }
+.tracks-tint-bad { --tint: var(--color-bad); }
+.tracks-tint-info { --tint: var(--color-info); }
+.tracks-tint-accent { --tint: var(--color-accent); }
+.tracks-tint-ember { --tint: var(--color-app-ember); }
+.tracks-tint-saffron { --tint: var(--color-app-saffron); }
+.tracks-tint-moss { --tint: var(--color-app-moss); }
+.tracks-tint-lagoon { --tint: var(--color-app-lagoon); }
+.tracks-tint-harbor { --tint: var(--color-app-harbor); }
+.tracks-tint-cobalt { --tint: var(--color-app-cobalt); }
+
+/* A person's initials are decoration beside their name, so they are drawn, not written: a control's visible
+   text stays the name it is called by. */
+.tracks-initials::before { content: attr(data-initials); }
+/* The same for a count beside a label that the control's name already says. */
+.tracks-count::before { content: attr(data-count); }
+
+/* Rendered Markdown in a description or a comment, on the shared tokens. */
+.tracks-prose { color: var(--color-fg); font-size: 0.875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.tracks-prose > * + * { margin-top: 0.6em; }
+.tracks-prose > :first-child { margin-top: 0; }
+.tracks-prose h1, .tracks-prose h2, .tracks-prose h3, .tracks-prose h4 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; text-wrap: balance; }
+.tracks-prose h1 { font-size: 1.25rem; }
+.tracks-prose h2 { font-size: 1.0625rem; margin-top: 1.2em; }
+.tracks-prose h3 { font-size: 0.9375rem; margin-top: 1em; }
+.tracks-prose a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.tracks-prose ul { list-style: disc; padding-left: 1.4em; }
+.tracks-prose ol { list-style: decimal; padding-left: 1.4em; }
+.tracks-prose li + li { margin-top: 0.2em; }
+.tracks-prose blockquote { border-left: 2px solid var(--color-line); padding-left: 0.9em; color: var(--color-muted); }
+.tracks-prose code { font-family: var(--font-mono); font-size: 0.875em; background: var(--color-surface-2); border-radius: 4px; padding: 0.1em 0.3em; }
+.tracks-prose pre { background: var(--color-surface-2); border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 0.6em 0.9em; overflow-x: auto; }
+.tracks-prose pre code { background: none; padding: 0; }
+.tracks-prose table { display: block; overflow-x: auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tracks-prose th, .tracks-prose td { border: 1px solid var(--color-line); padding: 0.3em 0.6em; text-align: left; }
+.tracks-prose th { background: var(--color-surface-2); font-weight: 600; }
+.tracks-prose hr { border: 0; border-top: 1px solid var(--color-line); }
+.tracks-prose input[type='checkbox'] { margin-right: 0.4em; }
+
+/* A linked entity shown inside an artifact takes the pane's width. */
+.tracks-embed { min-width: 0; max-width: 100%; }
+.tracks-embed div { min-width: 0; max-width: 100%; }
