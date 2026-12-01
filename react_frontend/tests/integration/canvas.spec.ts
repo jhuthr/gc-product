@@ -62,11 +62,11 @@ test('records the page a window moves to, and sends it where its address is set'
     history.pushState({}, '', to);
     dispatchEvent(new PopStateEvent('popstate'));
   }, entityAddress);
-  await expect(windows(page).first()).toHaveAttribute('data-address', entityAddress);
+  await expect(windows(page).first()).toHaveAttribute('data-address', me);
 
   // Reloaded, the window opens where it was.
   await page.reload();
-  await expect(windows(page).first()).toHaveAttribute('data-address', entityAddress);
+  await expect(windows(page).first()).toHaveAttribute('data-address', me);
   await expect.poll(() => page.frames().some((f) => f.url().endsWith(entityAddress))).toBe(true);
 });
 
@@ -104,14 +104,15 @@ test('another tab follows: a move, and a page set elsewhere', async ({ page, con
   await expect.poll(async () => (await there.boundingBox())!.x).toBeGreaterThan(box.x + 250);
 
   // The page this tab's frame goes to is stored; the other tab's frame is sent there without reloading.
-  const entityAddress = `/e/${(await principalId(page)).replace('gc://', '')}`;
+  const me = await principalId(page);
+  const entityAddress = `/e/${me.replace('gc://', '')}`;
   const otherFrame = other.frame({ url: (url) => url.pathname === '/agents' })!;
   await otherFrame.evaluate(() => { (window as any).__kept = true; });
   await page.frame({ url: (url) => url.pathname === '/agents' })!.evaluate((to) => {
     history.pushState({}, '', to);
     dispatchEvent(new PopStateEvent('popstate'));
   }, entityAddress);
-  await expect(other.locator(`[data-window="${id}"]`)).toHaveAttribute('data-address', entityAddress);
+  await expect(other.locator(`[data-window="${id}"]`)).toHaveAttribute('data-address', me);
   await expect.poll(() => otherFrame.url()).toContain(entityAddress);
   expect(await otherFrame.evaluate(() => (window as any).__kept)).toBe(true);
   await other.close();

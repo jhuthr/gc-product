@@ -10,15 +10,16 @@ const loadMermaid = () => (loading ??= import('mermaid').then((m) => m.default))
 let drawn = 0;
 const MIN_SCALE = 0.6;
 
+const isDark = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+
+/** Whether the page is dark: `data-theme` on <html> (docs/APP_STYLING.md, Light and dark). */
 function useDark(): boolean {
-  const query = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  const [dark, setDark] = useState(!!query?.matches);
+  const [dark, setDark] = useState(isDark);
   useEffect(() => {
-    if (!query) return undefined;
-    const change = () => setDark(query.matches);
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
-  }, [query]);
+    const observer = new MutationObserver(() => setDark(isDark()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
   return dark;
 }
 

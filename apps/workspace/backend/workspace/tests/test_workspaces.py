@@ -23,7 +23,7 @@ class WorkspaceTests(WorkspaceTestCase):
 
         workspace = await self.get_entity(carl, await self.create_workspace(carl))
 
-        self.assertEqual(workspace.apps, [f'/c/{self.own}/agents', '/e/x76wwkne84/w642c62ncjkj'])
+        self.assertEqual(workspace.apps, [f'/c/{self.own}/agents', 'gc://x76wwkne84/w642c62ncjkj'])
 
     async def test_update_names_each_address_and_keeps_order(self):
         carl = await self.create_user('carl')
@@ -31,12 +31,12 @@ class WorkspaceTests(WorkspaceTestCase):
 
         await self.run_strategy(carl, UpdateWorkspace.request_constructor(
             workspace_id, apps=['/agents', f'/c/{self.own}/agents', '/c/7k2m9q4x1c/guests/'],
-            shortcuts=[{'label': ' Mine ', 'address': 'gc://7k2m9q4x1c/n7'}],
+            shortcuts=[{'label': ' Mine ', 'address': '/e/7k2m9q4x1c/n7n7n7n7n7n7'}],
         ))
 
         workspace = await self.get_entity(carl, workspace_id)
         self.assertEqual(workspace.apps, [f'/c/{self.own}/agents', '/c/7k2m9q4x1c/guests'])
-        self.assertEqual(workspace.shortcuts, [{'label': 'Mine', 'address': '/e/7k2m9q4x1c/n7'}])
+        self.assertEqual(workspace.shortcuts, [{'label': 'Mine', 'address': 'gc://7k2m9q4x1c/n7n7n7n7n7n7'}])
         await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, apps=None))
         self.assertIsNone((await self.get_entity(carl, workspace_id)).apps)
 
@@ -44,7 +44,7 @@ class WorkspaceTests(WorkspaceTestCase):
         carl = await self.create_user('carl')
         workspace_id = await self.create_workspace(carl)
 
-        for wrong in ('agents', '/c/', '/e/7k2m9q4x1c', 'gc://7k2m9q4x1c'):
+        for wrong in ('agents', 'gc://7k2m9q4x1c', 'https://example.test/agents'):
             with self.assertRaises(InvalidRequest, msg=wrong):
                 await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, apps=[wrong]))
 
@@ -77,10 +77,21 @@ class WindowTests(WorkspaceTestCase):
 
         first, second = await self.get_entity(carl, first_id), await self.get_entity(carl, second_id)
         self.assertIsInstance(second, Window)
-        self.assertEqual((first.address, second.address), (f'/c/{self.own}/agents',) * 2)
+        self.assertEqual([(w.backend_id, w.path) for w in (first, second)], [(self.own, '/agents')] * 2)
         self.assertEqual((second.x, second.y, second.width, second.height), (450, 20, 400, 300))
         self.assertGreater(second.z, first.z)
         self.assertEqual((await self.get_entity(carl, workspace_id)).focused_window_id, second_id)
+
+    async def test_a_window_keeps_the_deployment_and_the_path(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        window_id = await self.open_window(carl, workspace_id)
+
+        for address in ('/agents/', f'/c/{self.own}/agents', f'/c/{self.own}/agents/'):
+            done = await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address=address))
+            window = await self.get_entity(carl, window_id)
+            self.assertEqual((window.backend_id, window.path), (self.own, '/agents'), address)
+            self.assertEqual(done.ret_val['address'], f'/c/{self.own}/agents', address)
 
     async def test_a_window_never_shows_a_workspace(self):
         carl = await self.create_user('carl')

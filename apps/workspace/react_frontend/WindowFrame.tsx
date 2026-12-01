@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useEntity } from '@graphcore/react-kernel';
 
-import { addressOn, placeOf, webUrlOf } from './addresses';
+import { addressOn, webUrlOf } from './addresses';
 import { FrameChannel, HOST_COMMANDS, PROTOCOL } from './bridge';
 import { HOST_KEYS } from './keyboard';
 import { WorkspaceStrategies } from './generated/strategies';
@@ -35,24 +35,22 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const win = useEntity(windowId) as WindowEntity | null;
   const { catalog, run } = useShell();
   const tokens = useTokens();
-  const address = win?.address ?? null;
-  const place = address ? placeOf(address) : null;
-  const backendId = place?.backendId ?? null;
+  const backendId = win?.backend_id || null;
+  const path = win?.path ?? null;
 
   const [frame, setFrame] = useState<Frame | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
-  const stored = useRef(address);
-  stored.current = address;
+  const stored = useRef(path);
+  stored.current = path;
   const reported = useRef<string | null>(null);
   const channel = useRef<FrameChannel | null>(null);
   const framedCommands = useRef<string[]>([]);
 
   useEffect(() => {
     if (!catalog || !backendId) return undefined;
-    const target = placeOf(stored.current ?? '');
     const deployment = catalog.deployments.find((d) => d.backend_id === backendId);
-    if (!target || !deployment) {
+    if (!deployment) {
       setProblem('This window is on a deployment the workspace does not know.');
       return undefined;
     }
@@ -60,7 +58,7 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
       setProblem(`${deployment.handle ?? 'This connection'} is not available: ${deployment.cause ?? 'unknown'}.`);
       return undefined;
     }
-    const src = webUrlOf(target, catalog.deployments);
+    const src = webUrlOf(backendId, stored.current ?? '/', catalog.deployments);
     if (!src) {
       setProblem(`${deployment.handle ?? 'This connection'} lists no web app.`);
       return undefined;
@@ -106,14 +104,14 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
     });
     bridge.handle('gc/notifications/navigated', (params) => {
       if (typeof params?.address !== 'string' || !params.address.startsWith('/')) return;
-      const now = addressOn(frame.backendId, params.address);
+      const now: string = params.address;
       const title = typeof params.title === 'string' && params.title ? params.title : undefined;
       reported.current = now;
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (now === stored.current) return;
         // A page the workspace does not frame (its own home, say) stays unrecorded.
-        run(WorkspaceStrategies.navigateWindow(windowId, { address: now, title })).catch(() => undefined);
+        run(WorkspaceStrategies.navigateWindow(windowId, { address: addressOn(frame.backendId, now), title })).catch(() => undefined);
       }, NAVIGATED_DEBOUNCE_MS);
     });
 
@@ -124,27 +122,25 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
     };
   }, [frame, tokens, run, windowId, workspaceId, open, onLeader]);
 
-  const previous = useRef(address);
+  const previous = useRef(path);
   useEffect(() => {
     const before = previous.current;
-    previous.current = address;
-    if (!address || address === before || address === reported.current || !frame) return;
-    const target = placeOf(address);
-    if (!target || target.backendId !== frame.backendId) return;
+    previous.current = path;
+    if (!path || path === before || path === reported.current || !frame || backendId !== frame.backendId) return;
     if (!framedCommands.current.includes('gc/navigate')) return;
-    channel.current?.request('gc/navigate', { address: target.path }).catch(() => undefined);
-  }, [address, frame]);
+    channel.current?.request('gc/navigate', { address: path }).catch(() => undefined);
+  }, [path, backendId, frame]);
 
   if (!win) return null;
-  if (problem) return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-gray-500">{problem}</div>;
-  if (!frame) return <div className="flex h-full items-center justify-center text-sm text-gray-400">Opening…</div>;
+  if (problem) return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">{problem}</div>;
+  if (!frame) return <div className="flex h-full items-center justify-center text-sm text-muted">Opening…</div>;
   return (
     <iframe
       key={`${frame.backendId}:${frame.src}`}
       ref={iframe}
       src={frame.src}
-      title={win.title || win.address}
-      className="h-full w-full border-0 bg-white"
+      title={win.title || win.path}
+      className="h-full w-full border-0 bg-surface"
     />
   );
 });

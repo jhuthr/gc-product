@@ -1,5 +1,5 @@
 """Agent views of the workspace app (WORKSPACE_TDD.md, Agent views and tools)."""
-from graphcore.agent_frontend import agent_view, strategy_tool
+from graphcore.agent_frontend import agent_view, join_address, strategy_tool
 from graphcore.agent_frontend.base.views import deployment_tools, deployments_section, routes_section
 
 WORKSPACE = 'workspace.Workspace'
@@ -47,6 +47,11 @@ async def shown_apps(ctx, workspace) -> list[dict]:
     return [entries[a] for a in workspace.apps if a in entries]
 
 
+def shows(window) -> str:
+    """The address an agent opens to see what `window` shows."""
+    return join_address(window.backend_id, window.path)
+
+
 async def workspace_tools(ctx, workspace) -> list:
     return [
         strategy_tool('OpenWindow', name='open_window', bind=workspace.entity_id),
@@ -69,10 +74,10 @@ async def workspace(ctx, w) -> list:
         parts.append("None open. Open one with `open_window`.")
     for window in windows:
         focused = " · focused" if window.entity_id == w.focused_window_id else ''
-        parts.append(f"- {window.title or 'Untitled'} · {window.address} · window {window.entity_id}{focused}")
+        parts.append(f"- {window.title or 'Untitled'} · {shows(window)} · window {window.entity_id}{focused}")
     focused = next((win for win in windows if win.entity_id == w.focused_window_id), None)
     if focused is not None:
-        parts += ["## In the focused window", ctx.place(focused.address, full=True)]
+        parts += ["## In the focused window", ctx.place(shows(focused), full=True)]
     return parts
 
 
@@ -89,8 +94,8 @@ async def window_tools(ctx, window) -> list:
 async def window(ctx, win) -> list:
     return [
         f"Window: {win.title or 'Untitled'}",
-        f"Shows: {win.address}",
+        f"Shows: {shows(win)}",
         f"At ({win.x:g}, {win.y:g}), {win.width:g} × {win.height:g}, layer {win.z}",
         f"On workspace: {win.parent_id}",
-        "## What it shows", ctx.place(win.address, full=True),
+        "## What it shows", ctx.place(shows(win), full=True),
     ]

@@ -36,7 +36,7 @@ forwarding) keep their meaning. This document adds:
 | Term | Meaning |
 | ---- | ------- |
 | Workspace | A `workspace.Workspace`: a person's canvas. Owns its windows and records which apps it shows. |
-| Window | A `workspace.Window`: one framed page on a canvas: its address and where it sits. |
+| Window | A `workspace.Window`: one framed page on a canvas: the deployment it is on, the path there, and where it sits. |
 | Home connection | The deployment Workspace is installed in. The kernel's catalog marks it `home`. |
 | Connection table | The kernel's list of the other deployments this one reaches (`GRAPHCORE_CONNECTIONS`, `ENTITY_REFERENCE_TDD.md`). Each is a built-in connection. In this document "a connection" with no qualifier is one of these, identified by its backend id and shown by its handle. |
 | Catalog entry | A route an app has declared as an app: a place worth an icon, with a label. |
@@ -97,7 +97,7 @@ on a connection are the same entity, framed and bridged the same way.
 | Type id | Access shape | Parent | `can_contain` | Typed fields (column-bound) |
 | ------- | ------------ | ------ | ------------- | --------------------------- |
 | `workspace.Workspace` | Personal; never shared | none | Window | `name`, `apps`, `shortcuts`, `focused_window_id` |
-| `workspace.Window` | Its workspace's | Workspace | none | `address`, `title`, `x`, `y`, `width`, `height`, `z` |
+| `workspace.Window` | Its workspace's | Workspace | none | `backend_id`, `path`, `title`, `x`, `y`, `width`, `height`, `z` |
 
 `apps` is an ordered list of addresses: the catalog entries this workspace
 shows, in icon order. An address with no catalog entry is skipped when
@@ -106,9 +106,9 @@ rendering and dropped on the next write.
 `shortcuts` is an ordered list of `{label, address}`. A shortcut is not a
 catalog entry: it is the person's own pointer to a page.
 
-A window's `address` is the same path an agent opens and a person sees in
-the address bar (Addresses). No field names a connection: which deployment
-a place is on is part of its address. A window never stores a full URL.
+A window's `backend_id` is the deployment it is on and its `path` the
+page there, the path that deployment's web app shows in its address bar
+(Addresses). A window never stores a full URL.
 
 `x`, `y`, `width` and `height` are canvas coordinates. `z` orders
 overlapping windows; focusing a window sets its `z` above its siblings'.
@@ -118,7 +118,7 @@ screen, so they are view state of the workspace view (`VIEW_ENTITY_TDD.md`).
 Which workspace a person last had open is view state of `workspace.home`.
 
 A window is not a kernel `View`. A view's `address` and `renders` are
-write-once and its state is opaque to other clients; a window's address
+write-once and its state is opaque to other clients; a window's path
 changes as the person navigates, and agents must read it.
 
 ### Containment and placement
@@ -164,7 +164,7 @@ different view state (Open items).
 | `UpdateWorkspace(name?, apps?, shortcuts?)` | Workspace | Validates each app against the catalog and each shortcut's address. |
 | `OpenWindow(address, x?, y?, width?, height?)` | Workspace | Validates the address, creates a window and focuses it. With no position, places it beside the focused window. |
 | `MoveWindow(x?, y?, width?, height?)` | Window | Sets geometry. |
-| `NavigateWindow(address, title?)` | Window | Sets where the window is. Run by the host when the framed app reports a page, and by an agent to send the window somewhere. |
+| `NavigateWindow(address, title?)` | Window | Sets the window's deployment and path. Run by the host when the framed app reports a page, and by an agent to send the window somewhere. |
 | `FocusWindow()` | Window | Raises `z` and sets the workspace's `focused_window_id`. |
 | `DeleteEntity` | Window, Workspace | Closes a window; deletes a workspace and its windows. |
 
@@ -217,40 +217,41 @@ that the person cannot be delegated for, leaves out its entries and fails
 nothing else. Workspace applies the same-app rule to what it reads: a
 connection's entry whose `app_id` is installed on the home connection is
 left out of a new workspace's apps and offered in settings. An icon on a
-connection is shown with its handle ("Agents · Stacks").
+connection carries the handle's initial, and its label with the handle
+("Agents · Stacks") on hover.
 
 ### Addresses
 
-In a workspace, every address says which deployment it is on. There are
-two forms and no special case for the home connection:
+A place in a workspace is a deployment's backend id and a path there: a
+route an app declared (`/notes`) or an entity's page
+(`/e/<backend_id>/<local_id>`). A window stores the two as `backend_id`
+and `path`. gc's own pages carry gc's own backend id, so there is no
+special case for the home connection. The backend id survives a
+deployment being renamed or moved; its handle is shown beside the place
+wherever a person reads it.
+
+Agents, strategies, the catalog and a workspace's `apps` and `shortcuts`
+write a place as one address, the agent frontend's (`AGENT_FRONTEND_TDD.md`,
+Mounts):
 
 | Place | Address |
 | ----- | ------- |
-| A page an app declared, on any deployment | `/c/<backend_id><route>`, for example `/c/7k2m9q4x1c/notes` |
-| An entity, on any deployment | `/e/<backend_id>/<local_id>` |
+| An entity's page on the deployment that holds it | The entity id, `gc://<backend_id>/<local_id>` |
+| Any other page | `/c/<backend_id><path>`, for example `/c/7k2m9q4x1c/notes` |
 
-This is what a window stores, what a workspace's `apps` and `shortcuts`
-hold, what the catalog lists and what an agent opens. gc's own pages carry
-gc's own backend id.
+The kernel's `split_address` and `join_address` (`graphcore.agent_frontend`)
+convert between the two; workspace code has no address parser of its own.
+A strategy accepts any address `split_address` does, including `/e/…` and
+an entity id after a mount, and an address with no deployment (a bare
+route) means the home connection. The web client joins a window's place
+the same way, with the kernel's `entityIdFromPath`, when it compares it
+with a shortcut.
 
-`/c/<backend_id>` uses the backend id, as `/e` does, so an address
-survives a deployment being renamed or moved. The deployment's handle is
-shown beside it wherever a person reads it.
-
-Inside a frame, an app uses its own routes, as it does when it runs alone:
-`/notes`, not `/c/…/notes`. The frame's edge is the one place the two
-meet, and the host converts the same way for every window:
-
-- to load a frame, it takes the deployment's `web_url` from the catalog's
-  `deployments` (its own origin for the home connection) and appends the
-  address without its `/c/<backend_id>`;
-- when the framed app reports or requests a route, it prepends that
-  frame's `/c/<backend_id>`.
-
-An entity address is the same on both sides and is never converted.
-
-A bare route given to a strategy or written in a setting means the home
-connection, and is stored with gc's backend id.
+Inside a frame, an app uses its own paths, as it does when it runs alone:
+`/notes`, not `/c/…/notes`. The frame loads the deployment's `web_url`
+from the catalog's `deployments` (its own origin for the home connection)
+followed by the window's `path`. A path the framed app reports or
+requests is on that frame's deployment.
 
 ### Windows and the canvas
 
@@ -300,7 +301,7 @@ The canvas is in one of three modes:
   (`gc/notifications/key`, The bridge). A connection on a kernel older
   than that keeps the key; the title bar's "Done" is the way out there.
 
-- **A window is an iframe.** Its `src` is the web form of its address. The
+- **A window is an iframe.** Its `src` is its deployment's `web_url` and its path. The
   title bar shows the window's title and, for a connection, its handle.
 - **Writes happen when a gesture ends.** Drag stop and resize end run
   `MoveWindow`; nothing is written during the gesture. The local position
@@ -391,7 +392,7 @@ so every app on the framework speaks it without app code.
   connection's window.
 - **Current page.** The kernel's router sends `navigated` on every
   location change. The host debounces it and runs `NavigateWindow`.
-- **Sending a window somewhere.** When a window's stored `address` differs
+- **Sending a window somewhere.** When a window's stored `path` differs
   from the last page its frame reported, someone else changed it (an
   agent, another tab), and the host sends `gc/navigate`.
 
@@ -413,8 +414,8 @@ Each app draws its own header in its views, with the kernel's `UserMenu`;
 the kernel draws no bar above an app's pages. A hosted app does not own its
 session (Sign-in, above), so its `UserMenu` renders nothing: a window shows
 the app's own header under the window's title bar, and the user and
-sign-out are gc's: in the settings panel, behind the gear at the canvas's
-top right.
+sign-out are gc's: in the settings panel, behind the gear beside the
+workspace's name.
 
 ### Routes and addresses
 
@@ -459,7 +460,8 @@ through `useEntityQuery` and the workspace's children.
 | `workspace.workspace` | `Workspace` | Name; its apps as `label · address`; its windows, each as `title · address` and a place; the focused window placed in full, so what it shows is rendered inline | `open_window(address)`, `update(name?, apps?, shortcuts?)` |
 | `workspace.window` | `Window` | Title, address, geometry; the place it shows, as a full placement of its address | `navigate(address)`, `move(…)`, `focus()`, and the type's `delete` |
 
-A window's address is already an address the agent can open. The
+A window is shown to the agent as one address, joined from its
+`backend_id` and `path`, which the agent can open. The
 workspace view renders one window's content, the focused one, as a full
 placement: what the person is looking at arrives with the workspace in one
 call. Every other window is a compact placement, a line the agent follows
@@ -696,7 +698,7 @@ Not built yet, both in the framework: `Agent.start_address` and
 
 ### Invariants
 
-1. A window stores an address, never a URL and never a token.
+1. A window stores a backend id and a path, never a URL and never a token.
 2. No token is written to an entity, a strategy's parameters or result, or
    a broadcast. A token reaches a window over the bridge and nothing else.
    The one stored token is the kernel's offline access, encrypted in its

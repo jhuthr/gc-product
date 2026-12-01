@@ -235,9 +235,9 @@ Each slice is built on the released versions.
 - The host side of the bridge: answers only frames it created, at the
   origin their address resolves to; the token from gc's own session for
   a home window; `gc/open` runs `OpenWindow`; `navigated` is
-  debounced into `NavigateWindow`; `gc/navigate` when a window's address
+  debounced into `NavigateWindow`; `gc/navigate` when a window's path
   changed elsewhere.
-- The address to URL step at the frame's edge, with `web_url` from the
+- The path to URL step at the frame's edge, with `web_url` from the
   catalog's `deployments`.
 - A Playwright spec: open two built-in apps, move one, reload, navigate
   inside a window, open a window from inside an app, and stay signed in

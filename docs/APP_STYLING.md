@@ -19,16 +19,17 @@ gc applies the hue to its own chrome, so an app from another deployment that nev
 
 ## Tokens
 
-All names below are Tailwind v4 theme variables, so they work as classes: `bg-surface`, `text-fg`, `text-muted`, `border-line`, `rounded-control`, `text-good`. Dark mode redefines the same variables under `prefers-color-scheme: dark`, so a class never needs a `dark:` twin. Do not use Tailwind's built-in grays (`gray-*`, `zinc-*`) or raw hex values in app code.
+All names below are Tailwind v4 theme variables, so they work as classes: `bg-surface`, `text-fg`, `text-muted`, `border-line`, `rounded-control`, `text-good`. Dark mode redefines the same variables under `:root[data-theme='dark']`, so a class never needs a `dark:` twin. Do not use Tailwind's built-in grays (`gray-*`, `zinc-*`) or raw hex values in app code.
 
 ### Neutrals
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `canvas` | `#ECECEA` | `#0D0D0C` | Workspace background (gc only) |
-| `canvas-dot` | `#CACAC6` | `#262624` | Canvas dot grid (gc only) |
+| `canvas` | `#ECECEA` | `#1E1E1C` | Workspace background (gc only) |
+| `canvas-dot` | `#CACAC6` | `#3A3A36` | Canvas dot grid (gc only) |
 | `surface` | `#FFFFFF` | `#171716` | Window and page background |
 | `surface-2` | `#F5F5F3` | `#20201E` | Selected rows, totals, inset panels |
+| `raised` | `#FFFFFF` | `#262624` | gc's floating chrome: dock, toolbars, dialogs (gc only) |
 | `line` | `#E2E2DF` | `#2D2D2A` | Borders, dividers, input outlines |
 | `line-soft` | `#EFEFEC` | `#232321` | Row separators inside tables and lists |
 | `fg` | `#171717` | `#F2F2F0` | Body text, and the background of primary buttons |
@@ -95,10 +96,13 @@ gc's own workspace app is the frame around everything, so it takes no hue.
 - reach at least 4.5:1 contrast with white text in light and with `#121212` text in dark;
 - sit visibly apart from the status colors and from its neighbors on the wheel.
 
+## Light and dark
+
+The person picks Light, Dark or System under Appearance in gc's settings. The choice is `gc.theme` in localStorage (`light`, `dark`, or absent for System). A script in `react_frontend/index.html` reads it before the first paint and sets `data-theme="light|dark"` on `<html>`, and re-applies it when the OS setting changes or the choice changes in any page of the origin. Apps in gc's windows are the same origin, so they follow. A page on a connected deployment is another origin and follows its own OS setting. Code that must know the theme outside CSS reads `document.documentElement.dataset.theme` (see `useDark` in `apps/diagrams/react_frontend/MermaidDiagram.tsx`).
+
 ## Not built yet
 
 - `--color-accent` is neutral (`fg`) until an app sets it, so an app that hasn't chosen a hue still looks right.
 
-- gc's window chrome and dock still use Tailwind grays and do not show hues. Wiring hues in means reading an app's hue in `Dock.tsx` and `WindowNode.tsx` and restyling the canvas in `apps/workspace/react_frontend/style.css` to the tokens above.
+- gc's chrome (canvas, dock, window frames, settings, Kai's panel) uses the tokens above and follows dark mode. Chrome that floats over the canvas sits on `raised`, lighter than the canvas in dark mode, with its hairline and shadow from `apps/workspace/react_frontend/style.css` (`gc-float`, `gc-dialog`); its hovers and dividers are `fg` at low opacity (`hover:bg-fg/6`, `border-fg/10`), so they hold on either theme. Its icons are one stroke set in `apps/workspace/react_frontend/icons.tsx`. The dock paints each app's icon in its hue (`hueTileOf` in `apps/workspace/react_frontend/shared.tsx`, by app id). The title stripe is not drawn yet: a framed app reports only its address, and most pages are entity pages (`/e/…`), so gc cannot tell which app a window shows without the frame saying so.
 - A hue is assigned only in this table. When the first app from another deployment needs one, add a hue field to the catalog entry so a deployment can declare it, falling back to `app-none`.
-- There is no in-app theme switch; dark mode follows the operating system.
