@@ -71,3 +71,15 @@ jobs:
       - run: npm test
       # Type-checks and bundles the web app.
       - run: npm -w gc_product-frontend run build
+
+  # The one check branch protection requires; add jobs to `needs` only.
+  all-green:
+    if: always()
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every required job succeeded
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo "All required jobs passed."
