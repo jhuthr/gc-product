@@ -32,7 +32,7 @@ function Home() {
         <div className="flex items-center gap-3">
           <span className="flex size-9 items-center justify-center rounded-window bg-accent text-on-accent"><StackIcon /></span>
           <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="text-xl font-semibold tracking-tight">Stacks</h1>
+            <h1 className="text-xl font-bold tracking-tight">Stacks</h1>
             <p className="text-sm text-muted">Documents in folders, shared with your team and discussed in comments.</p>
           </div>
           <UserMenu />

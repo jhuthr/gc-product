@@ -87,7 +87,7 @@ export function ModeIndicator({ state }: { state: CanvasState }) {
   const win = useEntity(navigating ? selectedId : null) as WindowEntity | null;
   if (!navigating) return null;
   return (
-    <div data-testid="mode-indicator" className="gc-float absolute left-1/2 top-3 z-30 flex h-9 -translate-x-1/2 items-center gap-3 rounded-[10px] px-3 text-[11px] text-muted">
+    <div data-testid="mode-indicator" className="gc-float absolute left-1/2 top-3 z-30 flex h-9 -translate-x-1/2 items-center gap-3 rounded-[8px] px-3 text-[11px] text-muted">
       <span className="font-semibold tracking-wider text-fg">NAVIGATE</span>
       {win && <span data-testid="mode-window" className="max-w-[160px] truncate text-fg">{win.title || win.path}</span>}
       <span aria-hidden className="h-4 w-px bg-fg/10" />
@@ -105,7 +105,7 @@ export function ZoomControl() {
   const zoom = useStore((s) => s.transform[2]);
   const button = 'flex h-7 min-w-7 items-center justify-center rounded-control text-muted hover:bg-fg/6 hover:text-fg';
   return (
-    <div data-testid="zoom-control" className="gc-float absolute bottom-4 left-3 z-10 flex h-9 items-center rounded-[10px] p-1 text-xs">
+    <div data-testid="zoom-control" className="gc-float absolute bottom-4 left-3 z-10 flex h-9 items-center rounded-[8px] p-1 text-xs">
       <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => canvas.zoomBy(-1)} className={button}><MinusIcon size={14} /></button>
       <button type="button" aria-label="Zoom to 100%" title="Zoom to 100%" data-testid="zoom-level" onClick={canvas.resetZoom} className={`${button} w-11 font-medium tabular-nums`}>
         {Math.round(zoom * 100)}%

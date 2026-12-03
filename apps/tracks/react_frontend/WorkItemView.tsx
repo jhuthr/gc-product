@@ -168,7 +168,7 @@ function Title({ item }: { item: WorkItemEntity }) {
   };
   if (draft === null) {
     return (
-      <h1 className="group/title flex items-start gap-1 text-xl font-semibold leading-snug tracking-tight text-balance">
+      <h1 className="group/title flex items-start gap-1 text-xl font-bold leading-snug tracking-tight text-balance">
         <span className="min-w-0 break-words">{item.title}</span>
         <IconButton label="Rename" onClick={() => setDraft(item.title)} className="mt-0.5 opacity-60 group-hover/title:opacity-100"><PencilIcon /></IconButton>
       </h1>

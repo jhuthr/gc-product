@@ -11,7 +11,7 @@ import {
   PROJECT, REVIEW, buildInbox, humanize, usable, type ArtifactEntity, type InboxRow, type ProjectEntity, type ReviewEntity,
 } from './model';
 import { PageHeader } from './parts';
-import { AppRoot, BackIcon, Button, ChevronIcon, Count, EmptyState, InboxIcon, Pill } from './ui';
+import { AppRoot, LABEL, BackIcon, Button, ChevronIcon, Count, EmptyState, InboxIcon, Pill } from './ui';
 
 type ListKey = 'needs' | 'waiting' | 'decided';
 const TITLES: Record<ListKey, string> = { needs: 'Needs my review', waiting: 'Waiting on others', decided: 'Recently decided' };
@@ -54,7 +54,7 @@ function Inbox() {
 
   return (
     <AppRoot className="flex h-full flex-col bg-canvas text-fg">
-      <PageHeader back={{ to: '/tracks', label: 'All projects' }} title={<h1 className="truncate text-base font-semibold tracking-tight">Review inbox</h1>} />
+      <PageHeader back={{ to: '/tracks', label: 'All projects' }} title={<h1 className="truncate text-base font-bold tracking-tight">Review inbox</h1>} />
       {nothing ? (
         <div className="mx-auto w-full max-w-xl p-6">
           <EmptyState icon={<InboxIcon />} title="Your inbox is clear">
@@ -71,7 +71,7 @@ function Inbox() {
                   <h2>
                     <button type="button" aria-expanded={!collapsed}
                       onClick={() => void update({ collapsed: collapsed ? state.collapsed.filter((k) => k !== key) : [...state.collapsed, key] })}
-                      className="flex h-9 w-full items-center gap-2 bg-surface-2/60 px-3 text-left text-xs font-semibold uppercase tracking-wide text-muted outline-none hover:text-fg focus-visible:bg-surface-2">
+                      className={`flex h-9 w-full items-center gap-2 bg-surface-2 px-3 text-left ${LABEL} text-muted outline-none hover:text-fg focus-visible:bg-surface-2`}>
                       <ChevronIcon open={!collapsed} /><span className="flex-1">{TITLES[key]}</span>
                       {key === 'needs' && rows.length > 0 ? <span className="rounded-full bg-accent px-1.5 text-xs tabular-nums text-on-accent">{rows.length}</span> : <Count>{rows.length}</Count>}
                     </button>
@@ -128,7 +128,7 @@ function Row({ row, list, byId, me, selected, onSelect }: {
   return (
     <li>
       <button type="button" onClick={onSelect} aria-current={selected || undefined}
-        className={`flex w-full flex-col gap-1 border-b border-line-soft px-3 py-2.5 text-left outline-none last:border-b-0 hover:bg-surface-2/70 focus-visible:bg-surface-2 ${selected ? 'bg-accent/10 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}>
+        className={`flex w-full flex-col gap-1 border-b border-line-soft px-3 py-2.5 text-left outline-none last:border-b-0 hover:bg-surface-2/70 focus-visible:bg-surface-2 ${selected ? 'bg-accent/10 shadow-[inset_3px_0_0_var(--color-accent)]' : ''}`}>
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{artifact.title || 'Untitled artifact'}</span>
           {list === 'decided' && <Pill tone={review.decision === 'approved' ? 'good' : undefined}>{review.decision === 'approved' ? 'Approved' : 'Changes'}</Pill>}

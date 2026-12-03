@@ -30,7 +30,7 @@ function ProjectPage({ entityId }: { entityId?: string | null }) {
     <AppRoot className="flex h-full flex-col bg-canvas text-fg">
       <ItemPeeks>
       <PageHeader back={{ to: '/tracks', label: 'All projects' }} inboxCount={waiting}
-        title={<h1 className="truncate text-base font-semibold tracking-tight" title={project.description || undefined}>{project.name}</h1>}
+        title={<h1 className="truncate text-base font-bold tracking-tight" title={project.description || undefined}>{project.name}</h1>}
         tabs={<Tabs kind="pill" label="Project sections" value={tab === 'settings' ? null : tab} onChange={(next) => void update({ tab: next })} tabs={SECTIONS} />}>
         <Button onClick={() => setDialog('share')}><ShareIcon /><span className="max-sm:hidden">Share</span></Button>
         <Menu label="More for this project" icon={<DotsIcon />} items={[

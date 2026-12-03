@@ -50,7 +50,7 @@ function Home() {
 
   return (
     <AppRoot className="flex h-full flex-col bg-canvas text-fg">
-      <PageHeader inboxCount={waiting} title={<h1 className="truncate text-base font-semibold tracking-tight">Tracks</h1>}>
+      <PageHeader inboxCount={waiting} title={<h1 className="truncate text-base font-bold tracking-tight">Tracks</h1>}>
         <Button kind="primary" onClick={() => setCreating(true)}><PlusIcon />New project</Button>
       </PageHeader>
       <main className="min-h-0 flex-1 overflow-y-auto">

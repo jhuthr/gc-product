@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useCatalog, useWebSocketConsumer, type Catalog, type Entity } from '@graphcore/react-kernel';
+import { entityIdFromPath, useCatalog, useEntity, useWebSocketConsumer, type Catalog, type CatalogEntry, type Entity } from '@graphcore/react-kernel';
 
 export const WORKSPACE = 'workspace.Workspace';
 export const WINDOW = 'workspace.Window';
@@ -88,8 +88,39 @@ export function catalogEntries(catalog: Catalog | null): AppEntry[] {
   if (!catalog) return [];
   const home = new Set(catalog.deployments.filter((d) => d.home).map((d) => d.backend_id));
   return catalog.entries
-    .map((e) => ({ address: e.address, label: e.label, icon: e.icon, handle: home.has(e.backend_id) ? null : e.handle, appId: e.app_id }))
+    .map((e) => entryOf(e, home))
     .sort((a, b) => Number(a.handle !== null) - Number(b.handle !== null));
+}
+
+const entryOf = (e: CatalogEntry, home: Set<string>): AppEntry =>
+  ({ address: e.address, label: e.label, icon: e.icon, handle: home.has(e.backend_id) ? null : e.handle, appId: e.app_id });
+
+/**
+ * The id of the app a page belongs to, or null when gc cannot tell. An
+ * entity's page belongs to the app that declares the entity's type
+ * (`tracks.WorkItem` is Tracks'), given as `typeId` once it has loaded; any
+ * other page to the app whose declared route is the longest prefix of `path`.
+ */
+export function appIdOf(path: string, typeId: string | null, routes: Array<{ route: string; app_id: string | null }>): string | null {
+  if (entityIdFromPath(path)) return typeId ? typeId.split('.')[0] : null;
+  const route = routes
+    .filter((e) => path === e.route || path.startsWith(`${e.route.replace(/\/$/, '')}/`))
+    .sort((a, b) => b.route.length - a.route.length)[0];
+  return route?.app_id ?? null;
+}
+
+/** The app a window shows, as its catalog entry; an entity's type is read only on the home deployment. */
+export function useWindowApp(win: WindowEntity | null): AppEntry | null {
+  const { catalog, home } = useShell();
+  const entityId = win && home && win.backend_id === home ? entityIdFromPath(win.path) : null;
+  const typeId = useEntity(entityId)?.entity_type_id ?? null;
+  return useMemo(() => {
+    if (!win || !catalog) return null;
+    const onBackend = catalog.entries.filter((e) => e.backend_id === win.backend_id);
+    const appId = appIdOf(win.path, typeId, onBackend);
+    const entry = appId ? onBackend.find((e) => e.app_id === appId) : undefined;
+    return entry ? entryOf(entry, new Set(catalog.deployments.filter((d) => d.home).map((d) => d.backend_id))) : null;
+  }, [win, catalog, typeId]);
 }
 
 /** The entries a workspace shows, in its order; null shows the home deployment's. An address with no entry is left out. */
@@ -99,15 +130,28 @@ export function shownApps(catalog: Catalog | null, workspace: WorkspaceEntity): 
   return workspace.apps.map((address) => entries.find((e) => e.address === address)).filter((e): e is AppEntry => !!e);
 }
 
-/** Each app hue's tile, by app id (docs/APP_STYLING.md, App hues). Whole class names, so Tailwind finds them. */
-const HUE_TILES: Record<string, string> = {
-  stacks: 'bg-app-ember text-on-app',
-  diagrams: 'bg-app-lagoon text-on-app',
-  tracks: 'bg-app-cobalt text-on-app',
+/** Each app's hue, by app id (docs/APP_STYLING.md, App hues). */
+const APP_HUES: Record<string, string> = {
+  stacks: 'ember',
+  diagrams: 'lagoon',
+  tracks: 'cobalt',
 };
-const NO_HUE_TILE = 'bg-app-none text-on-app';
 
-/** An app's hue as a tile's classes. An app on a connection takes none: hues are this deployment's. */
-export const hueTileOf = (entry: AppEntry) => (entry.handle ? null : HUE_TILES[entry.appId ?? '']) ?? NO_HUE_TILE;
+/** Each hue's tile. Whole class names, so Tailwind finds them. */
+const HUE_TILES: Record<string, string> = {
+  ember: 'bg-app-ember text-on-app',
+  lagoon: 'bg-app-lagoon text-on-app',
+  cobalt: 'bg-app-cobalt text-on-app',
+  none: 'bg-app-none text-on-app',
+};
+
+/** The hue an app wears, `none` when it has none. An app on a connection takes none: hues are this deployment's. */
+export const hueOf = (entry: AppEntry | null) => (entry && !entry.handle ? APP_HUES[entry.appId ?? ''] : null) ?? 'none';
+
+/** The hue's CSS color, for gc's chrome. */
+export const hueColorOf = (entry: AppEntry | null) => `var(--color-app-${hueOf(entry)})`;
+
+/** An app's hue as a tile's classes. */
+export const hueTileOf = (entry: AppEntry) => HUE_TILES[hueOf(entry)];
 
 export const labelOf = (entry: AppEntry) => (entry.handle ? `${entry.label} · ${entry.handle}` : entry.label);

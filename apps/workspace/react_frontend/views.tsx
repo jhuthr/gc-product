@@ -76,13 +76,13 @@ function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; se
   useEffect(() => { if (!editing) setName(workspace.name); }, [workspace.name, editing]);
 
   const monogram = (
-    <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-fg text-[11px] font-semibold text-on-fg">
+    <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] bg-fg text-[11px] font-semibold text-on-fg">
       {(workspace.name || 'W').charAt(0).toUpperCase()}
     </span>
   );
   return (
     <div data-workspace={workspace.entity_id} className="absolute left-3 top-3 z-10">
-      <div className="gc-float flex h-9 items-center rounded-[10px] p-1 text-sm text-fg">
+      <div className="gc-float flex h-9 items-center rounded-[8px] p-1 text-sm text-fg">
         {editing ? (
           <span className="flex h-7 items-center gap-2 pl-1">
             {monogram}

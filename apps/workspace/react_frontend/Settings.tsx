@@ -169,8 +169,8 @@ function Connections() {
 
 // The two themes' own colors (react_frontend/src/theme.css), so each preview shows its theme whichever one is on.
 const PREVIEWS = {
-  light: { canvas: '#ECECEA', surface: '#FFFFFF', bar: '#F5F5F3', line: '#E2E2DF', ink: '#171717' },
-  dark: { canvas: '#1E1E1C', surface: '#171716', bar: '#20201E', line: '#2D2D2A', ink: '#F2F2F0' },
+  light: { canvas: '#DCDDDA', surface: '#FFFFFF', bar: '#5061B3', line: '#E1E2DF', ink: '#111213' },
+  dark: { canvas: '#0C0D0E', surface: '#151618', bar: '#97ACFA', line: '#2A2C30', ink: '#F3F3F2' },
 };
 
 function Preview({ theme, className = '' }: { theme: keyof typeof PREVIEWS; className?: string }) {
@@ -178,14 +178,14 @@ function Preview({ theme, className = '' }: { theme: keyof typeof PREVIEWS; clas
   return (
     <svg aria-hidden viewBox="0 0 160 96" preserveAspectRatio="xMidYMid slice" className={className}>
       <rect width="160" height="96" fill={c.canvas} />
-      <rect x="18" y="14" width="86" height="54" rx="4" fill={c.surface} stroke={c.line} />
-      <path d="M18 18a4 4 0 0 1 4-4h78a4 4 0 0 1 4 4v6H18z" fill={c.bar} />
+      <rect x="18" y="14" width="86" height="54" rx="2" fill={c.surface} stroke={c.line} />
+      <path d="M18 16a2 2 0 0 1 2-2h82a2 2 0 0 1 2 2v8H18z" fill={c.bar} />
       <rect x="26" y="33" width="42" height="4" rx="2" fill={c.ink} opacity="0.75" />
       <rect x="26" y="42" width="62" height="3" rx="1.5" fill={c.ink} opacity="0.25" />
       <rect x="26" y="49" width="50" height="3" rx="1.5" fill={c.ink} opacity="0.25" />
-      <rect x="92" y="30" width="54" height="40" rx="4" fill={c.surface} stroke={c.line} />
+      <rect x="92" y="30" width="54" height="40" rx="2" fill={c.surface} stroke={c.line} />
       <rect x="100" y="39" width="30" height="3" rx="1.5" fill={c.ink} opacity="0.25" />
-      <rect x="56" y="78" width="48" height="12" rx="4" fill={c.surface} stroke={c.line} />
+      <rect x="56" y="78" width="48" height="12" rx="2" fill={c.surface} stroke={c.line} />
     </svg>
   );
 }
@@ -205,8 +205,8 @@ function Appearance() {
         const chosen = theme === choice;
         return (
           <button key={choice} type="button" aria-pressed={chosen} onClick={() => { chooseTheme(choice); setTheme(choice); }}
-            className={`group rounded-[10px] border p-1.5 text-left transition-colors ${chosen ? 'border-fg ring-1 ring-fg' : 'border-fg/12 hover:border-fg/30'}`}>
-            <span className="relative block aspect-[5/3] overflow-hidden rounded-[6px] ring-1 ring-inset ring-fg/10">
+            className={`group rounded-[6px] border p-1.5 text-left transition-colors ${chosen ? 'border-fg ring-1 ring-fg' : 'border-fg/12 hover:border-fg/30'}`}>
+            <span className="relative block aspect-[5/3] overflow-hidden rounded-[3px] ring-1 ring-inset ring-fg/10">
               <Preview theme={choice === 'dark' ? 'dark' : 'light'} className="absolute inset-0 h-full w-full" />
               {choice === 'system' && (
                 <span className="absolute inset-y-0 right-0 w-1/2 overflow-hidden">
@@ -291,7 +291,7 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div aria-hidden data-testid="settings-scrim" onClick={onClose} className="gc-scrim absolute inset-0" />
       <div ref={dialog} role="dialog" aria-modal="true" aria-label="Workspace settings" data-testid="settings" tabIndex={-1}
-        className="gc-dialog relative flex h-[540px] max-h-full w-[760px] max-w-full overflow-hidden rounded-[14px] bg-raised text-sm text-fg outline-none">
+        className="gc-dialog relative flex h-[540px] max-h-full w-[760px] max-w-full overflow-hidden rounded-window bg-raised text-sm text-fg outline-none">
         <nav aria-label="Settings sections" className="flex w-[208px] shrink-0 flex-col gap-5 border-r border-fg/8 bg-surface-2 p-3">
           <div className="flex items-center gap-2 px-2 pt-1.5">
             <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-fg text-[11px] font-semibold text-on-fg">{(workspace.name || 'W').charAt(0).toUpperCase()}</span>

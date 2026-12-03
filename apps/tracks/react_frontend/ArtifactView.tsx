@@ -70,7 +70,7 @@ function Artifact({ artifact, item, project }: { artifact: ArtifactEntity; item:
               <span className="flex-1" />
               {embedded && menu}
             </div>
-            <h1 className="break-words text-xl font-semibold leading-snug tracking-tight text-balance">{artifact.title || 'Untitled artifact'}</h1>
+            <h1 className="break-words text-xl font-bold leading-snug tracking-tight text-balance">{artifact.title || 'Untitled artifact'}</h1>
             {item && (
               <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-muted">
                 <span>For</span><TypeBadge slug={item.type} vocabulary={vocabulary} compact />

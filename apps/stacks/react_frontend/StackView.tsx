@@ -13,6 +13,7 @@ import {
   BackIcon, Button, ChevronIcon, DIAGRAM, DOCUMENT, DiagramIcon, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
   PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
   useOpenElsewhere, useStrategy, type FolderEntity, type StackEntity,
+  LABEL,
 } from './shared';
 
 type Kind = 'folder' | 'document';
@@ -303,7 +304,7 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
   const { run, busy, error } = useStrategy();
   return (
     <div className="flex max-w-3xl flex-col gap-4 px-8 py-10">
-      <h1 className="text-2xl font-semibold tracking-tight">{nameOf(root)}</h1>
+      <h1 className="text-2xl font-bold tracking-tight">{nameOf(root)}</h1>
       {isStack && (draft === null ? (
         <div className="flex flex-col items-start gap-2">
           <p className="whitespace-pre-wrap text-[15px] text-muted">{description || 'No description yet.'}</p>
@@ -314,7 +315,7 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
           e.preventDefault();
           if (await run(StacksStrategies.updateStack(root.entity_id, { description: draft }))) setDraft(null);
         }}>
-          <label htmlFor="stack-description" className="text-xs font-medium text-muted">Description</label>
+          <label htmlFor="stack-description" className={`${LABEL} text-muted`}>Description</label>
           <textarea id="stack-description" autoFocus rows={3} value={draft} onChange={(e) => setDraft(e.target.value)}
             className="rounded-control border border-line bg-surface p-2.5 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
           <span className="flex gap-1.5">

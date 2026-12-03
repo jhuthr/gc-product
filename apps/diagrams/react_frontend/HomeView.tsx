@@ -25,7 +25,7 @@ function Home() {
       <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8">
         <div className="flex items-center gap-3">
           <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="text-xl font-semibold tracking-tight">Diagrams</h1>
+            <h1 className="text-xl font-bold tracking-tight">Diagrams</h1>
             <p className="text-sm text-muted">Mermaid diagrams, embeddable in any document by their id. Diagrams drawn in a stack are listed there.</p>
           </div>
           <UserMenu />

@@ -325,7 +325,7 @@ function Row({ row, vocabulary, projectId, open, canToggle, selected, tabbable, 
     <div ref={target.setNodeRef} data-row={item.entity_id} role="treeitem" aria-level={depth + 1} aria-selected={selected}
       aria-expanded={childCount ? open : undefined} tabIndex={tabbable ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) onFocus(); }} onKeyDown={onKeyDown}
       style={{ height: ROW }}
-      className={`group/row relative flex items-center gap-1.5 border-b border-line-soft pl-4 pr-1.5 text-sm max-sm:pl-2.5 outline-none focus-visible:bg-accent/8 focus-visible:shadow-[inset_2px_0_0_var(--color-accent)] ${selected ? 'bg-accent/8' : 'hover:bg-surface-2/60'} ${dragging ? 'opacity-40' : ''} ${drop === 'inside' ? 'bg-accent/14 shadow-[inset_0_0_0_1.5px_var(--color-accent)]' : ''}`}>
+      className={`group/row relative flex items-center gap-1.5 border-b border-line-soft pl-4 pr-1.5 text-sm max-sm:pl-2.5 outline-none focus-visible:bg-accent/8 focus-visible:shadow-[inset_3px_0_0_var(--color-accent)] ${selected ? 'bg-accent/8' : 'hover:bg-surface-2/60'} ${dragging ? 'opacity-40' : ''} ${drop === 'inside' ? 'bg-accent/14 shadow-[inset_0_0_0_1.5px_var(--color-accent)]' : ''}`}>
       {(drop === 'before' || drop === 'after') && (
         <span aria-hidden className={`pointer-events-none absolute right-0 z-10 h-0.5 bg-accent ${drop === 'before' ? '-top-px' : '-bottom-px'}`} style={{ left: LEAD + depth * STEP }} />
       )}

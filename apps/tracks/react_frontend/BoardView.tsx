@@ -18,6 +18,7 @@ import { ItemPeeks } from './WorkItemView';
 import {
   AppRoot, ArtifactIcon, BoardIcon, Button, ChevronIcon, EmptyState, Field, GearIcon, IconButton, Modal, Notice, Picker, PlusIcon,
   SearchIcon, TextInput, TrashIcon, Unavailable, XIcon, useToast,
+  LABEL,
 } from './ui';
 
 const toggled = <T,>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
@@ -185,7 +186,7 @@ function Column({ slug, name, known, count, children, footer, adding, onAdd }: {
       className={`flex max-h-full min-w-72 max-w-md flex-1 basis-72 flex-col rounded-window border bg-surface-2/60 transition-colors ${isOver ? 'border-accent bg-accent/8' : 'border-line'}`}>
       <header className="flex h-10 shrink-0 items-center gap-2 px-3">
         <StatusMark slug={slug} />
-        <h3 className="min-w-0 truncate text-sm font-semibold" title={known ? undefined : 'This status was removed from the project'}>{name}</h3>
+        <h3 className={`min-w-0 truncate ${LABEL}`} title={known ? undefined : 'This status was removed from the project'}>{name}</h3>
         <span className="rounded-full bg-surface px-1.5 text-xs tabular-nums text-muted">{count}</span>
         <span className="flex-1" />
         <IconButton label={`Add an item to ${name}`} onClick={onAdd} className="size-6.5"><PlusIcon /></IconButton>
@@ -340,7 +341,7 @@ function BoardPage({ entityId }: { entityId?: string | null }) {
         title={<>
           <OpenLink to={entityPath(project.entity_id)} className="truncate text-sm text-muted hover:text-fg hover:underline max-sm:hidden">{project.name}</OpenLink>
           <span className="text-muted max-sm:hidden" aria-hidden>/</span>
-          <h1 className="truncate text-base font-semibold tracking-tight">{board.name}</h1>
+          <h1 className="truncate text-base font-bold tracking-tight">{board.name}</h1>
         </>} />
       <BoardPane board={board} project={project} />
       </ItemPeeks>

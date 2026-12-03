@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { StrategyError, useStrategy, webPath, useHost, type Entity } from '@graphcore/react-kernel';
 
+/** A group or section label: the technical voice, for structure only (docs/APP_STYLING.md, Type). */
+export const LABEL = 'font-mono text-[11px] font-semibold uppercase tracking-[0.06em]';
+
 export const STACK = 'stacks.Stack';
 export const FOLDER = 'stacks.Folder';
 export const DOCUMENT = 'stacks.Document';
@@ -50,7 +53,7 @@ export function useOpenElsewhere(): { label: string; openElsewhere: (address: st
 
 type Kind = 'primary' | 'secondary' | 'ghost' | 'danger';
 const KIND: Record<Kind, string> = {
-  primary: 'bg-accent text-on-accent hover:bg-accent/90 shadow-xs',
+  primary: 'bg-fg text-on-fg hover:bg-fg/85 shadow-xs',
   secondary: 'border border-line bg-surface text-fg hover:bg-surface-2',
   ghost: 'text-muted hover:bg-surface-2 hover:text-fg',
   danger: 'bg-bad text-on-app hover:bg-bad/90',

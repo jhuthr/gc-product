@@ -17,6 +17,7 @@ import { ShareDialog } from './Share';
 import {
   BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, DocIcon, IconButton, Problem, STACK, ShareIcon, errorText,
   kernel, nameOf, useStrategy, type CommentEntity, type DocumentEntity,
+  LABEL,
 } from './shared';
 
 type Mode = 'preview' | 'edit';
@@ -124,7 +125,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
           </IconButton>
         )}
         <span className="flex-1" />
-        <span className="text-xs text-muted tabular-nums">Version {doc.version}</span>
+        <span className="font-mono text-[11px] text-muted tabular-nums">Version {doc.version}</span>
         {resolvedCount > 0 && (
           <button type="button" aria-pressed={state.showResolved} onClick={() => void update({ showResolved: !state.showResolved })}
             title={state.showResolved ? 'Hide resolved threads' : 'Show resolved threads'}
@@ -197,7 +198,7 @@ function Title({ doc }: { doc: DocumentEntity }) {
   };
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <h1 className="text-xl font-semibold tracking-tight">
+      <h1 className="text-xl font-bold tracking-tight">
         {draft === null ? (
           <button type="button" onClick={() => setDraft(doc.title)} title="Rename" className="rounded-control px-1 -ml-1 text-left hover:bg-surface-2">
             {doc.title || 'Untitled'}
@@ -329,7 +330,7 @@ export function Editor({ doc, onSelect }: { doc: DocumentEntity; onSelect: (pend
       )}
       <div className={merging ? 'grid gap-3 md:grid-cols-2' : ''}>
         <div className="flex flex-col gap-1">
-          {merging && <span className="text-xs font-medium text-muted">Your text (version {base})</span>}
+          {merging && <span className={`${LABEL} text-muted`}>Your text (version {base})</span>}
           <label htmlFor={`body-${doc.entity_id}`} className="sr-only">Body</label>
           <textarea
             id={`body-${doc.entity_id}`} ref={area} value={value.body} onKeyDown={onKeyDown} spellCheck
@@ -341,7 +342,7 @@ export function Editor({ doc, onSelect }: { doc: DocumentEntity; onSelect: (pend
         </div>
         {merging && (
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted">Saved by someone else (version {doc.version})</span>
+            <span className={`${LABEL} text-muted`}>Saved by someone else (version {doc.version})</span>
             <pre className="min-h-[65vh] overflow-auto whitespace-pre-wrap rounded-window border border-line bg-surface-2 px-8 py-7 font-mono text-sm leading-6">{doc.body}</pre>
           </div>
         )}
@@ -508,7 +509,7 @@ function ThreadCard({ thread, active, onFocus, detached = false }: { thread: Com
       className={`flex cursor-default flex-col gap-2.5 rounded-window border bg-surface p-3 text-sm shadow-xs transition-shadow ${active ? 'border-accent shadow-md ring-2 ring-accent/15' : 'border-line hover:shadow-sm'} ${thread.resolved ? 'opacity-70' : ''}`}>
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          {detached && <span className="text-[11px] font-medium uppercase tracking-wide text-warn">Text changed</span>}
+          {detached && <span className={`${LABEL} text-warn`}>Text changed</span>}
           {thread.anchor && <Quoted text={thread.anchor.quote} gone={detached} />}
         </div>
         <IconButton label={thread.resolved ? 'Reopen thread' : 'Resolve thread'} className={`-mr-1 -mt-1 ${thread.resolved ? 'text-good' : 'hover:text-good'}`}

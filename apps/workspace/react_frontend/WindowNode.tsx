@@ -8,7 +8,7 @@ import { CloseIcon, CollapseIcon, ExpandIcon } from './icons';
 import { rectOf, useCanvas, type WindowNode } from './controller';
 import { resizeRect, type Rect, type ResizeDirection } from './layout';
 import { useIsLive } from './live';
-import { useShell, type WindowEntity } from './shared';
+import { hueColorOf, useShell, useWindowApp, type WindowEntity } from './shared';
 import { WindowFrame } from './WindowFrame';
 
 const HANDLES: Array<{ name: string; dir: ResizeDirection; className: string }> = [
@@ -79,7 +79,7 @@ const quiet = (act: () => void) => (event: MouseEvent) => {
   act();
 };
 const swallow = (event: MouseEvent) => event.stopPropagation();
-const control = 'flex h-6 w-6 items-center justify-center rounded-control text-muted';
+const control = 'flex h-6 w-6 items-center justify-center rounded-control text-on-app/80 hover:bg-on-app/15 hover:text-on-app';
 
 /**
  * A window on the canvas. Only the focused window's app takes input: every
@@ -97,6 +97,8 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
     ? catalog?.deployments.find((d) => d.backend_id === backendId)?.handle ?? null
     : null;
   const name = win?.title || win?.path;
+  const app = useWindowApp(win);
+  const hue = hueColorOf(app);
 
   const openFromHere = useCallback((address: string) => canvas.open(address, undefined, id), [canvas, id]);
   const toggleFocus = useCallback(() => canvas.toggleFocus(id), [canvas, id]);
@@ -108,24 +110,33 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
     <div className="relative h-full w-full" data-testid="window" data-window={id} data-address={win ? addressOn(win.backend_id, win.path) : ''} data-focused={focused ? '' : undefined}>
       {!focused && <ResizeHandles id={id} />}
       <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-window bg-surface">
-        <div onPointerDown={raise} onDoubleClick={toggleFocus} data-testid="window-titlebar"
-          className={`gc-window-titlebar flex h-9 shrink-0 items-center gap-2 border-b border-line bg-surface-2 pl-3 pr-1.5 ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
-          <span data-testid="window-title" className="min-w-0 truncate text-xs font-medium text-fg">{name}</span>
-          {handle && <span className="shrink-0 rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">{handle}</span>}
+        <div onPointerDown={raise} onDoubleClick={toggleFocus} data-testid="window-titlebar" data-app={app?.appId ?? undefined} style={{ backgroundColor: hue }}
+          className={`gc-window-titlebar flex h-9 shrink-0 items-center gap-2 pl-2.5 pr-1.5 text-on-app ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
+          {app && (
+            <>
+              <span aria-hidden style={{ color: hue }} className="flex size-4 shrink-0 items-center justify-center rounded-[3px] bg-on-app text-[10px] font-extrabold leading-none">
+                {app.label.charAt(0).toUpperCase()}
+              </span>
+              <span data-testid="window-app" className="shrink-0 text-[11px] font-bold uppercase tracking-[0.06em]">{app.label}</span>
+              <span aria-hidden className="text-on-app/55">/</span>
+            </>
+          )}
+          <span data-testid="window-title" className={`min-w-0 truncate text-xs font-medium ${app ? 'text-on-app/85' : 'text-on-app'}`}>{name}</span>
+          {handle && <span className="shrink-0 rounded-full border border-on-app/35 px-1.5 text-[11px] leading-[18px] text-on-app/85">{handle}</span>}
           <span className="flex-1" />
           {focused && (
             <button type="button" data-testid="leave-focus" onClick={quiet(toggleFocus)} onDoubleClick={swallow}
-              className="nodrag flex h-6 shrink-0 items-center rounded-control border border-line bg-surface px-2 text-[11px] font-medium text-fg hover:bg-fg/5">
+              className="nodrag flex h-6 shrink-0 items-center rounded-control bg-on-app px-2 text-[11px] font-semibold text-fg hover:bg-on-app/90">
               Done
             </button>
           )}
           <span className="flex shrink-0 items-center">
             <button type="button" aria-label={focused ? 'Leave focus' : 'Focus window'} title={focused ? 'Leave focus' : 'Focus (or double-click the window)'}
-              data-testid="focus-window" onClick={quiet(toggleFocus)} onDoubleClick={swallow} className={`nodrag ${control} hover:bg-fg/8 hover:text-fg`}>
+              data-testid="focus-window" onClick={quiet(toggleFocus)} onDoubleClick={swallow} className={`nodrag ${control}`}>
               {focused ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
             </button>
             <button type="button" aria-label="Close window" title="Close" data-testid="close-window" onClick={quiet(() => canvas.close(id))} onDoubleClick={swallow}
-              className={`nodrag ${control} hover:bg-bad/13 hover:text-bad`}>
+              className={`nodrag ${control}`}>
               <CloseIcon size={14} />
             </button>
           </span>

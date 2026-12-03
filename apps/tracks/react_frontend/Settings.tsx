@@ -13,6 +13,7 @@ import { DeleteDialog } from './parts';
 import {
   Button, CheckIcon, ChevronIcon, FOCUS, Field, IconButton, Modal, PencilIcon, Pill, PlusIcon, Problem, TYPE_ICONS, TextArea, TextInput,
   TrashIcon, TypeGlyph, XIcon, errorText, useToast,
+  LABEL,
 } from './ui';
 
 type Kind = 'type' | 'artifact' | 'status';
@@ -84,7 +85,7 @@ function Section({ title, hint, action, children }: { title: string; hint?: stri
     <section aria-label={title} className="flex flex-col gap-2">
       <div className="flex items-end gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className={LABEL}>{title}</h2>
           {hint && <p className="text-xs text-muted">{hint}</p>}
         </div>
         {action}

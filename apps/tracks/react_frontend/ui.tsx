@@ -27,7 +27,7 @@ export const isConflict = (error: unknown): error is StrategyError =>
 
 type Kind = 'primary' | 'secondary' | 'ghost' | 'danger';
 const KIND: Record<Kind, string> = {
-  primary: 'bg-accent text-on-accent hover:bg-accent/90 shadow-xs',
+  primary: 'bg-fg text-on-fg hover:bg-fg/85 shadow-xs',
   secondary: 'border border-line bg-surface text-fg hover:bg-surface-2',
   ghost: 'text-muted hover:bg-surface-2 hover:text-fg',
   danger: 'bg-bad text-on-app hover:bg-bad/90',
@@ -331,7 +331,7 @@ export interface Tab<V extends string = string> { value: V; label: string; count
 
 const TAB = {
   // The underline is drawn inside the tab, so the row is exactly as tall as its tabs and never scrolls up and down.
-  underline: { tab: 'px-2.5 pb-2 pt-1.5', on: 'text-fg shadow-[inset_0_-2px_0_var(--color-accent)]', off: 'text-muted hover:text-fg' },
+  underline: { tab: 'px-2.5 pb-2 pt-1.5', on: 'font-semibold text-fg shadow-[inset_0_-3px_0_var(--color-accent)]', off: 'text-muted hover:text-fg' },
   pill: { tab: 'h-7.5 rounded-control px-2.5', on: 'bg-surface-2 text-fg', off: 'text-muted hover:bg-surface-2/60 hover:text-fg' },
 };
 
@@ -438,6 +438,9 @@ export function Markdown({ children, className = '' }: { children: string; class
   );
 }
 
+/** A group or section label: the technical voice, for structure only (docs/APP_STYLING.md, Type). */
+export const LABEL = 'font-mono text-[11px] font-semibold uppercase tracking-[0.06em]';
+
 /** A count that lines up in a column. */
 export const Count = ({ children }: { children: ReactNode }) =>
   <span className="rounded-full bg-surface-2 px-1.5 text-xs tabular-nums text-muted">{children}</span>;
@@ -445,7 +448,7 @@ export const Count = ({ children }: { children: ReactNode }) =>
 export function SectionTitle({ children, count, action }: { children: ReactNode; count?: number; action?: ReactNode }) {
   return (
     <div className="flex h-7 items-center gap-2">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{children}</h2>
+      <h2 className={`${LABEL} text-muted`}>{children}</h2>
       {count !== undefined && <Count>{count}</Count>}
       <span className="flex-1" />
       {action}

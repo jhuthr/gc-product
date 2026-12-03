@@ -29,7 +29,7 @@ export function RenderPage() {
         ) : read ? (
           <>
             <header className="flex items-baseline gap-3">
-              <h1 className="text-lg font-semibold tracking-tight">{read.title}</h1>
+              <h1 className="text-lg font-bold tracking-tight">{read.title}</h1>
               <span className="text-xs text-muted tabular-nums">Version {read.version}</span>
             </header>
             <div className="rounded-window border border-line bg-surface p-6">
