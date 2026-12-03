@@ -48,8 +48,8 @@ class AgentViewTests(TracksTestCase):
 
     async def test_the_inbox_sorts_reviews_into_its_three_sections(self):
         andrew, carl, _, _, _, story_id, artifact_id = await self.reviewable()
-        other = await self.artifact(andrew, story_id, type='tdd', title='Inbox design')
-        decided = await self.artifact(andrew, story_id, type='product_scope', title='Inbox scope')
+        other = await self.artifact(andrew, story_id, type='document', title='Inbox design')
+        decided = await self.artifact(andrew, story_id, type='pr', title='Inbox scope')
         await self.request_review(andrew, artifact_id, reviewer=carl.principal_entity_id)
         await self.request_review(andrew, other, reviewer=andrew.principal_entity_id)
         await self.decide(carl, await self.request_review(andrew, decided, reviewer=carl.principal_entity_id))
@@ -198,7 +198,7 @@ class AgentViewTests(TracksTestCase):
 
         child = await self.call_tool(andrew, story_id, 'create_work_item', {'title': 'Query', 'type': 'task'})
         attached = await self.call_tool(andrew, story_id, 'attach_artifact',
-                                        {'type': 'tdd', 'links': [epic_id], })
+                                        {'type': 'document', 'links': [epic_id], })
         thread = await self.call_tool(andrew, story_id, 'comment', {'body': 'Group by project?'})
         await self.call_tool(andrew, story_id, 'move', {'parent_id': project_id})
 
@@ -242,12 +242,12 @@ class AgentViewTests(TracksTestCase):
         andrew, _, _, _, epic_id, story_id, _ = await self.reviewable()
         await self.update(andrew, epic_id, description='The epic, in full.',
                           base_version=(await self.get_entity(andrew, epic_id)).version)
-        artifact_id = await self.artifact(andrew, story_id, type='tdd', links=[epic_id, PR, 'gc://elsewhere/9Zz'],
+        artifact_id = await self.artifact(andrew, story_id, type='document', links=[epic_id, PR, 'gc://elsewhere/9Zz'],
                                           title='Design')
 
         place = await self.open_place(andrew, artifact_id)
 
-        for expected in ('Artifact: Design', 'Type: TDD (`tdd`) · Review status: draft', story_id,
+        for expected in ('Artifact: Design', 'Type: Document (`document`) · Review status: draft', story_id,
                          'The epic, in full.', f'2. {PR}', '3. gc://elsewhere/9Zz: not available', 'Links (3)',
                          'Reviews (0)'):
             self.assertIn(expected, place.text)

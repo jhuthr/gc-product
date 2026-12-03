@@ -83,8 +83,8 @@ const control = 'flex h-6 w-6 items-center justify-center rounded-control text-m
 
 /**
  * A window on the canvas. Only the focused window's app takes input: every
- * other window sits under a transparent layer, so dragging and scrolling over
- * it move the canvas, and a double-click focuses it.
+ * other window sits under a transparent layer, so it drags from anywhere on
+ * it, scrolling over it moves the canvas, and a double-click focuses it.
  */
 export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<WindowNode>) {
   const win = useEntity(id) as WindowEntity | null;
@@ -142,7 +142,7 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
               </div>
             )}
           </div>
-          {!focused && <div className="absolute inset-0" data-testid="window-shield" onDoubleClick={() => canvas.enterFocus(id)} />}
+          {!focused && <div className="absolute inset-0 cursor-grab active:cursor-grabbing" data-testid="window-shield" onDoubleClick={() => canvas.enterFocus(id)} />}
         </div>
       </div>
     </div>

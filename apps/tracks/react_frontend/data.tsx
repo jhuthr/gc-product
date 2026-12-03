@@ -1,5 +1,5 @@
 // What Tracks' views read and how they write: vocabulary, people, review status and strategy runs.
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   OpenLink, StrategyRequests, entityPath, useEntities, useEntity, useEntityQuery, useWebSocketConsumer, type Entity,
   type StrategyRequest,
@@ -241,6 +241,28 @@ export function When({ at }: { at: string | null | undefined }) {
 }
 
 /** A link that whoever hosts the view opens: a window in a workspace, the page on its own. */
+/** Shows a work item over the page it was opened from. Null where there is no such page, and a link opens the item itself. */
+export const PeekContext = createContext<((itemId: string) => void) | null>(null);
+export const usePeek = () => useContext(PeekContext);
+
+/**
+ * A link to a work item. A plain click shows the item over this page when the page can (`PeekContext`);
+ * a modified click, or a page that cannot, opens it as any other link does.
+ */
+export function ItemLink({ id, children, className = '', title, tabIndex }: { id: string; children: ReactNode; className?: string; title?: string; tabIndex?: number }) {
+  const peek = usePeek();
+  return (
+    <OpenLink to={entityPath(id)} title={title} tabIndex={tabIndex} className={className}
+      onClick={(event) => {
+        if (!peek || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        peek(id);
+      }}>
+      {children}
+    </OpenLink>
+  );
+}
+
 export function EntityLink({ id, children, className = '', title }: { id: string; children: ReactNode; className?: string; title?: string }) {
   return (
     <OpenLink to={entityPath(id)} title={title}

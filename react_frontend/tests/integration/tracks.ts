@@ -85,3 +85,12 @@ export const dialog = (page: Page, title: string | RegExp) => page.getByRole('di
 /** A choice in an open picker or menu. */
 export const option = (page: Page, name: string) => page.getByRole('option', { name, exact: true });
 export const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
+
+/** A project's settings, reached from its menu; they are a page of the project and not one of its tabs. */
+export async function openSettings(page: Page) {
+  await page.getByRole('button', { name: 'More for this project' }).click();
+  await menuItem(page, 'Settings').click();
+  const settings = page.getByRole('region', { name: 'settings' });
+  await expect(settings).toBeVisible();
+  return settings;
+}

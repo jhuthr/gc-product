@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { another, dialog, does, openTracks, option, pathOf, project, REVIEWER, share, workItem } from './tracks';
-import { focusWindow, frameOf, openWorkspace, resetWorkspaces, runStrategy, windowIds, windows } from './workspace';
+import { focusWindow, frameOf, leaveFocus, openWorkspace, resetWorkspaces, runStrategy, windowIds, windows } from './workspace';
 
 // Tracks beside the rest of gc: in a workspace window, with another app's entity inside it, and live between sessions.
 
@@ -22,18 +22,35 @@ test('Tracks opens in a workspace window under its hue, and work is done there',
   const focused = () => page.frameLocator('[data-window][data-focused] iframe');
   await frameOf(page, window).getByRole('list', { name: 'My projects' }).getByRole('link', { name: /Spec: in a window/ }).click();
   await expect(windows(page)).toHaveCount(2);
+  const outline = (await windowIds(page)).find((other) => other !== window)!;
   await focused().getByRole('button', { name: 'New item' }).first().click();
   await focused().getByLabel('Title of the new item').fill('Made in a window');
   await focused().getByLabel('Title of the new item').press('Enter');
   const made = focused().getByRole('treeitem', { name: 'Made in a window' }).first();
   await expect(made).toBeVisible();
 
+  // An item opens in a dialog over the outline, in the same window, and work is done there.
   await made.getByRole('link', { name: 'Made in a window' }).click();
-  await expect(windows(page)).toHaveCount(3);
-  await expect(focused().getByRole('heading', { name: 'Made in a window' })).toBeVisible();
-  await focused().getByRole('button', { name: 'Status of Made in a window' }).click();
+  const item = focused().getByRole('dialog', { name: 'Made in a window' });
+  await expect(item).toBeVisible();
+  await expect(windows(page)).toHaveCount(2);
+  await item.getByRole('button', { name: 'Status of Made in a window' }).click();
   await focused().getByRole('option', { name: 'Started', exact: true }).click();
-  await expect(focused().getByRole('button', { name: 'Status of Made in a window' })).toContainText('Started');
+  await expect(item.getByRole('button', { name: 'Status of Made in a window' })).toContainText('Started');
+
+  // From the dialog it opens in a window of its own, which gc brings forward.
+  await item.getByRole('button', { name: 'Open in new window' }).click();
+  await expect(windows(page)).toHaveCount(3);
+  await expect(focused().getByRole('heading', { name: 'Made in a window', level: 1 })).toBeVisible();
+  await expect(focused().getByRole('dialog')).toHaveCount(0);
+
+  // Asked for again from the outline's menu, the item's own window is shown; a second is not made.
+  await leaveFocus(page);
+  await focusWindow(page, outline);
+  await frameOf(page, outline).getByRole('treeitem', { name: 'Made in a window' }).first().getByRole('button', { name: /^More/ }).click();
+  await frameOf(page, outline).getByRole('menuitem', { name: 'Open in new window' }).click();
+  await expect(windows(page)).toHaveCount(3);
+  await expect(focused().getByRole('heading', { name: 'Made in a window', level: 1 })).toBeVisible();
   await does(page, 'DeleteEntity', id);
   await resetWorkspaces(page);
 });
@@ -51,13 +68,15 @@ test('a Stacks document is attached by its address and read inside the artifact'
   await attach.getByLabel('Link to add').fill(new URL(pathOf(document), page.url()).href);
   await attach.getByRole('button', { name: 'Add link' }).click();
   await attach.getByRole('button', { name: 'Artifact type' }).click();
-  await option(page, 'Product Scope').click();
+  await option(page, 'Document').click();
   await attach.getByRole('button', { name: 'Attach', exact: true }).click();
 
   // With no title given, the artifact is named after the document.
   await page.getByRole('region', { name: 'Artifacts' }).getByRole('link', { name: 'Checkout scope' }).click();
-  await expect(page.getByRole('heading', { name: 'Checkout scope', level: 1 })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: 'Checkout scope', level: 1 })).toBeVisible();
   const links = page.getByRole('region', { name: /^Links?$/ });
+  // The document is shown as Stacks shows it: under its own title, with its Read and Edit switch.
+  await expect(links.getByRole('heading', { name: 'Checkout scope', level: 1 })).toBeVisible();
   await expect(links.getByRole('heading', { name: 'Scope', exact: true })).toBeVisible();
   await expect(links.locator('strong').filter({ hasText: 'one' })).toBeVisible();
   await does(page, 'DeleteEntity', stack);

@@ -1,7 +1,7 @@
 // Pieces several Tracks views share: the page header, dialogs, shortcuts and the people picker.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AccessPanel, EntityPicker, OpenLink, useAccess, useAuth, useEntities, useWebSocketConsumer, type Entity, type StrategyRequest,
+  AccessPanel, EntityPicker, OpenLink, useAccess, useAuth, useEntities, useHost, useWebSocketConsumer, webPath, type Entity, type StrategyRequest,
 } from '@graphcore/react-kernel';
 
 import { Avatar, kernel, useAct, usePersonName } from './data';
@@ -21,9 +21,20 @@ function AccountMenu() {
   );
 }
 
-/** The bar at the top of every Tracks page: where you are, the page's own actions, the inbox and the user. */
-export function PageHeader({ back, title, children, inboxCount }: {
-  back?: { to: string; label: string } | null; title: ReactNode; children?: ReactNode; inboxCount?: number;
+/** Opens an address beside this one: a new window in a workspace, a new tab on its own. */
+export function useOpenElsewhere(): { label: string; openElsewhere: (address: string) => void } {
+  const { hosted, open } = useHost();
+  return hosted
+    ? { label: 'Open in new window', openElsewhere: (address) => void open(address) }
+    : { label: 'Open in new tab', openElsewhere: (address) => void window.open(webPath(address), '_blank', 'noopener') };
+}
+
+/**
+ * The one bar at the top of every Tracks page: where you are, the page's sections when it has them (`tabs`),
+ * the page's own actions, the inbox and the user.
+ */
+export function PageHeader({ back, title, tabs, children, inboxCount }: {
+  back?: { to: string; label: string } | null; title: ReactNode; tabs?: ReactNode; children?: ReactNode; inboxCount?: number;
 }) {
   return (
     <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-3 py-1.5">
@@ -35,7 +46,8 @@ export function PageHeader({ back, title, children, inboxCount }: {
       ) : (
         <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent"><TracksIcon /></span>
       )}
-      <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
+      <div className={`flex min-w-0 items-center gap-2 ${tabs ? 'max-w-[40%] shrink' : 'flex-1'}`}>{title}</div>
+      {tabs && <><span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />{tabs}<span className="flex-1" /></>}
       {children}
       <OpenLink to="/tracks/inbox" title="Review inbox" aria-label={inboxCount ? `Inbox, ${inboxCount} waiting for your review` : 'Inbox'}
         className="relative inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-control px-2 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">

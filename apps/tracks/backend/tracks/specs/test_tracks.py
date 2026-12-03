@@ -40,7 +40,7 @@ async def _(t: TracksDsl):
     web = await ana.creates_a_project('Website')
     epic = await ana.creates('epic', 'Checkout', inside=web)
     story = await ana.creates('story', 'Pay by card', inside=epic)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
     thread = await ana.comments_on(story, 'Which cards?')
 
     await ana.deletes(web)
@@ -129,7 +129,7 @@ async def _(t: TracksDsl):
     web = await ana.creates_a_project('Website')
 
     assert await ana.offered(web, 'work item type') == ['epic', 'feature', 'story', 'task', 'bug']
-    assert {'tdd', 'product_scope', 'pr'} <= set(await ana.offered(web, 'artifact type'))
+    assert {'document', 'pr'} <= set(await ana.offered(web, 'artifact type'))
     epic = await ana.built_in('work item type', 'epic')
     assert refused(await ana.tries('UpdateWorkItemType', epic['entity_id'], name='Saga'))
     assert refused(await ana.tries('DeleteType', epic['entity_id']))
@@ -262,7 +262,7 @@ async def _(t: TracksDsl):
     notes = await ana.creates('task', 'Research notes', inside=web)
 
     pull = await ana.attaches(story, 'pr', [PULL_REQUEST, notes], title='Card form')
-    named_by_link = await ana.attaches(story, 'tdd', [notes])
+    named_by_link = await ana.attaches(story, 'document', [notes])
 
     shown = await ana.reads(pull)
     assert (shown['title'], shown['type'], shown['links']) == ('Card form', 'pr', [PULL_REQUEST, notes])
@@ -277,11 +277,11 @@ async def _(t: TracksDsl):
     web = await ana.creates_a_project('Website')
     story = await ana.creates('story', 'Pay by card', inside=web)
 
-    assert refused(await ana.tries('AttachArtifact', story, type='tdd', links=[]))
-    assert refused(await ana.tries('AttachArtifact', story, type='tdd', links=['http://insecure.example.com']))
-    assert refused(await ana.tries('AttachArtifact', story, type='tdd', links=[PULL_REQUEST]))
+    assert refused(await ana.tries('AttachArtifact', story, type='document', links=[]))
+    assert refused(await ana.tries('AttachArtifact', story, type='document', links=['http://insecure.example.com']))
+    assert refused(await ana.tries('AttachArtifact', story, type='document', links=[PULL_REQUEST]))
     assert refused(await ana.tries('AttachArtifact', story, type='memo', links=[PULL_REQUEST], title='Memo'))
-    assert refused(await ana.tries('AttachArtifact', web, type='tdd', links=[PULL_REQUEST], title='Loose'))
+    assert refused(await ana.tries('AttachArtifact', web, type='document', links=[PULL_REQUEST], title='Loose'))
     assert await ana.pipeline(web) == {}
 
 
@@ -292,8 +292,8 @@ async def _(t: TracksDsl):
     story = await ana.creates('story', 'Pay by card', inside=web)
     elsewhere = 'gc://zzzzzzzzzz/abcdefghjkmn'
 
-    untitled = await ana.tries('AttachArtifact', story, type='tdd', links=[elsewhere])
-    titled = await ana.tries('AttachArtifact', story, type='tdd', links=[elsewhere], title='Partner spec')
+    untitled = await ana.tries('AttachArtifact', story, type='document', links=[elsewhere])
+    titled = await ana.tries('AttachArtifact', story, type='document', links=[elsewhere], title='Partner spec')
 
     assert refused(untitled, 'invalid_request'), untitled
     assert titled['status'] == 'succeeded', titled
@@ -308,7 +308,7 @@ async def _(t: TracksDsl):
     web = await ana.creates_a_project('Website')
     await ana.shares(web, with_=rob, as_='editor')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
 
     first = await ana.requests_review(spec, of=rob)
     in_review = await ana.status_of(spec)
@@ -332,7 +332,7 @@ async def _(t: TracksDsl):
     await ana.shares(web, with_=rob, as_='editor')
     await ana.shares(web, with_=sue, as_='editor')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
 
     first = await ana.requests_review(spec, of=rob)
     again = await ana.requests_review(spec, of=sue)
@@ -348,8 +348,8 @@ async def _(t: TracksDsl):
     web = await ana.creates_a_project('Website')
     await ana.shares(web, with_=vic, as_='viewer')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
-    design = await ana.attaches(story, 'product_scope', [PULL_REQUEST], title='Card payments scope')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
+    design = await ana.attaches(story, 'pr', [PULL_REQUEST], title='Card payments scope')
     mine = await ana.attaches(story, 'pr', [PULL_REQUEST], title='Card payments PR')
     asked = await ana.requests_review(spec, of=vic)
     await ana.requests_review(design, of=vic)
@@ -374,7 +374,7 @@ async def _(t: TracksDsl):
     ana = t.as_('Ana')
     web = await ana.creates_a_project('Website')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
     await ana.requests_review(spec)
 
     done = await ana.sets(story, status='completed')
@@ -393,9 +393,9 @@ async def _(t: TracksDsl):
         await ana.shares(project, with_=rob, as_='editor')
     story = await ana.creates('story', 'Pay by card', inside=web)
     screen = await ana.creates('story', 'Sign-in screen', inside=app)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
-    design = await ana.attaches(screen, 'product_scope', [PULL_REQUEST], title='Sign-in design')
-    mock = await ana.attaches(screen, 'product_scope', [PULL_REQUEST], title='Onboarding mock')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
+    design = await ana.attaches(screen, 'pr', [PULL_REQUEST], title='Sign-in design')
+    mock = await ana.attaches(screen, 'pr', [PULL_REQUEST], title='Onboarding mock')
     await ana.requests_review(spec, of=rob)
     await ana.requests_review(design, of=rob)
     decided = await ana.requests_review(mock, of=rob)
@@ -415,7 +415,7 @@ async def _(t: TracksDsl):
     web = await ana.creates_a_project('Website')
     await ana.shares(web, with_=rob, as_='editor')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [story], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [story], title='Card payments spec')
     await ana.requests_review(spec, of=rob)
 
     inbox = await rob.agent_opens('/tracks/inbox')
@@ -438,8 +438,8 @@ async def _(t: TracksDsl):
     await ana.shares(web, with_=rob, as_='editor')
     story = await ana.creates('story', 'Pay by card', inside=web)
     task = await ana.creates('task', 'Add the card form', inside=story)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Spec')
-    design = await ana.attaches(story, 'product_scope', [PULL_REQUEST], title='Design')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Spec')
+    design = await ana.attaches(story, 'pr', [PULL_REQUEST], title='Design')
     await ana.attaches(task, 'pr', [PULL_REQUEST], title='Pull request')
 
     await rob.approves(await ana.requests_review(spec, of=rob))
@@ -457,7 +457,7 @@ async def _(t: TracksDsl):
     await ana.shares(app, with_=ben, as_='viewer')
     epic = await ana.creates('epic', 'Checkout', inside=web)
     story = await ana.creates('story', 'Pay by card', inside=epic)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
     assert not await ben.can_read(story)
 
     moved = await ana.moves(epic, into=app)
@@ -493,7 +493,7 @@ async def _(t: TracksDsl):
     ana, vic, eve = t.as_('Ana'), t.as_('Vic'), t.as_('Eve')
     web = await ana.creates_a_project('Website')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
 
     await ana.shares(web, with_=vic, as_='viewer')
     await ana.shares(web, with_=eve, as_='editor')
@@ -513,7 +513,7 @@ async def _(t: TracksDsl):
     ana, ben = t.as_('Ana'), t.as_('Ben')
     web = await ana.creates_a_project('Website')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
     board = await ana.creates_a_board(web, 'Delivery')
 
     for inside in (story, spec, board):
@@ -549,7 +549,7 @@ async def _(t: TracksDsl):
     await ana.shares(web, with_=rob, as_='editor')
     await ana.shares(web, with_=sue, as_='editor')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
     review = await ana.requests_review(spec, of=rob)
 
     approve, change = await asyncio.gather(rob.approves(review), sue.requests_changes(review, note='Cover refunds'))
@@ -588,7 +588,7 @@ async def _(t: TracksDsl):
     ana, ben = t.as_('Ana'), t.as_('Ben')
     web = await ana.creates_a_project('Website')
     story = await ana.creates('story', 'Pay by card', inside=web)
-    spec = await ana.attaches(story, 'tdd', [PULL_REQUEST], title='Card payments spec')
+    spec = await ana.attaches(story, 'document', [PULL_REQUEST], title='Card payments spec')
 
     await ana.comments_on(spec, 'Section 2 needs numbers.')
 
@@ -633,7 +633,7 @@ async def _(t: TracksDsl):
     made = await ana.agent_calls(web, 'create_work_item', title='Write the launch post', type='story')
     [story] = [i['entity_id'] for i in await ana.find('tracks.WorkItem', parent_id=web)]
     await ana.agent_calls(story, 'update_work_item', status='started')
-    attached = await ana.agent_calls(story, 'attach_artifact', type='tdd', links=[PULL_REQUEST], title='Launch post draft')
+    attached = await ana.agent_calls(story, 'attach_artifact', type='document', links=[PULL_REQUEST], title='Launch post draft')
     assert 'refused' not in attached, attached
     [draft] = [a['entity_id'] for a in await ana.find('tracks.Artifact', parent_id=story)]
     await ana.agent_calls(draft, 'request_review', reviewer=await rob.entity_id())

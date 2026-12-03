@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { Node, ReactFlowInstance, Viewport } from '@xyflow/react';
 import { StrategyRequests } from '@graphcore/react-kernel';
 
+import { canonicalAddress } from './addresses';
 import { CanvasState } from './canvasState';
 import { WorkspaceStrategies } from './generated/strategies';
 import {
@@ -45,13 +46,22 @@ interface Parts {
   live: LiveWindows;
   container: () => HTMLElement | null;
   run: Run;
+  /** This deployment's backend id, once known: an address that names no deployment is on it. */
+  home: () => string | null;
+}
+
+/** A window as the canvas needs to know it apart from where it sits: what it shows, and how high it is. */
+export interface PlacedWindow {
+  id: string;
+  address: string;
+  z: number;
 }
 
 /**
  * Everything the canvas can be asked to do. Made once per canvas, so handing
  * it to a window never re-renders the window.
  */
-export function createController({ workspaceId, flow, state, live, container, run }: Parts) {
+export function createController({ workspaceId, flow, state, live, container, run, home }: Parts) {
   // The camera to return to when focus ends.
   let before: Viewport | null = null;
   // The window navigate was entered from, opened again by ⌃Space when no other is highlighted.
@@ -59,10 +69,14 @@ export function createController({ workspaceId, flow, state, live, container, ru
   // The zoom chosen with + / − in navigate, used the next time it is entered from focus.
   let navigateZoom: number | null = null;
   let animating: ReturnType<typeof setTimeout> | undefined;
+  let placed: PlacedWindow[] = [];
+  // Windows being opened, by address, so a second ask for one joins the first.
+  const opening = new Map<string, Promise<string>>();
 
   const entries = (): RectEntry[] => flow.getNodes().map((n) => ({ id: n.id, rect: rectOf(n) }));
   const rectFor = (id: string) => entries().find((e) => e.id === id)?.rect;
-  const selectedId = () => flow.getNodes().find((n) => n.selected)?.id ?? null;
+  const selectedIds = () => flow.getNodes().filter((n) => n.selected).map((n) => n.id);
+  const selectedId = () => selectedIds()[0] ?? null;
   const size = () => ({ width: container()?.clientWidth ?? 0, height: container()?.clientHeight ?? 0 });
 
   /** Lets window sizes move with the camera for one animation; a resize by hand must not lag. */
@@ -198,12 +212,34 @@ export function createController({ workspaceId, flow, state, live, container, ru
     void flow.zoomTo(zoom, { duration: ANIM_MS });
   };
 
+  /** The window already showing `address`, the highest when several do. */
+  const windowAt = (address: string): string | null => {
+    const at = canonicalAddress(address, home());
+    const found = placed.filter((w) => canonicalAddress(w.address, home()) === at && flow.getNode(w.id));
+    return found.sort((a, b) => b.z - a.z)[0]?.id ?? null;
+  };
+
   /**
-   * Opens a window where there is room: beside the window it was opened from,
-   * else in the middle of the view. Opened from the focused window, it takes
-   * focus.
+   * Shows `address` in a window. One that already shows it is focused, and no
+   * second one is made. Otherwise a window opens where there is room: beside
+   * the window it was opened from, else in the middle of the view; opened from
+   * the focused window, it takes focus.
    */
   const open = async (address: string, title?: string, originId?: string): Promise<string> => {
+    const existing = windowAt(address);
+    if (existing) {
+      enterFocus(existing);
+      return existing;
+    }
+    const at = canonicalAddress(address, home());
+    const underway = opening.get(at);
+    if (underway) return underway;
+    const made = openNew(address, title, originId).finally(() => opening.delete(at));
+    opening.set(at, made);
+    return made;
+  };
+
+  const openNew = async (address: string, title?: string, originId?: string): Promise<string> => {
     const all = entries();
     const origin = originId ? all.find((e) => e.id === originId)?.rect : undefined;
     const obstacles = [...all.map((e) => e.rect), ...state.get().ghosts.map((g) => g.rect)];
@@ -233,21 +269,29 @@ export function createController({ workspaceId, flow, state, live, container, ru
     run(StrategyRequests.deleteEntity(id)).catch(() => undefined);
   };
 
+  /** Takes the selected windows off the canvas. What they showed is untouched. */
+  const closeSelected = (): boolean => {
+    const ids = selectedIds();
+    ids.forEach(close);
+    return ids.length > 0;
+  };
+
   const moved = (id: string, to: Partial<Rect>) => {
     run(WorkspaceStrategies.moveWindow(id, to)).catch(() => undefined);
   };
 
   /** The windows on the canvas changed: a focused window that is gone ends focus. */
-  const windowsChanged = (ids: Set<string>) => {
+  const windowsChanged = (windows: PlacedWindow[]) => {
+    placed = windows;
     const id = state.get().focusedId;
-    if (!id || ids.has(id)) return;
+    if (!id || windows.some((w) => w.id === id)) return;
     state.set({ focusedId: null });
     if (before) void flow.setViewport(before, { duration: ANIM_MS });
   };
 
   return {
     workspaceId, state, live, entries, select, raise, enterFocus, exitFocus, leaveNavigate, toggleNavigate, move, zoomBy,
-    open, close, moved, windowsChanged,
+    open, close, closeSelected, moved, windowsChanged,
     toggleFocus: (id: string) => (state.get().focusedId === id ? exitFocus() : enterFocus(id)),
     openSelected: () => {
       const id = selectedId();

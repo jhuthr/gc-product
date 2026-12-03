@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressOn, backendOf, webUrlOf } from '../addresses';
+import { addressOn, backendOf, canonicalAddress, webUrlOf } from '../addresses';
 
 const deployments = [
   { backend_id: 'z9xs2xn2a7', handle: 'gc', web_url: 'https://gc.test', home: true, available: true },
@@ -26,5 +26,17 @@ describe('the frame edge', () => {
     expect(addressOn('m0ck000001', '/e/m0ck000001/abcdefghjkmn')).toBe('gc://m0ck000001/abcdefghjkmn');
     expect(addressOn('m0ck000001', '/e/z9xs2xn2a7/abcdefghjkmn')).toBe('/c/m0ck000001/e/z9xs2xn2a7/abcdefghjkmn');
     expect(backendOf('gc://z9xs2xn2a7/abcdefghjkmn')).toBe('z9xs2xn2a7');
+  });
+
+  it('spells one place one way, however it was written', () => {
+    const home = 'z9xs2xn2a7';
+    expect(canonicalAddress('/tracks', home)).toBe('/c/z9xs2xn2a7/tracks');
+    expect(canonicalAddress('/c/z9xs2xn2a7/tracks/', home)).toBe('/c/z9xs2xn2a7/tracks');
+    expect(canonicalAddress('/c/m0ck000001/notes/1', home)).toBe('/c/m0ck000001/notes/1');
+    expect(canonicalAddress('/c/m0ck000001', home)).toBe('/c/m0ck000001');
+    expect(canonicalAddress('/e/z9xs2xn2a7/abcdefghjkmn', home)).toBe('gc://z9xs2xn2a7/abcdefghjkmn');
+    expect(canonicalAddress('gc://z9xs2xn2a7/abcdefghjkmn', home)).toBe('gc://z9xs2xn2a7/abcdefghjkmn');
+    // Before the catalog has named this deployment, a bare path is compared as it is.
+    expect(canonicalAddress('/tracks/', null)).toBe('/tracks');
   });
 });

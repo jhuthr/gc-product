@@ -6,9 +6,9 @@ import {
 } from '@graphcore/react-kernel';
 
 import { EmbeddedContext } from './ArtifactView';
-import { ArtifactTypeBadge, Avatar, TypeBadge, When, usePersonName, useVocabularies } from './data';
+import { When, usePersonName, useVocabularies } from './data';
 import {
-  PROJECT, REVIEW, buildInbox, usable, type ArtifactEntity, type InboxRow, type ProjectEntity, type ReviewEntity, type WorkItemEntity,
+  PROJECT, REVIEW, buildInbox, humanize, usable, type ArtifactEntity, type InboxRow, type ProjectEntity, type ReviewEntity,
 } from './model';
 import { PageHeader } from './parts';
 import { AppRoot, BackIcon, Button, ChevronIcon, Count, EmptyState, InboxIcon, Pill } from './ui';
@@ -46,8 +46,11 @@ function Inbox() {
   const inbox = buildInbox(reviews, artifacts, me);
   const lists: [ListKey, InboxRow[]][] = [['needs', inbox.needsMyReview], ['waiting', inbox.waitingOnOthers], ['decided', inbox.recentlyDecided]];
   const every = lists.flatMap(([, rows]) => rows);
-  const selected = every.find(({ review }) => review.entity_id === state.selected) ?? null;
-  const nothing = every.length === 0;
+  // The selection is kept as a review, and what it selects is that review's artifact. A newer review takes the
+  // artifact's row, and for a moment the artifact has no row at all; it stays open beside the list through both.
+  const chosen = reviews.find((review) => review.entity_id === state.selected)?.parent_id;
+  const selected = chosen && usable(byId.get(chosen)) ? chosen : null;
+  const nothing = every.length === 0 && !selected;
 
   return (
     <AppRoot className="flex h-full flex-col bg-canvas text-fg">
@@ -76,7 +79,7 @@ function Inbox() {
                   {!collapsed && (rows.length === 0 ? <p className="px-3 py-3 text-sm text-muted">{EMPTY[key]}</p> : (
                     <ul>
                       {rows.map((row) => (
-                        <Row key={row.review.entity_id} row={row} list={key} byId={byId} me={me} selected={row.review.entity_id === state.selected && (state.list ?? key) === key}
+                        <Row key={row.review.entity_id} row={row} list={key} byId={byId} me={me} selected={row.artifact.entity_id === selected}
                           onSelect={() => void update({ selected: row.review.entity_id, list: key })} />
                       ))}
                     </ul>
@@ -94,7 +97,7 @@ function Inbox() {
                 <div className="min-h-0 flex-1">
                   <EmbeddedContext.Provider value>
                     <Loading fallback={<div className="mx-auto flex max-w-4xl flex-col gap-4 p-8"><SkeletonCard lines={4} /></div>}>
-                      <EntityView key={selected.artifact.entity_id} entityId={selected.artifact.entity_id} className="h-full" />
+                      <EntityView key={selected} entityId={selected} className="h-full" />
                     </Loading>
                   </EmbeddedContext.Provider>
                 </div>
@@ -116,33 +119,25 @@ function Row({ row, list, byId, me, selected, onSelect }: {
   const vocabularies = useVocabularies();
   const ancestors = (review.ancestor_ids ?? []).map((id) => byId.get(id)).filter(Boolean);
   const project = ancestors.find((entity) => entity!.entity_type_id === PROJECT) as ProjectEntity | undefined;
-  const item = byId.get(artifact.parent_id ?? '') as WorkItemEntity | undefined;
-  const chain = review.ancestor_ids ?? [];
-  const top = project ? byId.get(chain[chain.indexOf(project.entity_id) + 1] ?? '') as WorkItemEntity | undefined : undefined;
   const vocabulary = vocabularies.of(project?.entity_id);
   const who = list === 'decided' ? review.decided_by : list === 'needs' ? review.requested_by : review.decision ? review.requested_by : review.reviewer;
   const name = usePersonName(who, me);
   const what = list === 'decided' ? (review.decision === 'approved' ? `${name} approved` : `${name} requested changes`)
     : list === 'needs' ? `${name} asked` : review.decision ? `You asked ${name} for changes` : `Waiting on ${name}`;
+  // Two lines and no more: what it is, then where it is from and what it waits on. The artifact beside the list says the rest.
   return (
     <li>
       <button type="button" onClick={onSelect} aria-current={selected || undefined}
-        className={`flex w-full flex-col gap-1.5 border-b border-line-soft px-3 py-2.5 text-left outline-none last:border-b-0 hover:bg-surface-2/70 focus-visible:bg-surface-2 ${selected ? 'bg-accent/10 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}>
+        className={`flex w-full flex-col gap-1 border-b border-line-soft px-3 py-2.5 text-left outline-none last:border-b-0 hover:bg-surface-2/70 focus-visible:bg-surface-2 ${selected ? 'bg-accent/10 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}>
         <span className="flex min-w-0 items-center gap-2">
-          <ArtifactTypeBadge slug={artifact.type} vocabulary={vocabulary} />
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{artifact.title || 'Untitled artifact'}</span>
           {list === 'decided' && <Pill tone={review.decision === 'approved' ? 'good' : undefined}>{review.decision === 'approved' ? 'Approved' : 'Changes'}</Pill>}
+          <span className="shrink-0 text-xs text-muted"><When at={list === 'decided' ? review.decided_at : review.requested_at} /></span>
         </span>
-        {usable(item) && (
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-            <TypeBadge slug={item.type} vocabulary={vocabulary} compact /><span className="min-w-0 truncate text-fg">{item.title}</span>
-            {usable(top) && top.entity_id !== item.entity_id && <span className="min-w-0 shrink truncate">in {top.title}</span>}
-            {usable(project) && <><span aria-hidden>·</span><span className="min-w-0 shrink-[2] truncate">{project.name}</span></>}
-          </span>
-        )}
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-          <Avatar id={who} size="sm" /><span className="min-w-0 truncate">{what}</span>
-          <span aria-hidden>·</span><When at={list === 'decided' ? review.decided_at : review.requested_at} />
+          <span className="shrink-0">{vocabulary.artifactType(artifact.type)?.name ?? humanize(artifact.type)}</span>
+          {usable(project) && <><span aria-hidden>·</span><span className="min-w-0 shrink-[2] truncate">{project.name}</span></>}
+          <span aria-hidden>·</span><span className="min-w-0 truncate">{what}</span>
         </span>
       </button>
     </li>

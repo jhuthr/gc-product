@@ -19,10 +19,22 @@ export function isLeader(event: KeyboardEvent): boolean {
 /** The leader as the bridge names it: a framed app sends it to the host (`gc/notifications/key`) instead of keeping it. */
 export const HOST_KEYS = [{ code: LEADER.code, ctrl: true, meta: false, alt: false, shift: false }];
 
+const isDelete = (event: KeyboardEvent) =>
+  (event.key === 'Backspace' || event.key === 'Delete') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat;
+
+/** Whether a key pressed at `target` is the canvas's: nothing has focus, or the canvas itself does, and it is no field. */
+function onCanvas(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.matches('input, textarea, select')) return false;
+  return target === document.body || !!target.closest('.react-flow');
+}
+
 /**
  * ⌃Space moves between modes from anywhere on the page; inside a window, the
- * framed app forwards it over the bridge. In navigate the canvas owns the
- * arrows, Enter, Esc, + and −; in every other mode no other key is touched.
+ * framed app forwards it over the bridge. Outside focus, Backspace or Delete
+ * closes the selected windows, and a window's frame is never left holding the
+ * keyboard. In navigate the canvas also owns the arrows, Enter, Esc, + and −;
+ * in every other mode no other key is touched.
  */
 export function useCanvasKeyboard(canvas: CanvasController): void {
   useEffect(() => {
@@ -33,6 +45,10 @@ export function useCanvasKeyboard(canvas: CanvasController): void {
         act();
       };
       if (isLeader(event)) return consume(() => event.repeat || canvas.toggleNavigate());
+      if (isDelete(event) && canvas.state.mode !== 'focus' && onCanvas(event.target)) {
+        if (canvas.closeSelected()) consume(() => undefined);
+        return undefined;
+      }
       if (canvas.state.mode !== 'navigate' || event.ctrlKey || event.metaKey || event.altKey) return undefined;
       const dir = ARROWS[event.key];
       if (dir) return consume(() => canvas.move(dir));
@@ -42,7 +58,23 @@ export function useCanvasKeyboard(canvas: CanvasController): void {
       if (event.key === '-' || event.key === '_') return consume(() => canvas.zoomBy(-1, true));
       return undefined;
     };
+    // Outside focus the canvas owns the keyboard. An app that takes it for its frame, as a page does when it loads,
+    // gives it back; otherwise Shift, ⌘ and Delete go to that app and the canvas never hears them.
+    let reclaiming: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(reclaiming);
+      // The frame is the active element only once the window's blur has been handled.
+      reclaiming = setTimeout(() => {
+        const active = document.activeElement;
+        if (canvas.state.mode !== 'focus' && active instanceof HTMLIFrameElement && active.closest('.react-flow')) active.blur();
+      });
+    };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('blur', onBlur);
+      clearTimeout(reclaiming);
+    };
   }, [canvas]);
 }

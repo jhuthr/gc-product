@@ -110,7 +110,7 @@ describe('the review inbox', () => {
       [artifact('a1', 'r1'), artifact('a2', 'r2')],
     );
     expect(built.waiting).toEqual(['r1', 'r2']);
-    expect(built.decided).toEqual(['r2']);
+    expect(built.decided).toEqual([]);
   });
 
   it('shows a review I asked of myself once, where I act on it', () => {
@@ -130,11 +130,31 @@ describe('the review inbox', () => {
     const approved = review('r1', 'a1', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-09T00:00:00Z' });
     const built = inbox(
       [approved, approved,
-        review('r2', 'a1', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-10T00:00:00Z' }),
-        review('r3', 'a1', { decision: 'approved', decided_by: OTHER, decided_at: '2026-05-01T00:00:00Z' })],
-      [artifact('a1', 'r2')],
+        review('r2', 'a2', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-10T00:00:00Z' }),
+        review('r3', 'a3', { decision: 'approved', decided_by: OTHER, decided_at: '2026-05-01T00:00:00Z' })],
+      [artifact('a1', 'r1'), artifact('a2', 'r2'), artifact('a3', 'r3')],
     );
     expect(built.decided).toEqual(['r2', 'r1']);
+  });
+
+  it('lists an artifact once: a decision a later review replaced is not recently decided', () => {
+    const before = review('r1', 'a1', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-09T00:00:00Z' });
+    const reopened = inbox([before, review('r2', 'a1', { reviewer: ME, requested_by: OTHER })], [artifact('a1', 'r2')]);
+    expect(reopened.decided).toEqual([]);
+    expect(reopened.needs).toEqual(['r2']);
+
+    const decidedAgain = inbox(
+      [before, review('r2', 'a1', { decision: 'changes_requested', decided_by: OTHER, decided_at: '2026-06-10T00:00:00Z' })],
+      [artifact('a1', 'r2')],
+    );
+    expect(decidedAgain.decided).toEqual(['r2']);
+
+    // Changes I asked for wait on the author: that is where they are listed, and nowhere else.
+    const mine = inbox(
+      [review('r3', 'a1', { reviewer: ME, decision: 'changes_requested', decided_by: ME, decided_at: '2026-06-10T00:00:00Z' })],
+      [artifact('a1', 'r3')],
+    );
+    expect(mine).toEqual({ needs: [], waiting: ['r3'], decided: [] });
   });
 
   it('leaves out a review whose artifact cannot be read', () => {

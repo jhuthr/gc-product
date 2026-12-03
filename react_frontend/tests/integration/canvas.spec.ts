@@ -1,7 +1,11 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { claimsOf, dragWindow, EMAIL, resetWorkspaces, sessionToken, reachRenewal, useFakeClock, frameOf, openWorkspace, principalId, windowIds, windows } from './workspace';
+import {
+  canvas, claimsOf, dragWindow, EMAIL, leaveFocus, resetWorkspaces, sessionToken, reachRenewal, useFakeClock, frameOf, openWorkspace, principalId,
+  windowIds, windowOf, windows,
+} from './workspace';
 
-const AGENTS = (page: Page) => page.locator('[data-testid="open-app"]', { hasText: 'Agents' });
+const dockApp = (page: Page, name: string) => page.locator('[data-testid="open-app"]', { hasText: name });
+const AGENTS = (page: Page) => dockApp(page, 'Agents');
 
 /** Open Agents in a new window and answer the window's id. */
 async function openAgents(page: Page): Promise<string> {
@@ -27,10 +31,34 @@ test.beforeEach(async ({ page }) => {
 
 test('opens apps in windows, signed in', async ({ page }) => {
   const first = await openAgents(page);
-  const second = await openAgents(page);
   await expectAgentsSignedIn(page, first);
-  await expectAgentsSignedIn(page, second);
-  await expect(windows(page).first()).toHaveAttribute('data-address', /^\/c\/[0-9a-z]{10}\/agents$/);
+  await expect(windowOf(page, first)).toHaveAttribute('data-address', /^\/c\/[0-9a-z]{10}\/agents$/);
+
+  await dockApp(page, 'Stacks').click();
+  await expect(windows(page)).toHaveCount(2);
+  const second = (await windowIds(page)).find((id) => id !== first)!;
+  await expect(frameOf(page, second).getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+  await expect(windowOf(page, second)).toHaveAttribute('data-address', /^\/c\/[0-9a-z]{10}\/stacks$/);
+});
+
+test('a page that already has a window is shown in that window, not opened again', async ({ page }) => {
+  const id = await openAgents(page);
+  await expectAgentsSignedIn(page, id);
+  await expect(canvas(page)).toHaveAttribute('data-mode', 'canvas');
+
+  // From the dock: the window it has is focused, and no second one is made.
+  await AGENTS(page).click();
+  await expect(windowOf(page, id)).toHaveAttribute('data-focused', '');
+  await expect(windows(page)).toHaveCount(1);
+  await leaveFocus(page);
+
+  // Asked for by an app, the same: the address is the same page whichever way it is written.
+  const frame = page.frame({ url: (url) => url.pathname === '/agents' })!;
+  await frame.evaluate(() => {
+    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/agents/' } }, '*');
+  });
+  await expect(windowOf(page, id)).toHaveAttribute('data-focused', '');
+  await expect(windows(page)).toHaveCount(1);
 });
 
 test('keeps a moved window where it was left', async ({ page }) => {
@@ -76,7 +104,7 @@ test('lets an app open another window', async ({ page }) => {
 
   const frame = page.frame({ url: (url) => url.pathname === '/agents' })!;
   await frame.evaluate(() => {
-    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/agents' } }, '*');
+    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/stacks' } }, '*');
   });
   await expect(windows(page)).toHaveCount(2);
 });

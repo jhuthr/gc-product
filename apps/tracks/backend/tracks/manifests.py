@@ -15,7 +15,8 @@ WORK_ITEM_TYPES = [
     ('task', 'Task', 3, TypeColor.HARBOR),
     ('bug', 'Bug', 3, TypeColor.EMBER),
 ]
-ARTIFACT_TYPES = [('product_scope', 'Product Scope'), ('tdd', 'TDD'), ('pr', 'PR')]
+# Two that any team has. A project adds its own, such as a design document, in its settings.
+ARTIFACT_TYPES = [('document', 'Document'), ('pr', 'PR')]
 STATUSES = [('not_started', 'Not started'), ('started', 'Started'), ('blocked', 'Blocked'), ('completed', 'Completed')]
 
 

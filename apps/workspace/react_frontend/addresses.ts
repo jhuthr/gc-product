@@ -10,6 +10,18 @@ export function addressOn(backendId: string, path: string): string {
   return `/c/${backendId}${path === '/' ? '' : path}`;
 }
 
+/**
+ * One spelling of `address` to compare by: an entity id as it is, any other place as
+ * `/c/<backend id><path>` with no trailing slash. `home` is the deployment an address is on when it names none.
+ */
+export function canonicalAddress(address: string, home: string | null): string {
+  if (address.startsWith('gc://')) return address;
+  const mounted = /^\/c\/([^/]+)(\/.*)?$/.exec(address);
+  const backendId = mounted ? mounted[1] : home;
+  const path = (mounted ? mounted[2] ?? '/' : address).replace(/(.)\/+$/, '$1');
+  return backendId ? addressOn(backendId, path) : path;
+}
+
 /** The web URL a frame loads for `path` on `backendId`, or null when that deployment has no web app listed. */
 export function webUrlOf(backendId: string, path: string, deployments: CatalogDeployment[]): string | null {
   const deployment = deployments.find((d) => d.backend_id === backendId);

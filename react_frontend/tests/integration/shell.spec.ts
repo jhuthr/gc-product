@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { MAX_LIVE_WINDOWS } from '../../../apps/workspace/react_frontend/live';
-import { openWorkspace, resetWorkspaces, runStrategy, shownWorkspace, windows } from './workspace';
+import { closeAll, leaveFocus, openWorkspace, resetWorkspaces, runStrategy, shownWorkspace, windowIds, windows } from './workspace';
 
 const dockApp = (page: Page, label: string) => page.getByRole('navigation', { name: 'Dock' }).locator('[data-testid="open-app"]', { hasText: label });
 
@@ -68,10 +68,20 @@ test('a shortcut opens the page it was made from', async ({ page }) => {
   await expect(page.getByTestId('open-shortcut')).toHaveCount(1);
   await closeSettings(page);
 
+  // The page still has its window, so the shortcut goes to it.
+  const [first] = await windowIds(page);
+  const address = await windows(page).first().getAttribute('data-address');
   await page.getByTestId('open-shortcut').click();
-  await expect(windows(page)).toHaveCount(2);
-  const addresses = await windows(page).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-address')));
-  expect(new Set(addresses).size).toBe(1);
+  await expect(page.locator(`[data-window="${first}"]`)).toHaveAttribute('data-focused', '');
+  await expect(windows(page)).toHaveCount(1);
+  await leaveFocus(page);
+
+  // With that window closed, it opens the page in a new one.
+  await closeAll(page);
+  await page.getByTestId('open-shortcut').click();
+  await expect(windows(page)).toHaveCount(1);
+  await expect(windows(page).first()).toHaveAttribute('data-address', address!);
+  expect(await windowIds(page)).not.toContain(first);
 });
 
 test('the workspace is renamed in place, and the name is kept', async ({ page }) => {
@@ -185,7 +195,7 @@ test('loads at most the cap of windows, the most recently focused', async ({ pag
     expect((await runStrategy(page, 'OpenWindow', workspace, { address: '/agents', title: `Agents ${i}` })).status).toBe('succeeded');
   }
   await expect(windows(page)).toHaveCount(MAX_LIVE_WINDOWS);
-  await dockApp(page, 'Agents').click();
+  await dockApp(page, 'Stacks').click();
   await expect(windows(page)).toHaveCount(MAX_LIVE_WINDOWS + 1);
   await expect(page.locator('[data-testid="window"] iframe')).toHaveCount(MAX_LIVE_WINDOWS);
   await expect(page.getByTestId('window-card')).toHaveCount(1);

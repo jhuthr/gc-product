@@ -36,6 +36,7 @@ describe('the keyboard', () => {
     const canvas = {
       state: { mode },
       toggleNavigate: vi.fn(), move: vi.fn(), openSelected: vi.fn(), leaveNavigate: vi.fn(), zoomBy: vi.fn(),
+      closeSelected: vi.fn(() => true),
     };
     renderHook(() => useCanvasKeyboard(canvas as unknown as CanvasController));
     return canvas;
@@ -82,6 +83,70 @@ describe('the keyboard', () => {
       expect(canvas.leaveNavigate).not.toHaveBeenCalled();
       expect(canvas.toggleNavigate).not.toHaveBeenCalled();
       cleanup();
+    }
+  });
+
+  it('closes the selected windows on Backspace or Delete, outside focus', () => {
+    for (const mode of ['canvas', 'navigate'] as const) {
+      const canvas = canvasIn(mode);
+      expect(press({ key: 'Backspace' }).defaultPrevented).toBe(true);
+      expect(press({ key: 'Delete' }).defaultPrevented).toBe(true);
+      expect(canvas.closeSelected).toHaveBeenCalledTimes(2);
+      // With a modifier it is some other shortcut, and held down it closes once.
+      press({ key: 'Backspace', metaKey: true });
+      press({ key: 'Backspace', repeat: true });
+      expect(canvas.closeSelected).toHaveBeenCalledTimes(2);
+      cleanup();
+    }
+    const focused = canvasIn('focus');
+    expect(press({ key: 'Backspace' }).defaultPrevented).toBe(false);
+    expect(focused.closeSelected).not.toHaveBeenCalled();
+  });
+
+  it('leaves Backspace to a field, and to a press with nothing selected', () => {
+    const canvas = canvasIn('canvas');
+    const field = document.body.appendChild(document.createElement('input'));
+    const typed = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
+    field.dispatchEvent(typed);
+    field.remove();
+    expect(typed.defaultPrevented).toBe(false);
+    expect(canvas.closeSelected).not.toHaveBeenCalled();
+
+    canvas.closeSelected.mockReturnValue(false);
+    expect(press({ key: 'Backspace' }).defaultPrevented).toBe(false);
+  });
+
+  it('takes the keyboard back from a window’s frame outside focus, and leaves it there in focus', () => {
+    vi.useFakeTimers();
+    try {
+      const flow = document.body.appendChild(document.createElement('div'));
+      flow.className = 'react-flow';
+      const frame = flow.appendChild(document.createElement('iframe'));
+      frame.tabIndex = 0;
+      const blur = vi.spyOn(frame, 'blur');
+      /** The frame takes the keyboard, which the page hears as its own window losing it; answers whether it was taken back. */
+      const takenBack = () => {
+        blur.mockClear();
+        frame.focus();
+        expect(document.activeElement).toBe(frame);
+        window.dispatchEvent(new Event('blur'));
+        vi.runAllTimers();
+        return blur.mock.calls.length > 0;
+      };
+
+      const canvas = canvasIn('canvas');
+      expect(takenBack()).toBe(true);
+      canvas.state.mode = 'focus';
+      expect(takenBack()).toBe(false);
+
+      // A frame that is not a window's, such as one beside the canvas, keeps what it took.
+      canvas.state.mode = 'canvas';
+      document.body.appendChild(frame);
+      expect(takenBack()).toBe(false);
+      flow.remove();
+      frame.remove();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -2,15 +2,15 @@
 /// <reference path="./dnd-kit.d.ts" />
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/core';
-import { OpenLink, entityPath, useHost, webPath } from '@graphcore/react-kernel';
+import { entityPath, useHost } from '@graphcore/react-kernel';
 
-import { TypeBadge, kernel, useAct, type Vocabulary } from './data';
+import { ItemLink, TypeBadge, kernel, useAct, usePeek, type Vocabulary } from './data';
 import { TracksStrategies } from './generated/strategies';
 import { AssigneeButton, MoveDialog, NewItemRow, StatusPicker, statusOptions, typeOptions } from './items';
 import {
   childrenByParent, isInside, matchesText, outlineRows, plural, type OutlineRow, type ProjectEntity, type WorkItemEntity,
 } from './model';
-import { DeleteDialog, ShortcutSheet, takesWithIt, useShortcuts } from './parts';
+import { DeleteDialog, ShortcutSheet, takesWithIt, useOpenElsewhere, useShortcuts } from './parts';
 import {
   Button, ChevronIcon, DotsIcon, EmptyState, ExternalIcon, GripIcon, Menu, MoveIcon, OutlineIcon, Picker, PlusIcon, SearchIcon,
   TextInput, TrashIcon, XIcon, useToast,
@@ -21,6 +21,9 @@ type Zone = 'before' | 'inside' | 'after';
 interface Drop { id: string; zone: Zone }
 
 const ROW = 36;
+// Where a top-level row's expander starts, and how far each level sits in from the one above.
+const LEAD = 34;
+const STEP = 20;
 const WINDOW_FROM = 150;
 
 const toggled = <T,>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
@@ -32,6 +35,7 @@ export function Outline({ project, items, vocabulary, expanded, onExpanded }: {
   const { act } = useAct();
   const toast = useToast();
   const host = useHost();
+  const peek = usePeek();
   const [query, setQuery] = useState('');
   const [types, setTypes] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<string[]>([]);
@@ -54,6 +58,8 @@ export function Outline({ project, items, vocabulary, expanded, onExpanded }: {
     ? (item: WorkItemEntity) => matchesText(item.title, query) && (!types.length || types.includes(item.type)) && (!statuses.length || statuses.includes(item.status))
     : undefined;
   const open = useMemo(() => new Set(expanded), [expanded]);
+  const expandable = useMemo(() => items.filter((item) => byParent.has(item.entity_id)).map((item) => item.entity_id), [items, byParent]);
+  const allOpen = expandable.every((id) => open.has(id));
   const rows = useMemo(() => outlineRows(items, projectId, open, matches),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, projectId, open, query, types.join(), statuses.join()]);
@@ -146,7 +152,7 @@ export function Outline({ project, items, vocabulary, expanded, onExpanded }: {
       event.preventDefault();
       if (row.childCount && open.has(item.entity_id) && !filtering) setOpen(item.entity_id, false);
       else if (item.parent_id !== projectId) focusRow(item.parent_id ?? undefined);
-    } else if (event.key === 'Enter') { event.preventDefault(); void host.open(entityPath(item.entity_id)); }
+    } else if (event.key === 'Enter') { event.preventDefault(); if (peek) peek(item.entity_id); else void host.open(entityPath(item.entity_id)); }
     else if (event.key === ' ') { event.preventDefault(); setSelection((now) => toggled(now, item.entity_id)); }
     else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); setDeleting([item]); }
   };
@@ -201,10 +207,8 @@ export function Outline({ project, items, vocabulary, expanded, onExpanded }: {
         <span className="text-xs tabular-nums text-muted" aria-live="polite">
           {filtering ? `${rows.filter((row) => matches!(row.item)).length} of ${items.length}` : plural(items.length, 'item')}
         </span>
-        {items.length > 0 && !filtering && (
-          <Button kind="ghost" onClick={() => onExpanded(expanded.length ? [] : items.filter((item) => byParent.has(item.entity_id)).map((item) => item.entity_id))}>
-            {expanded.length ? 'Collapse all' : 'Expand all'}
-          </Button>
+        {expandable.length > 0 && !filtering && (
+          <Button kind="ghost" onClick={() => onExpanded(allOpen ? [] : expandable)}>{allOpen ? 'Collapse all' : 'Expand all'}</Button>
         )}
         <Button kind="primary" onClick={() => startCreating(projectId)}><PlusIcon />New item</Button>
       </div>
@@ -260,7 +264,7 @@ export function Outline({ project, items, vocabulary, expanded, onExpanded }: {
                       onAdd={() => startCreating(row.item.entity_id)} onMove={() => setMoving([row.item])} onDelete={() => setDeleting([row.item])} />
                     {creating === row.item.entity_id && (
                       <div role="treeitem" aria-level={row.depth + 2} aria-selected={false} aria-label={`New item inside ${row.item.title}`}
-                        className="border-b border-line-soft bg-surface-2/40 py-1.5 pr-3" style={{ paddingLeft: 44 + (row.depth + 1) * 20 }}>
+                        className="border-b border-line-soft bg-surface-2/40 py-1.5 pr-3" style={{ paddingLeft: LEAD + (row.depth + 1) * STEP }}>
                         <NewItemRow parentId={row.item.entity_id} parentType={row.item.type} vocabulary={vocabulary} onClose={() => setCreating(null)} />
                       </div>
                     )}
@@ -316,32 +320,33 @@ function Row({ row, vocabulary, projectId, open, canToggle, selected, tabbable, 
   const { item, depth, childCount } = row;
   const drag = useDraggable({ id: item.entity_id });
   const target = useDroppable({ id: item.entity_id, disabled: dragging });
+  const { label: elsewhere, openElsewhere } = useOpenElsewhere();
   return (
     <div ref={target.setNodeRef} data-row={item.entity_id} role="treeitem" aria-level={depth + 1} aria-selected={selected}
       aria-expanded={childCount ? open : undefined} tabIndex={tabbable ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) onFocus(); }} onKeyDown={onKeyDown}
       style={{ height: ROW }}
-      className={`group/row relative flex items-center gap-1.5 border-b border-line-soft pr-1.5 text-sm max-sm:pl-2.5 outline-none focus-visible:bg-accent/8 focus-visible:shadow-[inset_2px_0_0_var(--color-accent)] ${selected ? 'bg-accent/8' : 'hover:bg-surface-2/60'} ${dragging ? 'opacity-40' : ''} ${drop === 'inside' ? 'bg-accent/14 shadow-[inset_0_0_0_1.5px_var(--color-accent)]' : ''}`}>
+      className={`group/row relative flex items-center gap-1.5 border-b border-line-soft pl-4 pr-1.5 text-sm max-sm:pl-2.5 outline-none focus-visible:bg-accent/8 focus-visible:shadow-[inset_2px_0_0_var(--color-accent)] ${selected ? 'bg-accent/8' : 'hover:bg-surface-2/60'} ${dragging ? 'opacity-40' : ''} ${drop === 'inside' ? 'bg-accent/14 shadow-[inset_0_0_0_1.5px_var(--color-accent)]' : ''}`}>
       {(drop === 'before' || drop === 'after') && (
-        <span aria-hidden className={`pointer-events-none absolute right-0 z-10 h-0.5 bg-accent ${drop === 'before' ? '-top-px' : '-bottom-px'}`} style={{ left: 44 + depth * 20 }} />
+        <span aria-hidden className={`pointer-events-none absolute right-0 z-10 h-0.5 bg-accent ${drop === 'before' ? '-top-px' : '-bottom-px'}`} style={{ left: LEAD + depth * STEP }} />
       )}
       <button type="button" ref={drag.setNodeRef} {...drag.listeners} tabIndex={-1} aria-label={`Drag ${item.title}`} title="Drag to reorder or nest"
-        className="flex h-full w-5 shrink-0 cursor-grab touch-none items-center justify-center text-muted opacity-0 outline-none group-hover/row:opacity-100 max-sm:hidden">
+        className="absolute inset-y-0 left-0 flex w-4 cursor-grab touch-none items-center justify-center text-muted opacity-0 outline-none group-hover/row:opacity-100 max-sm:hidden">
         <GripIcon />
       </button>
       <input type="checkbox" checked={selected} onChange={onSelect} tabIndex={-1} aria-label={`Select ${item.title}`}
         className={`size-3.5 shrink-0 accent-(--color-accent) ${selected ? '' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 max-sm:opacity-100'}`} />
-      <span style={{ width: depth * 20 }} className="shrink-0" aria-hidden />
+      {depth > 0 && <span style={{ width: depth * STEP - 6 }} className="shrink-0" aria-hidden />}
       {childCount ? (
         <button type="button" tabIndex={-1} onClick={onToggle} disabled={!canToggle} aria-label={open ? `Collapse ${item.title}` : `Expand ${item.title}`}
-          className="flex size-5 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-fg">
+          className="-mx-0.5 flex size-5 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-fg">
           <ChevronIcon open={open} />
         </button>
-      ) : <span className="size-5 shrink-0" aria-hidden />}
+      ) : <span className="size-4 shrink-0" aria-hidden />}
       <TypeBadge slug={item.type} vocabulary={vocabulary} compact />
-      <OpenLink to={entityPath(item.entity_id)} tabIndex={-1} title={item.title}
+      <ItemLink id={item.entity_id} tabIndex={-1} title={item.title}
         className={`min-w-0 truncate rounded-control outline-none hover:underline ${dimmed ? 'text-muted' : 'text-fg'} ${item.status === 'completed' ? 'text-muted line-through decoration-line' : ''}`}>
         {item.title}
-      </OpenLink>
+      </ItemLink>
       {childCount > 0 && !open && <span className="shrink-0 rounded-full bg-surface-2 px-1.5 text-xs tabular-nums text-muted" title={plural(row.descendantCount, 'item') + ' inside'}>{row.descendantCount}</span>}
       <span className="min-w-2 flex-1" />
       <span className="sm:hidden" title={vocabulary.status(item.status)?.name}><StatusMark slug={item.status} /></span>
@@ -351,7 +356,7 @@ function Row({ row, vocabulary, projectId, open, canToggle, selected, tabbable, 
       <span onKeyDown={(e) => e.stopPropagation()} className="flex shrink-0"><AssigneeButton item={item} projectId={projectId} /></span>
       <span onKeyDown={(e) => e.stopPropagation()} className="flex shrink-0">
         <Menu label={`More for ${item.title}`} icon={<DotsIcon />} buttonClassName="size-6.5" items={[
-          { label: 'Open in new tab', icon: <ExternalIcon />, onSelect: () => void window.open(webPath(entityPath(item.entity_id)), '_blank', 'noopener') },
+          { label: elsewhere, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(item.entity_id)) },
           { label: 'Add item inside', icon: <PlusIcon />, onSelect: onAdd },
           { label: 'Move', icon: <MoveIcon />, onSelect: onMove },
           { label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: onDelete },

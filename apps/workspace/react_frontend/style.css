@@ -70,6 +70,16 @@
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--gc-mark) 20%, transparent), var(--gc-window);
 }
 
+/* Shift and drag: the box takes every window it touches. The windows show they are selected; no frame is drawn around the group, so each still takes a double-click. */
+.gc-canvas .react-flow__selection {
+  border: 1px solid var(--gc-mark);
+  background: color-mix(in srgb, var(--gc-mark) 10%, transparent);
+}
+
+.gc-canvas .react-flow__nodesselection {
+  display: none;
+}
+
 /* Focus: one window fills the view at 1:1. The others fade but stay mounted, so their frames keep their state. */
 .gc-canvas .react-flow__node {
   transition: opacity 200ms ease;

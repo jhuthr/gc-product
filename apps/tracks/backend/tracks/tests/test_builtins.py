@@ -16,7 +16,7 @@ class BuiltinTests(TracksTestCase):
 
         ordered = lambda cls: [e.slug for e in sorted(held[cls], key=lambda e: e.sibling_position)]
         self.assertEqual(ordered(WorkItemType), ['epic', 'feature', 'story', 'task', 'bug'])
-        self.assertEqual(ordered(ArtifactType), ['product_scope', 'tdd', 'pr'])
+        self.assertEqual(ordered(ArtifactType), ['document', 'pr'])
         self.assertEqual(ordered(Status), ['not_started', 'started', 'blocked', 'completed'])
         self.assertEqual({e.slug: e.level for e in held[WorkItemType]},
                          {'epic': 1, 'feature': 2, 'story': 3, 'task': 3, 'bug': 3})

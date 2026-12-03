@@ -6,14 +6,17 @@ import {
 } from '@graphcore/react-kernel';
 
 import { Threads } from './Comments';
-import { ArtifactTypeBadge, EntityLink, ReviewPill, StatusMark, TypeBadge, When, useAct, useProjectOf, useReviewStatuses, useVocabulary, type Vocabulary } from './data';
+import {
+  ArtifactTypeBadge, EntityLink, ItemLink, PeekContext, ReviewPill, StatusMark, TypeBadge, When, useAct, useProjectOf, useReviewStatuses,
+  useVocabulary, type Vocabulary,
+} from './data';
 import { TracksStrategies } from './generated/strategies';
 import { AssigneeButton, MoveDialog, NewItemRow, StatusPicker, typeOptions, useBoards, useProjectItems } from './items';
 import {
   ARTIFACT, PROJECT, WORK_ITEM, humanize, inOrder, isHttpsUrl, linkKind, pathOf, plural, prettyUrl, usable, type ArtifactEntity,
   type ProjectEntity, type WorkItemEntity,
 } from './model';
-import { DeleteDialog, PageHeader, takesWithIt } from './parts';
+import { DeleteDialog, PageHeader, takesWithIt, useOpenElsewhere } from './parts';
 import {
   AppRoot, ArtifactIcon, Button, DotsIcon, ExternalIcon, Field, IconButton, LinkIcon, Markdown, Menu, Modal, MoveIcon, Notice, PencilIcon,
   Picker, PlusIcon, Problem, SectionTitle, TextArea, TextInput, TrashIcon, Unavailable, XIcon, errorText, isConflict, useToast,
@@ -26,17 +29,78 @@ function WorkItemPage({ entityId }: { entityId?: string | null }) {
   return <WorkItem item={item} project={project} />;
 }
 
+/** What can be done to an item from its menu, with the dialogs those open. */
+function ItemMenu({ item, projectId, onDeleted }: { item: WorkItemEntity; projectId: string; onDeleted: () => void }) {
+  const toast = useToast();
+  const items = useProjectItems(projectId);
+  const [dialog, setDialog] = useState<'move' | 'delete' | null>(null);
+  const descendants = items.filter((i) => (i.ancestor_ids ?? []).includes(item.entity_id)).length;
+  return (
+    <>
+      <Menu label="More for this item" icon={<DotsIcon />} items={[
+        { label: 'Copy link', icon: <LinkIcon />, onSelect: () => void navigator.clipboard?.writeText(window.location.origin + webPath(entityPath(item.entity_id))).then(() => toast.say('Link copied')) },
+        { label: 'Move', icon: <MoveIcon />, onSelect: () => setDialog('move') },
+        { label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') },
+      ]} />
+      {dialog === 'move' && <MoveDialog items={[item]} projectId={projectId} onClose={() => setDialog(null)} />}
+      {dialog === 'delete' && (
+        <DeleteDialog ids={[item.entity_id]} title={`Delete “${item.title}”?`} what={takesWithIt(descendants)} onClose={() => setDialog(null)} onDeleted={onDeleted} />
+      )}
+    </>
+  );
+}
+
+/**
+ * Lets the page inside it show a work item over itself: a click on an item's link there opens the item in a
+ * dialog, to read or change without leaving the page, with a button that opens it on its own.
+ */
+export function ItemPeeks({ children }: { children: React.ReactNode }) {
+  const [itemId, setItemId] = useState<string | null>(null);
+  return (
+    <PeekContext.Provider value={setItemId}>
+      {children}
+      {itemId && <Peek key={itemId} itemId={itemId} onClose={() => setItemId(null)} />}
+    </PeekContext.Provider>
+  );
+}
+
+function Peek({ itemId, onClose }: { itemId: string; onClose: () => void }) {
+  const item = useEntity(itemId) as WorkItemEntity | null;
+  const { label, openElsewhere } = useOpenElsewhere();
+  const gone = !!item && !usable(item);
+  return (
+    <Modal title={usable(item) ? item.title : 'Work item'} onClose={onClose} width="max-w-6xl" bodyClassName="h-[80vh] overflow-y-auto bg-canvas"
+      actions={!gone && (
+        <>
+          <Button size="sm" onClick={() => { openElsewhere(entityPath(itemId)); onClose(); }}><ExternalIcon />{label}</Button>
+          {usable(item) && <Loading fallback={null}><PeekMenu item={item} onDeleted={onClose} /></Loading>}
+        </>
+      )}>
+      <Loading fallback={<div className="mx-auto grid max-w-6xl gap-6 p-8 lg:grid-cols-[minmax(0,1fr)_18rem]"><SkeletonCard lines={5} /><SkeletonCard lines={4} /></div>}>
+        {gone ? <Unavailable what="work item" /> : <PeekBody itemId={itemId} />}
+      </Loading>
+    </Modal>
+  );
+}
+
+function PeekMenu({ item, onDeleted }: { item: WorkItemEntity; onDeleted: () => void }) {
+  const project = useProjectOf(item);
+  return project ? <ItemMenu item={item} projectId={project.entity_id} onDeleted={onDeleted} /> : null;
+}
+
+function PeekBody({ itemId }: { itemId: string }) {
+  const item = useEntity(itemId, { suspend: true }) as WorkItemEntity | null;
+  const project = useProjectOf(item);
+  if (!usable(item) || !project) return <Unavailable what="work item" />;
+  return <ItemBody item={item} project={project} />;
+}
+
 function WorkItem({ item, project }: { item: WorkItemEntity; project: ProjectEntity }) {
   const projectId = project.entity_id;
-  const vocabulary = useVocabulary(projectId);
   const items = useProjectItems(projectId);
   const host = useHost();
-  const toast = useToast();
-  const [dialog, setDialog] = useState<'move' | 'delete' | null>(null);
   const byId = useMemo(() => new Map(items.map((i) => [i.entity_id, i])), [items]);
   const path = pathOf(item, byId);
-  const children = inOrder(items.filter((i) => i.parent_id === item.entity_id));
-  const descendants = items.filter((i) => (i.ancestor_ids ?? []).includes(item.entity_id)).length;
   const parentPath = entityPath(item.parent_id ?? projectId);
 
   return (
@@ -53,14 +117,21 @@ function WorkItem({ item, project }: { item: WorkItemEntity; project: ProjectEnt
             ))}
           </nav>
         }>
-        <Menu label="More for this item" icon={<DotsIcon />} items={[
-          { label: 'Copy link', icon: <LinkIcon />, onSelect: () => void navigator.clipboard?.writeText(window.location.origin + webPath(entityPath(item.entity_id))).then(() => toast.say('Link copied')) },
-          { label: 'Move', icon: <MoveIcon />, onSelect: () => setDialog('move') },
-          { label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') },
-        ]} />
+        <ItemMenu item={item} projectId={projectId} onDeleted={() => void host.open(parentPath)} />
       </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* Narrow: title, details, then the rest. Wide: details in a column on the right. */}
+      <div className="min-h-0 flex-1 overflow-y-auto"><ItemBody item={item} project={project} /></div>
+    </AppRoot>
+  );
+}
+
+/** Everything about one work item below its page's bar: on its own page, and in the dialog a project opens it in. */
+function ItemBody({ item, project }: { item: WorkItemEntity; project: ProjectEntity }) {
+  const projectId = project.entity_id;
+  const vocabulary = useVocabulary(projectId);
+  const items = useProjectItems(projectId);
+  const children = inOrder(items.filter((i) => i.parent_id === item.entity_id));
+  // Narrow: title, details, then the rest. Wide: details in a column on the right.
+  return (
         <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-5 px-3 py-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-x-8">
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center gap-2"><TypeBadge slug={item.type} vocabulary={vocabulary} /><span className="text-xs text-muted">Opened <When at={item.opened_at} /></span></div>
@@ -83,13 +154,6 @@ function WorkItem({ item, project }: { item: WorkItemEntity; project: ProjectEnt
             </section>
           </main>
         </div>
-      </div>
-      {dialog === 'move' && <MoveDialog items={[item]} projectId={projectId} onClose={() => setDialog(null)} />}
-      {dialog === 'delete' && (
-        <DeleteDialog ids={[item.entity_id]} title={`Delete “${item.title}”?`} what={takesWithIt(descendants)} onClose={() => setDialog(null)}
-          onDeleted={() => void host.open(parentPath)} />
-      )}
-    </AppRoot>
   );
 }
 
@@ -206,7 +270,7 @@ function ChildItems({ item, items, vocabulary, projectId }: { item: WorkItemEnti
           {items.map((child) => (
             <li key={child.entity_id} className="flex min-h-9 items-center gap-2 border-b border-line-soft px-2.5 py-1 text-sm last:border-b-0">
               <TypeBadge slug={child.type} vocabulary={vocabulary} compact />
-              <EntityLink id={child.entity_id} className={`min-w-0 flex-1 truncate ${child.status === 'completed' ? 'text-muted line-through decoration-line' : ''}`}>{child.title}</EntityLink>
+              <ItemLink id={child.entity_id} className={`min-w-0 flex-1 truncate rounded-control outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${child.status === 'completed' ? 'text-muted line-through decoration-line' : ''}`}>{child.title}</ItemLink>
               <div className="w-36 shrink-0 max-sm:hidden [&_button]:h-6.5 [&_button]:border-transparent [&_button]:bg-transparent"><StatusPicker item={child} vocabulary={vocabulary} /></div>
               <span className="sm:hidden"><StatusMark slug={child.status} /></span>
               <AssigneeButton item={child} projectId={projectId} />

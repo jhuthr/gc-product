@@ -299,8 +299,10 @@ export function Picker<V extends string = string>({
 }
 
 /** A modal dialog: Escape or the X closes it, focus stays inside while it is open and returns after. */
-export function Modal({ title, onClose, children, width = 'max-w-lg', footer }: {
+export function Modal({ title, onClose, children, width = 'max-w-lg', footer, actions, bodyClassName = 'max-h-[70vh] overflow-y-auto p-4' }: {
   title: string; onClose: () => void; children: ReactNode; width?: string; footer?: ReactNode;
+  /** Controls beside the X, such as opening what the dialog shows on its own. */
+  actions?: ReactNode; bodyClassName?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -316,9 +318,10 @@ export function Modal({ title, onClose, children, width = 'max-w-lg', footer }: 
       className={`tracks-app m-auto w-[calc(100%-2rem)] ${width} rounded-window border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30`}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <h2 id={id} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>
+        {actions}
         <IconButton label="Close" onClick={onClose}><XIcon /></IconButton>
       </div>
-      <div className="max-h-[70vh] overflow-y-auto p-4">{children}</div>
+      <div className={bodyClassName}>{children}</div>
       {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
     </dialog>
   );
@@ -326,27 +329,37 @@ export function Modal({ title, onClose, children, width = 'max-w-lg', footer }: 
 
 export interface Tab<V extends string = string> { value: V; label: string; count?: number }
 
-/** A row of tabs: arrow keys move between them, the active one is underlined in the accent. */
-export function Tabs<V extends string>({ label, tabs, value, onChange, className = '' }: {
-  label: string; tabs: Tab<V>[]; value: V; onChange: (value: V) => void; className?: string;
+const TAB = {
+  // The underline is drawn inside the tab, so the row is exactly as tall as its tabs and never scrolls up and down.
+  underline: { tab: 'px-2.5 pb-2 pt-1.5', on: 'text-fg shadow-[inset_0_-2px_0_var(--color-accent)]', off: 'text-muted hover:text-fg' },
+  pill: { tab: 'h-7.5 rounded-control px-2.5', on: 'bg-surface-2 text-fg', off: 'text-muted hover:bg-surface-2/60 hover:text-fg' },
+};
+
+/**
+ * A row of tabs: arrow keys move between them. The active one is underlined in the accent, or filled when the
+ * row sits in a bar beside other controls (`pill`). `value` may name no tab, when the page shows something else.
+ */
+export function Tabs<V extends string>({ label, tabs, value, onChange, kind = 'underline', className = '' }: {
+  label: string; tabs: Tab<V>[]; value: V | null; onChange: (value: V) => void; kind?: keyof typeof TAB; className?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const move = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
-    const at = tabs.findIndex((tab) => tab.value === value);
+    const at = Math.max(0, tabs.findIndex((tab) => tab.value === value));
     const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     onChange(next.value);
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-tab="${next.value}"]`)?.focus());
   };
   return (
-    <div ref={root} role="tablist" aria-label={label} onKeyDown={move} className={`flex gap-1 overflow-x-auto ${className}`}>
-      {tabs.map((tab) => {
+    <div ref={root} role="tablist" aria-label={label} onKeyDown={move} className={`flex gap-1 overflow-x-auto overflow-y-hidden ${className}`}>
+      {tabs.map((tab, index) => {
         const on = tab.value === value;
+        const none = !tabs.some((each) => each.value === value);
         return (
-          <button key={tab.value} role="tab" type="button" data-tab={tab.value} aria-selected={on} tabIndex={on ? 0 : -1}
+          <button key={tab.value} role="tab" type="button" data-tab={tab.value} aria-selected={on} tabIndex={on || (none && index === 0) ? 0 : -1}
             onClick={() => onChange(tab.value)}
-            className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 pb-2 pt-1.5 text-sm font-medium outline-none transition-colors focus-visible:bg-surface-2 ${on ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`}>
+            className={`flex shrink-0 items-center gap-1.5 text-sm font-medium outline-none transition-colors focus-visible:bg-surface-2 ${TAB[kind].tab} ${on ? TAB[kind].on : TAB[kind].off}`}>
             {tab.label}
             {tab.count !== undefined && (
               <span className={`rounded-full px-1.5 text-xs tabular-nums ${on ? 'tracks-tint-accent' : 'bg-surface-2 text-muted'}`}>{tab.count}</span>
@@ -464,7 +477,6 @@ export const MoveIcon = () => icon(<path d="M2.5 4.5h4L8 6h5.5v6.5h-11v-8ZM6.5 9
 export const InboxIcon = () => icon(<path d="M2 9.5 4 3h8l2 6.5v3.5H2V9.5Zm0 0h3.5l1 1.5h3l1-1.5H14" />);
 export const BoardIcon = () => icon(<path d="M2.5 2.5h3v11h-3zM7 2.5h3v7H7zM11.5 2.5h2v9h-2z" />);
 export const OutlineIcon = () => icon(<path d="M2.5 4h2M6.5 4h7M4.5 8h2M8.5 8h5M4.5 12h2M8.5 12h5" />);
-export const PipelineIcon = () => icon(<path d="M2.5 4.5h3M10.5 4.5h3M5.5 3h5v3h-5zM8 6v4M5.5 10h5v3h-5z" />);
 export const GearIcon = () => icon(<><circle cx="8" cy="8" r="2" /><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2" /></>);
 export const LinkIcon = () => icon(<path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2.5-2.5A2.5 2.5 0 0 0 9 3.5L8 4.5M9.5 6.5a2.5 2.5 0 0 0-3.5 0L3.5 9A2.5 2.5 0 0 0 7 12.5l1-1" />);
 export const GripIcon = () => (

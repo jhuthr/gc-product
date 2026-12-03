@@ -5,7 +5,6 @@ import {
 } from './workspace';
 
 const GRID = 24;
-const dockAgents = (page: Page) => page.locator('[data-testid="open-app"]', { hasText: 'Agents' });
 const zoomLevel = async (page: Page) => parseInt((await page.getByTestId('zoom-level').textContent()) ?? '', 10);
 
 /** Put an Agents window at a place of its own, and answer its id. */
@@ -157,8 +156,8 @@ test('a resized window keeps its edges on the grid, and its new size after a rel
 });
 
 test('new windows open where there is room, and one opened by an app opens beside it', async ({ page }) => {
-  for (let i = 0; i < 3; i += 1) {
-    await dockAgents(page).click();
+  for (const [i, app] of ['Agents', 'Stacks', 'Tracks'].entries()) {
+    await page.locator('[data-testid="open-app"]', { hasText: app }).click();
     await expect(windows(page)).toHaveCount(i + 1);
   }
   const ids = await windowIds(page);
@@ -176,7 +175,7 @@ test('new windows open where there is room, and one opened by an app opens besid
   const origin = await openAt(page, 0, 0);
   await expect(frameOf(page, origin).getByRole('heading', { name: 'Agents' }).first()).toBeVisible();
   await page.frame({ url: (url) => url.pathname === '/agents' })!.evaluate(() => {
-    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/agents' } }, '*');
+    window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/stacks' } }, '*');
   });
   await expect(windows(page)).toHaveCount(2);
   const opened = (await windowIds(page)).find((id) => id !== origin)!;
@@ -200,4 +199,67 @@ test('scrolling over a window zooms the canvas, and the camera is kept across a 
   await expect(page.getByTestId('windows-loaded')).toBeAttached();
   await expect.poll(() => zoomLevel(page)).toBe(zoomed);
   await expect.poll(async () => (await nodeOf(page, id).boundingBox())!.x).toBeCloseTo(there.x, 0);
+});
+
+test('windows are dragged from anywhere on them, selected together, moved together and taken off the canvas', async ({ page }) => {
+  const a = await openAt(page, 0, 0);
+  const b = await openAt(page, 528, 0);
+  const c = await openAt(page, 0, 408);
+  const scale = await showAll(page, a);
+  const selected = () => page.locator('.react-flow__node.selected').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-id')).sort());
+  const centre = async (id: string) => {
+    const box = (await nodeOf(page, id).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 3, from.y);
+    await page.mouse.move(from.x + 3 + dx, from.y + dy, { steps: 10 });
+    await page.mouse.up();
+  };
+
+  // The middle of a window moves it, as its title bar does.
+  const start = await placeOf(page, b);
+  await drag(await centre(b), 96 * scale, 0);
+  await expect.poll(async () => (await placeOf(page, b)).x).toBe(start.x + 96);
+
+  // ⌘-click adds a window to the selection, and a drag of one moves them all.
+  await page.mouse.click((await centre(a)).x, (await centre(a)).y);
+  await page.keyboard.down('ControlOrMeta');
+  await page.mouse.click((await centre(c)).x, (await centre(c)).y);
+  await page.keyboard.up('ControlOrMeta');
+  expect(await selected()).toEqual([a, c].sort());
+  const [wasA, wasC] = [await placeOf(page, a), await placeOf(page, c)];
+  await drag(await centre(a), -48 * scale, 0);
+  await expect.poll(async () => (await placeOf(page, a)).x).toBe(wasA.x - 48);
+  await expect.poll(async () => (await placeOf(page, c)).x).toBe(wasC.x - 48);
+  expect((await placeOf(page, b)).x).toBe(start.x + 96);
+  // Both moves are kept.
+  await page.waitForTimeout(1000);
+  await page.reload();
+  await expect(page.getByTestId('windows-loaded')).toBeAttached();
+  await expect.poll(async () => (await placeOf(page, a)).x).toBe(wasA.x - 48);
+  await expect.poll(async () => (await placeOf(page, c)).x).toBe(wasC.x - 48);
+
+  // Shift and drag draws a box: every window it touches is selected, whether or not the box holds all of it.
+  await showAll(page, a);
+  const boxA = (await nodeOf(page, a).boundingBox())!;
+  const insideC = await centre(c);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(boxA.x - 12, boxA.y - 12);
+  await page.mouse.down();
+  await page.mouse.move(boxA.x, boxA.y, { steps: 3 });
+  await page.mouse.move(insideC.x, insideC.y, { steps: 10 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  expect(await selected()).toEqual([a, c].sort());
+
+  // Delete takes the selected windows off the canvas, without asking; the others stay.
+  await page.keyboard.press('Delete');
+  await expect(windows(page)).toHaveCount(1);
+  expect(await windowIds(page)).toEqual([b]);
+  await page.reload();
+  await expect(page.getByTestId('windows-loaded')).toBeAttached();
+  expect(await windowIds(page)).toEqual([b]);
 });

@@ -6,12 +6,20 @@ import {
 import { DIAGRAM, type DiagramEntity } from './DiagramView';
 import { MermaidDiagram } from './MermaidDiagram';
 
+/**
+ * The diagrams in title order, as a new list. The list a kernel hook answers is the store's own
+ * record of what it last gave: reordered in place, it never matches the next answer, and the
+ * view renders without end.
+ */
+export const byTitle = (diagrams: readonly DiagramEntity[]): DiagramEntity[] =>
+  [...diagrams].sort((a, b) => a.title.localeCompare(b.title));
+
 function Home() {
   const { principalEntityId: me } = useAuth();
   const { ids } = useEntityQuery({
     typeIds: [DIAGRAM], where: allOf(equal('parent_id', null), equal('owner', me ?? '')), all: true, suspend: true,
   });
-  const diagrams = (useEntities(ids) as DiagramEntity[]).sort((a, b) => a.title.localeCompare(b.title));
+  const diagrams = byTitle(useEntities(ids) as DiagramEntity[]);
   return (
     <div className="diagrams-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8">

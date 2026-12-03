@@ -256,8 +256,8 @@ requests is on that frame's deployment.
 ### Windows and the canvas
 
 The workspace view draws the canvas with React Flow (`@xyflow/react`), as
-`graphcore_v1` did: each window is a node, with pan, zoom, drag by the
-title bar, and resize. How it feels to use follows `graphcore_v1`'s
+`graphcore_v1` did: each window is a node, with pan, zoom, drag from
+anywhere on it, and resize. How it feels to use follows `graphcore_v1`'s
 workspace.
 
 The canvas is in one of three modes:
@@ -269,9 +269,19 @@ The canvas is in one of three modes:
 | Focus | One window fills the view at full size and its app takes every key and click. | Double-click a window, its green button, or Enter / ⌃Space in navigate. |
 
 - **Only the focused window's app takes input.** Every other window's
-  content is `inert` under a transparent layer, so a drag or a scroll that
-  starts over a window moves the canvas and no app swallows it. Focus
-  hides the other windows and the dock but keeps every frame loaded.
+  content is `inert` under a transparent layer, so a window drags from
+  anywhere on it, a scroll over it zooms the canvas, and no app swallows
+  either. Focus hides the other windows and the dock but keeps every
+  frame loaded.
+- **Several windows are selected at once.** A click selects a window; a
+  click with ⌘ (Ctrl elsewhere) adds one or takes it out; Shift and a drag
+  draw a box that takes every window it touches. Dragging one selected
+  window moves them all, each written when the drag ends. Backspace or
+  Delete closes the selected windows, without asking: what they showed is
+  untouched. The key is the canvas's only outside focus and outside a
+  field. Outside focus the canvas keeps the keyboard: a window's frame
+  that takes it, as an app does when its page loads, has it taken back,
+  or Shift, ⌘ and Delete would go to that app unheard.
 - **Focus is drawn, not stored.** The focused window is given the view's
   size with CSS while it is focused; its stored place and size do not
   change, and no node changes in React Flow's store. Leaving focus by the
@@ -286,6 +296,13 @@ The canvas is in one of three modes:
   with a guide line showing what it lined up with; otherwise it lands on
   the 24 grid. Resizing works from every edge and corner and lands the
   moved edges on the grid. ⌥ turns both off.
+- **An address has one window.** Opening an address a window already
+  shows, from the dock, a shortcut or an app, focuses that window, the
+  highest when several show it, and makes no second one. Addresses are
+  compared in one spelling (`canonicalAddress`), and a second ask for an
+  address still being opened joins the first. The `OpenWindow` strategy
+  itself still opens a window every time, which is how an agent opens a
+  second one.
 - **A new window opens where there is room.** One opened from the dock
   goes in the middle of the view, else the nearest free place; one an app
   opens goes beside the window that asked (right, below, left, above, then

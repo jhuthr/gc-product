@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { another, does, openTracks, OWNER, pathOf, project, REVIEWER, share, workItem } from './tracks';
+import { another, does, openSettings, openTracks, OWNER, pathOf, project, REVIEWER, share, workItem } from './tracks';
 import { principalId } from './workspace';
 
 // Every Tracks view over one realistic project: an accessibility scan of each, and, when asked for with
@@ -59,8 +59,8 @@ async function seed(page: Page, reviewer: Page): Promise<Seed> {
     const review = (await does(page, 'RequestReview', artifact, { reviewer: to })).review_id;
     await does(by, 'DecideReview', review, { decision, note });
   };
-  await attach(page, 'Guest checkout: product scope', 'product_scope', 'https://example.com/docs/guest-checkout-scope');
-  const design = await attach(page, 'Guest checkout: technical design', 'tdd', 'https://example.com/docs/guest-checkout-tdd');
+  await attach(page, 'Guest checkout: product scope', 'document', 'https://example.com/docs/guest-checkout-scope');
+  const design = await attach(page, 'Guest checkout: technical design', 'document', 'https://example.com/docs/guest-checkout-tdd');
   const cardForm = await attach(page, 'One-step card form', 'pr', 'https://example.com/acme/shop/pull/412');
   const wallets = await attach(page, 'Apple Pay and Google Pay buttons', 'pr', 'https://example.com/acme/shop/pull/418');
   const theirs = await attach(reviewer, 'Postcode validation fix', 'pr', 'https://example.com/acme/shop/pull/421');
@@ -98,12 +98,14 @@ function views(made: Seed): View[] {
       await page.getByRole('tab', { name: 'Delivery' }).click();
       await expect(page.getByRole('region', { name: /^Started, \d+ cards?$/ })).toBeVisible();
     }) },
-    { name: 'pipeline', open: tab('Pipeline', async (page) => {
-      await expect(page.getByRole('tabpanel', { name: 'pipeline' })).toContainText('One-step card form');
+    { name: 'item-dialog', open: tab('Outline', async (page) => {
+      await page.getByRole('treeitem', { name: 'Guest checkout' }).first().getByRole('link', { name: 'Guest checkout' }).click();
+      await expect(page.getByRole('dialog', { name: 'Guest checkout' }).getByRole('region', { name: 'Activity' })).toBeVisible();
     }) },
-    { name: 'settings', open: tab('Settings', async (page) => {
-      await expect(page.getByRole('tabpanel', { name: 'settings' })).toContainText('Epic');
-    }) },
+    { name: 'settings', open: async (page) => {
+      await page.goto(pathOf(made.project));
+      await expect(await openSettings(page)).toContainText('Epic');
+    } },
     { name: 'work-item', open: async (page) => {
       await page.goto(pathOf(made.feature));
       await expect(page.getByRole('region', { name: 'Artifacts' })).toContainText('One-step card form');

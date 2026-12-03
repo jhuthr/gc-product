@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   experimental_useOnNodesChangeMiddleware as useNodeChanges,
   useReactFlow,
   type NodeChange,
@@ -10,6 +11,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useEntities, useEntityQuery } from '@graphcore/react-kernel';
 
+import { addressOn } from './addresses';
 import { CanvasState, modeOf, useCanvasState } from './canvasState';
 import { CanvasContext, FOCUS_INSET, MAX_ZOOM, MIN_ZOOM, createController, type CanvasController, type WindowNode } from './controller';
 import { useCanvasKeyboard } from './keyboard';
@@ -24,6 +26,8 @@ export { useCanvas } from './controller';
 // Clear of the workspace's name, so a first window at the origin shows its title bar.
 const START: Viewport = { x: 24, y: 72, zoom: 1 };
 const NODE_TYPES = { window: WindowNodeView };
+// A click with either held adds a window to the selection or takes it out.
+const MULTI_SELECT = ['Meta', 'Control'];
 
 function nodeOf(win: WindowEntity): WindowNode {
   return {
@@ -33,7 +37,6 @@ function nodeOf(win: WindowEntity): WindowNode {
     width: win.width,
     height: win.height,
     zIndex: win.z,
-    dragHandle: '.gc-window-titlebar',
     data: { windowId: win.entity_id },
   };
 }
@@ -48,7 +51,7 @@ function SyncWindows({ canvas }: { canvas: CanvasController }) {
   useEffect(() => {
     const shown = windows.filter((w) => w && !w.deleted && !w.forbidden && w.entity_type_id === WINDOW);
     canvas.live.update(shown);
-    canvas.windowsChanged(new Set(shown.map((w) => w.entity_id)));
+    canvas.windowsChanged(shown.map((w) => ({ id: w.entity_id, address: addressOn(w.backend_id, w.path), z: w.z })));
     setNodes((nodes) => {
       const byId = new Map(nodes.map((n) => [n.id, n]));
       const seen = versions.current;
@@ -111,13 +114,15 @@ export interface CanvasProps {
 }
 
 function Surface({ workspaceId, viewport, onViewport, children }: CanvasProps) {
-  const { run } = useShell();
+  const { run, home } = useShell();
   const flow = useReactFlow<WindowNode>();
   const container = useRef<HTMLDivElement>(null);
   const runRef = useRef<Run>(run);
   runRef.current = run;
   const onViewportRef = useRef(onViewport);
   onViewportRef.current = onViewport;
+  const homeRef = useRef(home);
+  homeRef.current = home;
 
   const canvas = useMemo(() => createController({
     workspaceId,
@@ -126,6 +131,7 @@ function Surface({ workspaceId, viewport, onViewport, children }: CanvasProps) {
     live: new LiveWindows(),
     container: () => container.current,
     run: (payload) => runRef.current(payload),
+    home: () => homeRef.current,
   }), [workspaceId, flow]);
   const mode = useCanvasState(canvas.state, modeOf);
   const focused = mode === 'focus';
@@ -170,10 +176,13 @@ function Surface({ workspaceId, viewport, onViewport, children }: CanvasProps) {
       if (!canvas.state.get().focusedId) onViewportRef.current(next);
     },
     onNodeClick: (_: unknown, node: WindowNode) => canvas.raise(node.id),
-    onNodeDragStop: (_: unknown, node: WindowNode) => {
+    // Every window that moved, when several were selected.
+    onNodeDragStop: (_: unknown, node: WindowNode, dragged: WindowNode[]) => {
       canvas.state.set({ guides: [] });
-      const at = flow.getNode(node.id)?.position ?? node.position;
-      canvas.moved(node.id, { x: at.x, y: at.y });
+      (dragged.length ? dragged : [node]).forEach((each) => {
+        const at = flow.getNode(each.id)?.position ?? each.position;
+        canvas.moved(each.id, { x: at.x, y: at.y });
+      });
     },
   }), [canvas, flow]);
 
@@ -192,8 +201,9 @@ function Surface({ workspaceId, viewport, onViewport, children }: CanvasProps) {
           nodesDraggable={!focused}
           zoomOnDoubleClick={false}
           deleteKeyCode={null}
-          selectionKeyCode={null}
-          multiSelectionKeyCode={null}
+          selectionKeyCode={focused ? null : 'Shift'}
+          selectionMode={SelectionMode.Partial}
+          multiSelectionKeyCode={focused ? null : MULTI_SELECT}
           disableKeyboardA11y
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}

@@ -161,10 +161,9 @@ test('an artifact is attached with a link and reviewed by a second person', asyn
   await expect(theirs).toContainText('Approved');
   await expect(review).toContainText('Approved');
 
-  await page.goto(pathOf(id));
-  await page.getByRole('tab', { name: 'Pipeline' }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('Checkout PR');
-  await expect(page.getByRole('tabpanel')).toContainText('Approved');
+  await page.goto(pathOf(item));
+  await expect(page.getByRole('region', { name: 'Artifacts' })).toContainText('Checkout PR');
+  await expect(page.getByRole('region', { name: 'Artifacts' })).toContainText('Approved');
   await reviewer.context().close();
 });
 

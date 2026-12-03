@@ -6,7 +6,7 @@ import {
 } from '@dnd-kit/core';
 import { OpenLink, Skeleton, defineView, entityPath, useEntity, useHost } from '@graphcore/react-kernel';
 
-import { StatusMark, TypeBadge, kernel, useAct, useProjectOf, useReviewStatuses, useVocabulary, type Vocabulary } from './data';
+import { ItemLink, StatusMark, TypeBadge, kernel, useAct, usePeek, useProjectOf, useReviewStatuses, useVocabulary, type Vocabulary } from './data';
 import { TracksStrategies } from './generated/strategies';
 import { AssigneeButton, NewItemRow, statusOptions, typeOptions, useProjectArtifacts, useProjectItems } from './items';
 import {
@@ -14,6 +14,7 @@ import {
   type ReviewStatus, type WorkItemEntity,
 } from './model';
 import { DeleteDialog, PageHeader, ShortcutSheet, useShortcuts } from './parts';
+import { ItemPeeks } from './WorkItemView';
 import {
   AppRoot, ArtifactIcon, BoardIcon, Button, ChevronIcon, EmptyState, Field, GearIcon, IconButton, Modal, Notice, Picker, PlusIcon,
   SearchIcon, TextInput, TrashIcon, Unavailable, XIcon, useToast,
@@ -136,7 +137,7 @@ export function BoardPane({ board, project }: { board: BoardEntity; project: Pro
         </div>
       ) : (
         <DndContext sensors={sensors} onDragStart={(e) => setDragging(String(e.active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto bg-canvas p-3" role="group" aria-label={`Columns of ${board.name}`}>
+          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto bg-canvas p-3 [&>*:first-child]:ml-auto [&>*:last-child]:mr-auto" role="group" aria-label={`Columns of ${board.name}`}>
             {layout.columns.map((column) => (
               <Column key={column.slug} slug={column.slug} name={column.name} known={column.known} count={column.cards.length}
                 adding={adding === column.slug} onAdd={() => setAdding(column.slug)}
@@ -181,7 +182,7 @@ function Column({ slug, name, known, count, children, footer, adding, onAdd }: {
   const { setNodeRef, isOver } = useDroppable({ id: `column:${slug}` });
   return (
     <section ref={setNodeRef} aria-label={`${name}, ${plural(count, 'card')}`} data-column={slug}
-      className={`flex max-h-full w-72 shrink-0 flex-col rounded-window border bg-surface-2/60 transition-colors ${isOver ? 'border-accent bg-accent/8' : 'border-line'}`}>
+      className={`flex max-h-full min-w-72 max-w-md flex-1 basis-72 flex-col rounded-window border bg-surface-2/60 transition-colors ${isOver ? 'border-accent bg-accent/8' : 'border-line'}`}>
       <header className="flex h-10 shrink-0 items-center gap-2 px-3">
         <StatusMark slug={slug} />
         <h3 className="min-w-0 truncate text-sm font-semibold" title={known ? undefined : 'This status was removed from the project'}>{name}</h3>
@@ -202,6 +203,7 @@ function Card({ item, vocabulary, projectId, parent, artifacts, reviewOf, hidden
   const drag = useDraggable({ id: item.entity_id });
   const target = useDroppable({ id: item.entity_id });
   const host = useHost();
+  const peek = usePeek();
   const inReview = artifacts.filter((artifact) => reviewOf.get(artifact.entity_id) === 'in_review').length;
   const approved = artifacts.filter((artifact) => reviewOf.get(artifact.entity_id) === 'approved').length;
   return (
@@ -211,10 +213,10 @@ function Card({ item, vocabulary, projectId, parent, artifacts, reviewOf, hidden
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); onShift(e.key === 'ArrowRight' ? 1 : -1); }
-          else if (e.key === 'Enter') { e.preventDefault(); void host.open(entityPath(item.entity_id)); }
+          else if (e.key === 'Enter') { e.preventDefault(); if (peek) peek(item.entity_id); else void host.open(entityPath(item.entity_id)); }
         }}
         className={`flex cursor-grab touch-manipulation select-none flex-col gap-2 rounded-control border border-line bg-surface p-2.5 text-sm shadow-xs outline-none transition-shadow hover:shadow-sm focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/25 ${hidden ? 'opacity-30' : ''} ${saving ? 'opacity-70' : ''} ${target.isOver && !hidden ? 'border-accent' : ''}`}>
-        <OpenLink to={entityPath(item.entity_id)} tabIndex={-1} className="line-clamp-3 font-medium leading-snug text-fg outline-none hover:underline">{item.title}</OpenLink>
+        <ItemLink id={item.entity_id} tabIndex={-1} className="line-clamp-3 font-medium leading-snug text-fg outline-none hover:underline">{item.title}</ItemLink>
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
           <TypeBadge slug={item.type} vocabulary={vocabulary} compact />
           {parent && <span className="min-w-0 truncate" title={`In ${parent.title}`}>{parent.title}</span>}
@@ -333,6 +335,7 @@ function BoardPage({ entityId }: { entityId?: string | null }) {
   if (!usable(board) || !project) return <Unavailable what="board" />;
   return (
     <AppRoot className="flex h-full flex-col bg-canvas text-fg">
+      <ItemPeeks>
       <PageHeader back={{ to: entityPath(project.entity_id), label: `Back to ${project.name}` }}
         title={<>
           <OpenLink to={entityPath(project.entity_id)} className="truncate text-sm text-muted hover:text-fg hover:underline max-sm:hidden">{project.name}</OpenLink>
@@ -340,6 +343,7 @@ function BoardPage({ entityId }: { entityId?: string | null }) {
           <h1 className="truncate text-base font-semibold tracking-tight">{board.name}</h1>
         </>} />
       <BoardPane board={board} project={project} />
+      </ItemPeeks>
     </AppRoot>
   );
 }

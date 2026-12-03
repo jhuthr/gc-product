@@ -10,7 +10,7 @@ One line: classic task tracking (epics, features, stories, bugs on boards), plus
 - **Hierarchy**: Epic > Feature > Story / Task / Bug. Default, not enforced. Custom types choose where they usually sit.
 - **Board**: a view of work items as columns by status. One item can show on several boards.
 - **Artifact**: a link from a work item to the real thing somewhere else (a Stacks doc, a PR, any entity). It has a type and a review status.
-- **Artifact type**: e.g. Product Scope, TDD, PR. These are just data, so you can add your own.
+- **Artifact type**: Document and PR are built in. These are just data, so you add your own, e.g. Product Scope or TDD.
 - **Review status**: draft → in review → approved. Requesting changes sends it back to draft, with a note. Review is optional: an artifact can stay in draft and never be reviewed.
 - **Reviewer**: the person (or agent) asked to decide on an artifact. Optional.
 - **Review inbox**: a Tracks view of artifacts that need a decision, across all projects.

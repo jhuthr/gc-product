@@ -8,9 +8,10 @@ const kernel = vi.hoisted(() => {
   const entities = new Map<string, any>();
   const listeners = new Set<() => void>();
   const reads = new Map<string, number>();
+  const sent: any[] = [];
   let version = 0;
   return {
-    entities, listeners, reads,
+    entities, listeners, reads, sent,
     get version() { return version; },
     put(entity: any) {
       entities.set(entity.entity_id, entity);
@@ -20,6 +21,7 @@ const kernel = vi.hoisted(() => {
     reset() {
       entities.clear();
       reads.clear();
+      sent.length = 0;
       version += 1;
     },
   };
@@ -31,7 +33,10 @@ vi.mock('@graphcore/react-kernel', () => {
     return () => kernel.listeners.delete(listener);
   };
   const catalog = { deployments: [{ backend_id: 'home000001', handle: 'gc', web_url: 'http://gc.test', home: true, available: true }], entries: [] };
-  const send = async () => ({});
+  const send = async (payload: any) => {
+    kernel.sent.push(payload);
+    return { ret_val: { window_id: 'made' } };
+  };
   let childrenCache: { version: number; ids: string[] } = { version: -1, ids: [] };
   const listCache = new Map<string, { version: number; list: any[] }>();
   return {
@@ -68,7 +73,8 @@ vi.mock('@graphcore/react-kernel', () => {
 
 vi.mock('../WindowFrame', () => ({ WindowFrame: () => null }));
 
-import { Canvas } from '../Canvas';
+import { Canvas, useCanvas } from '../Canvas';
+import type { CanvasController } from '../controller';
 import { ShellProvider } from '../shared';
 
 const WORKSPACE = 'gc://home000001/workspace001';
@@ -93,6 +99,12 @@ function rendered() {
   return Object.fromEntries(['w1', 'w2', 'w3'].map((id) => [id, (kernel.reads.get(id) ?? 0) > 0]));
 }
 
+let canvas: CanvasController;
+function Probe() {
+  canvas = useCanvas();
+  return null;
+}
+
 async function canvasWithThreeWindows() {
   kernel.put(windowAt('w1', { x: 0, z: 1 }));
   kernel.put(windowAt('w2', { x: 500, z: 2 }));
@@ -100,7 +112,7 @@ async function canvasWithThreeWindows() {
   render(
     <div style={{ width: 1600, height: 900 }}>
       <ShellProvider>
-        <Canvas workspaceId={WORKSPACE} viewport={null} onViewport={() => undefined} />
+        <Canvas workspaceId={WORKSPACE} viewport={null} onViewport={() => undefined}><Probe /></Canvas>
       </ShellProvider>
     </div>,
   );
@@ -179,5 +191,68 @@ describe('focusing a window', () => {
     await act(async () => { fireEvent.keyDown(document.body, { ctrlKey: true, code: 'Space' }); });
     expect(canvasMode()).toBe('focus');
     expect(windowNode('w2').hasAttribute('data-focused')).toBe(true);
+  });
+});
+
+describe('selecting windows', () => {
+  const windowNode = (id: string) => document.querySelector(`[data-window="${id}"]`)!;
+  const selected = () => ['w1', 'w2', 'w3'].filter((id) => windowNode(id).closest('.react-flow__node')!.classList.contains('selected'));
+  const closed = () => kernel.sent.filter((p) => p.strategy_name === 'DeleteEntity').map((p) => p.target_entity_id);
+  const click = (id: string, init: MouseEventInit = {}) => act(async () => { fireEvent.click(windowNode(id).querySelector('[data-testid="window-shield"]')!, init); });
+
+  it('takes one window on a click, and more with ⌘ held', async () => {
+    await canvasWithThreeWindows();
+    await click('w1');
+    expect(selected()).toEqual(['w1']);
+    await click('w3');
+    expect(selected()).toEqual(['w3']);
+
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Meta', code: 'MetaLeft', metaKey: true }); });
+    await click('w1', { metaKey: true });
+    expect(selected()).toEqual(['w1', 'w3']);
+    await click('w3', { metaKey: true });
+    expect(selected()).toEqual(['w1']);
+  });
+
+  it('closes every selected window on Backspace, and nothing when none is selected', async () => {
+    await canvasWithThreeWindows();
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Backspace' }); });
+    await act(async () => { fireEvent.keyUp(document.body, { key: 'Backspace' }); });
+    expect(closed()).toEqual([]);
+
+    await click('w2');
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Meta', code: 'MetaLeft', metaKey: true }); });
+    await click('w3', { metaKey: true });
+    await act(async () => { fireEvent.keyUp(document.body, { key: 'Meta', code: 'MetaLeft' }); });
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Backspace' }); });
+    expect(closed().sort()).toEqual(['w2', 'w3']);
+  });
+
+  it('drags from anywhere on a window, not from its title bar alone', async () => {
+    await canvasWithThreeWindows();
+    expect(windowNode('w1').closest('.react-flow__node')!.classList.contains('draggable')).toBe(true);
+    expect(document.querySelector('.react-flow__node [class*="drag-handle"]')).toBeNull();
+  });
+});
+
+describe('opening an address', () => {
+  const windowNode = (id: string) => document.querySelector(`[data-window="${id}"]`)!;
+  const opened = () => kernel.sent.filter((p) => p.strategy_name === 'OpenWindow');
+
+  it('focuses the window that already shows it, the highest of several, and makes no second one', async () => {
+    await canvasWithThreeWindows();
+    let id = '';
+    await act(async () => { id = await canvas.open('/c/home000001/agents/'); });
+    expect(id).toBe('w3');
+    expect(opened()).toEqual([]);
+    expect(screen.getByTestId('canvas').getAttribute('data-mode')).toBe('focus');
+    expect(windowNode('w3').hasAttribute('data-focused')).toBe(true);
+  });
+
+  it('opens one window for an address no window shows, however many times it is asked at once', async () => {
+    await canvasWithThreeWindows();
+    await act(async () => { await Promise.all([canvas.open('/tracks'), canvas.open('/c/home000001/tracks')]); });
+    expect(opened()).toHaveLength(1);
+    expect(opened()[0].param_config.address).toBe('/tracks');
   });
 });

@@ -262,6 +262,9 @@ function Links({ artifact, onEdit }: { artifact: ArtifactEntity; onEdit: () => v
   );
 }
 
+/** Types whose view is as tall as what it shows, where every other type's fills the space it is given. */
+const FLOWING = new Set(['stacks.Document']);
+
 function LinkPane({ link, here, title }: { link: string; here: string; title: string }) {
   const kind = linkKind(link, here);
   const entity = useEntity(kind === 'entity' ? link : undefined);
@@ -292,14 +295,16 @@ function LinkPane({ link, here, title }: { link: string; here: string; title: st
       </div>
     );
   }
+  // A document reads as part of this page, at its own length. Any other entity's view is a page that fills the box it is given.
+  const flows = usable(entity) && FLOWING.has(entity.entity_type_id ?? '');
   return (
-    <div className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-window border border-line bg-surface">
+    <div className={`flex flex-col overflow-hidden rounded-window border border-line bg-surface ${flows ? '' : 'h-[70vh] min-h-96'}`}>
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line-soft bg-surface-2/60 px-2.5 text-xs text-muted">
         <span className="min-w-0 flex-1 truncate">{usable(entity) ? entity.display_name : 'Loading'}</span>
         <OpenLink to={entityPath(link)} className="flex items-center gap-1 font-medium hover:text-fg hover:underline">Open<ExternalIcon /></OpenLink>
       </div>
-      <div className="tracks-embed min-h-0 flex-1 overflow-auto">
-        <Loading fallback={<div className="p-6"><SkeletonLines count={10} /></div>}><EntityView entityId={link} context={[here]} className="h-full" /></Loading>
+      <div className={`tracks-embed min-h-0 flex-1 ${flows ? '' : 'overflow-auto'}`}>
+        <Loading fallback={<div className="p-6"><SkeletonLines count={10} /></div>}><EntityView entityId={link} context={[here]} className={flows ? '' : 'h-full'} /></Loading>
       </div>
     </div>
   );

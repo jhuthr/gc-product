@@ -27,13 +27,19 @@ interface Pending extends Quote { x: number; y: number; blocked?: string; range?
 
 const COMPOSING = 'composing';
 
-/** A document as a page of its own. */
+/**
+ * A document as a page of its own. Placed inside something else it has no page bar: inside another document
+ * it is the short form whose ids are links, so embeds never nest; inside anything else, such as an artifact
+ * that links to it, it is the document as a stack shows it, to read, edit and comment on.
+ */
 function DocumentPage({ entityId }: { entityId?: string | null }) {
   const doc = useEntity(entityId, { suspend: true }) as DocumentEntity | null;
   const navigate = useNavigate();
-  const embedded = usePlacementContext().length > 0;
+  const [placedIn] = usePlacementContext();
+  const around = useEntity(placedIn);
   const gone = !doc || doc.deleted || doc.forbidden;
-  if (embedded) return <EmbeddedDocument doc={gone ? null : doc} />;
+  if (placedIn && (gone || !around || around.entity_type_id === DOCUMENT)) return <EmbeddedDocument doc={gone ? null : doc} />;
+  if (placedIn && !gone) return <div className="stacks-app text-fg"><DocumentPane entityId={doc.entity_id} /></div>;
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <div className="flex items-center gap-2 px-6 pt-4">

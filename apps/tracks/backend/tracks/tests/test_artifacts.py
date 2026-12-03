@@ -23,10 +23,10 @@ class ArtifactTests(ArtifactCase):
     async def test_an_artifact_starts_at_draft_with_its_links_in_order(self):
         andrew, _, _, _, story_id = await self.story()
 
-        artifact_id = await self.artifact(andrew, story_id, type='tdd', links=[DOC, PR], title='  Inbox design  ')
+        artifact_id = await self.artifact(andrew, story_id, type='document', links=[DOC, PR], title='  Inbox design  ')
 
         artifact = await self.get_entity(andrew, artifact_id)
-        self.assertEqual((artifact.title, artifact.type, artifact.links), ('Inbox design', 'tdd', [DOC, PR]))
+        self.assertEqual((artifact.title, artifact.type, artifact.links), ('Inbox design', 'document', [DOC, PR]))
         self.assertEqual((artifact.parent_id, artifact.latest_review), (story_id, None))
         self.assertEqual(await self.status_of(andrew, artifact_id), 'draft')
 
@@ -64,7 +64,7 @@ class ArtifactTests(ArtifactCase):
 
         with self.assertRaises(InvalidRequest) as refused:
             await self.artifact(andrew, story_id, type='research')
-        self.assertEqual(refused.exception.details.get('known'), ['product_scope', 'tdd', 'pr'])
+        self.assertEqual(refused.exception.details.get('known'), ['document', 'pr'])
         await self.artifact_type(andrew, project_id)
         artifact_id = await self.artifact(andrew, story_id, type='research')
         with self.assertRaises(InvalidRequest):
@@ -127,10 +127,10 @@ class ArtifactTests(ArtifactCase):
         await self.decide(andrew, review_id)
         before = await self.get_entity(andrew, review_id)
 
-        await self.run_as(andrew, UpdateArtifact, artifact_id, links=[DOC, PR], title='Renamed', type='tdd')
+        await self.run_as(andrew, UpdateArtifact, artifact_id, links=[DOC, PR], title='Renamed', type='document')
 
         artifact = await self.get_entity(andrew, artifact_id)
-        self.assertEqual((artifact.title, artifact.type, artifact.links), ('Renamed', 'tdd', [DOC, PR]))
+        self.assertEqual((artifact.title, artifact.type, artifact.links), ('Renamed', 'document', [DOC, PR]))
         self.assertEqual(artifact.latest_review, review_id)
         self.assertEqual((await self.get_entity(andrew, review_id)).version, before.version)
         self.assertEqual(await self.status_of(andrew, artifact_id), 'approved')

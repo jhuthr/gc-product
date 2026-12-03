@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { does, openTracks, pathOf, project, workItem } from './tracks';
+import { dialog, does, openSettings, openTracks, pathOf, project, workItem } from './tracks';
 
 // Tracks at its edges: the narrowest window gc allows, and a project far larger than a person makes by hand.
 
@@ -18,12 +18,20 @@ test('no view scrolls sideways in a 280px window', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'My projects' })).toBeVisible();
   expect(await sideways(page), 'home').toBeLessThanOrEqual(0);
   await page.goto(pathOf(id));
-  for (const tab of ['Outline', 'Boards', 'Pipeline', 'Settings']) {
+  for (const tab of ['Outline', 'Boards']) {
     await page.getByRole('tab', { name: tab }).click();
     await expect(page.getByRole('tabpanel')).toBeVisible();
     expect(await sideways(page), tab).toBeLessThanOrEqual(0);
   }
+  await openSettings(page);
+  expect(await sideways(page), 'Settings').toBeLessThanOrEqual(0);
   await page.getByRole('tab', { name: 'Outline' }).click();
+  // An item opened from the outline is a dialog over it, and that fits too.
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(page.getByRole('button', { name: 'Collapse all' })).toBeVisible();
+  await page.getByRole('link', { name: 'Narrow work' }).click();
+  await expect(dialog(page, 'Narrow work')).toBeVisible();
+  expect(await sideways(page), 'item dialog').toBeLessThanOrEqual(0);
   await page.goto(pathOf(item));
   await expect(page.getByRole('heading', { name: 'Narrow work' })).toBeVisible();
   expect(await sideways(page), 'work item').toBeLessThanOrEqual(0);

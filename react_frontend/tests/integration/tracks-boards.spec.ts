@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { dialog, does, openTracks, option, pathOf, project, workItem } from './tracks';
+import { dialog, does, openSettings, openTracks, option, pathOf, project, workItem } from './tracks';
 
 test.beforeEach(async ({ page }) => { await openTracks(page); });
 
@@ -93,7 +93,7 @@ test('a custom type with a field and a custom status work end to end', async ({ 
   const id = await project(page, 'Spec: custom');
   await board(page, id, 'Flow');
   await page.goto(pathOf(id));
-  await page.getByRole('tab', { name: 'Settings' }).click();
+  const settings = await openSettings(page);
 
   await page.getByRole('button', { name: 'New type' }).click();
   const type = page.getByRole('dialog');
@@ -102,8 +102,8 @@ test('a custom type with a field and a custom status work end to end', async ({ 
   await type.getByLabel('New field name', { exact: true }).fill('Time box');
   await type.getByRole('button', { name: 'Add field' }).click();
   await type.getByRole('button', { name: /^(Create|Save|Add)/ }).last().click();
-  await expect(page.getByRole('tabpanel')).toContainText('Spike');
-  await expect(page.getByRole('tabpanel')).toContainText('Time box');
+  await expect(settings).toContainText('Spike');
+  await expect(settings).toContainText('Time box');
 
   await page.getByRole('button', { name: 'New status' }).click();
   const status = page.getByRole('dialog');
@@ -123,13 +123,16 @@ test('a custom type with a field and a custom status work end to end', async ({ 
   await page.getByLabel('Title of the new item').press('Escape');
   await page.getByRole('button', { name: 'Status of Try the new gateway' }).click();
   await option(page, 'In QA').click();
+  // The item opens in a dialog over the outline, and what is set there is kept.
   await page.getByRole('link', { name: 'Try the new gateway' }).click();
-  await page.getByLabel('Time box').fill('Two days');
-  await page.getByLabel('Time box').press('Enter');
+  const item = dialog(page, 'Try the new gateway');
+  await item.getByLabel('Time box').fill('Two days');
+  await item.getByLabel('Time box').press('Enter');
   await page.reload();
-  await expect(page.getByLabel('Time box')).toHaveValue('Two days');
+  await expect(item).toHaveCount(0);
+  await page.getByRole('link', { name: 'Try the new gateway' }).click();
+  await expect(item.getByLabel('Time box')).toHaveValue('Two days');
 
-  await page.goBack();
   await page.goto(pathOf(id));
   await page.getByRole('tab', { name: 'Boards' }).click();
   await expect(column(page, 'In QA')).toContainText('Try the new gateway');
@@ -139,7 +142,7 @@ test('project details are edited in settings and the project is deleted from the
   const id = await project(page, 'Spec: settings');
   await project(page, 'Spec: settings renamed').then((old) => does(page, 'DeleteEntity', old));
   await page.goto(pathOf(id));
-  await page.getByRole('tab', { name: 'Settings' }).click();
+  await openSettings(page);
   await page.getByLabel('Name', { exact: true }).fill('Spec: settings renamed');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('banner')).toContainText('Spec: settings renamed');

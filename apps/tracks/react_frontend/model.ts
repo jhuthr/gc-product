@@ -114,7 +114,9 @@ const time = (iso: string | null | undefined): number => (iso ? Date.parse(iso) 
  * - Needs my review: open reviews asking me, that their artifact still names; oldest request first.
  * - Waiting on others: my open requests, and the changes I requested, that their artifact still names,
  *   less what already needs my review; oldest first.
- * - Recently decided: decisions of the last seven days, newest first.
+ * - Recently decided: decisions of the last seven days that their artifact still names, less the changes I
+ *   am waiting on, newest first. A decision a later review replaced is the artifact's history, shown on the
+ *   artifact. So an artifact is in one list at most.
  */
 export function buildInbox(reviews: ReviewEntity[], artifacts: Map<string, ArtifactEntity>, me: string, now: number = Date.now()): Inbox {
   const rows: InboxRow[] = [];
@@ -131,8 +133,9 @@ export function buildInbox(reviews: ReviewEntity[], artifacts: Map<string, Artif
     (review.decision === null && review.requested_by === me)
     || (review.decision === 'changes_requested' && review.decided_by === me)
   )).sort(oldestFirst);
-  const recentlyDecided = rows
-    .filter(({ review }) => review.decision !== null && time(review.decided_at) >= now - 7 * DAY)
+  const waiting = new Set(waitingOnOthers.map(({ review }) => review.entity_id));
+  const recentlyDecided = current
+    .filter(({ review }) => review.decision !== null && !waiting.has(review.entity_id) && time(review.decided_at) >= now - 7 * DAY)
     .sort((a, b) => time(b.review.decided_at) - time(a.review.decided_at) || a.review.entity_id.localeCompare(b.review.entity_id));
   return { needsMyReview, waitingOnOthers, recentlyDecided };
 }

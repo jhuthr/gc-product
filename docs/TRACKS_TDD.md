@@ -77,7 +77,8 @@ The full glossary is Appendix A.
   days of decisions (agents' included), across projects. Read the linked
   thing and decide without leaving the inbox.
 - **R8 Pipeline.** A project's artifacts, by work item, with their review
-  status.
+  status. An agent reads it at the project's place; the web app has no
+  page for it for now.
 - **R9 Moving.** A work item moves with everything under it, within its
   project or to another one, and then has the new project's access.
 - **R10 Sharing.** Grant `viewer`, `editor` or `admin` on a project. The grant
@@ -143,7 +144,7 @@ Classes, storage models and the placement rules are in Appendices B and C.
   with a key:
   - work item types `epic` (level 1), `feature` (2), and `story`, `task`
     and `bug` (3);
-  - artifact types `product_scope`, `tdd` and `pr`;
+  - artifact types `document` and `pr`;
   - statuses `not_started`, `started`, `blocked` and `completed`.
 
   `migrate` creates whatever is missing and updates whatever differs, and
@@ -266,7 +267,7 @@ The full policy and the strategy table are in Appendices D and E.
 | ---- | --- | ----- |
 | Home | My projects, Shared with me, create a project | Projects as places, my review count |
 | Inbox | Three lists on the left. The selected artifact is on the right, with its linked document placed inline, so a reviewer decides in place | The three lists, each row its artifact's place |
-| Project | Tabs: Outline, Boards, Pipeline, Settings (types, statuses, sharing) | Types, statuses, boards, outline two levels deep, pipeline counts; create tools |
+| Project | One bar: the project's name, Outline and Boards, then share, a menu with Settings (types, statuses, sharing), and the inbox. A work item opens over the page in a dialog, with a button that opens it on its own | Types, statuses, boards, outline two levels deep, pipeline counts; create tools |
 | Board | Status columns with draggable cards, and the statuses it leaves out | Columns with cards as places |
 | Work item | Issue layout: header and path, then description, children and artifacts. Side panel: status, type, fields, references. Activity below | Fields, children, artifacts, references, open threads; update, attach, comment and move tools |
 | Artifact | Review state and history, links as tabs placed inline, comment threads, Request review, Approve, Request changes | Reviews, each linked entity placed in full, threads; `request_review`, `decide_review` while open |
@@ -420,7 +421,7 @@ pictures in `docs/screenshots/tracks/`.
 | Work item type | A `tracks.WorkItemType`: what kind of work an item is. It has a slug, a name, a look, a level and custom field definitions. It is built-in or custom. |
 | Artifact type | A `tracks.ArtifactType`: what kind of thing an artifact links to. It has a slug, a name and an icon. It is built-in or custom. |
 | Slug | A type's or a status's identifier: lowercase letters, digits and `_`, starting with a letter, at most 32 characters. Work items name their type and their status by slug, and artifacts their type. In a project, a slug names the project's own type or status with that slug, else the built-in one. |
-| Built-in type | A type Tracks' manifest declares: one entity for the whole deployment, the same in every project. Work item types `epic`, `feature`, `story`, `task`, `bug`; artifact types `product_scope`, `tdd`, `pr`. A release of Tracks changes a built-in type; nothing at runtime changes or deletes one. |
+| Built-in type | A type Tracks' manifest declares: one entity for the whole deployment, the same in every project. Work item types `epic`, `feature`, `story`, `task`, `bug`; artifact types `document`, `pr`. A release of Tracks changes a built-in type; nothing at runtime changes or deletes one. |
 | Built-in set | The `tracks.BuiltinSet` with the key `tracks.builtins`: the top-level entity that contains the built-in types and statuses. Everyone can read it. |
 | Built-in status | A status Tracks' manifest declares, on the terms of a built-in type: `not_started`, `started`, `blocked`, `completed`. |
 | Custom status | A status a project adds. It belongs to that project and works everywhere a built-in status does. |
@@ -922,8 +923,8 @@ values. `type` and `status` params are strings: the valid slugs are data.
 - **Built-in types are declared, not created.** Tracks' manifest
   declares the built-in set and, inside it, one `WorkItemType` for each of
   `epic` (level 1), `feature` (level 2), `story`, `task` and `bug`
-  (level 3), and one `ArtifactType` for each of `product_scope`, `tdd` and
-  `pr`. Each record names every field of its type. `migrate` creates what
+  (level 3), and one `ArtifactType` for each of `document` and `pr`. A
+  team's own kinds, such as a design document, are custom types. Each record names every field of its type. `migrate` creates what
   is missing and saves what differs, so a deployment holds one entity per
   built-in type and every project uses those. `CreateProject` creates the
   project and nothing else.
@@ -935,8 +936,7 @@ values. `type` and `status` params are strings: the valid slugs are data.
   WORK_ITEM_TYPES = [('epic', 'Epic', 1), ('feature', 'Feature', 2),
                      ('story', 'Story', 3), ('task', 'Task', 3),
                      ('bug', 'Bug', 3)]
-  ARTIFACT_TYPES = [('product_scope', 'Product Scope'), ('tdd', 'TDD'),
-                    ('pr', 'PR')]
+  ARTIFACT_TYPES = [('document', 'Document'), ('pr', 'PR')]
   STATUSES = [('not_started', 'Not started'), ('started', 'Started'),
               ('blocked', 'Blocked'), ('completed', 'Completed')]
 
@@ -1282,8 +1282,16 @@ the viewer's read predicate; a query never needs its own access clause.
   the requester has answered with a new review is no longer waiting.
 - "Waiting on others" leaves out, in the client, the reviews already
   under "Needs my review" (a request the viewer made of themselves).
-- "Recently decided" lists every decision the viewer can read, whoever
-  made it. An artifact decided twice in the week shows twice.
+- "Recently decided" lists the decisions the viewer can read, whoever
+  made them, that their artifact's `latest_review` still names, less
+  those already under "Waiting on others". So an artifact is in one list
+  at most: a decision a later review replaced is the artifact's history,
+  which its page lists under Earlier reviews.
+- The inbox keeps its selection as a review and shows that review's
+  artifact. When a newer review takes the artifact's row, or for the
+  moment it has no row, the artifact stays open beside the list. Closing
+  it then would drop its reviews from the page just as the new one
+  arrives, and it would open again without it.
 - Queries return in identifier order. The inbox reads each section whole
   and sorts it in the client: "Needs my review" and "Waiting on others"
   by `requested_at`, oldest first; "Recently decided" by `decided_at`,
@@ -1321,7 +1329,7 @@ as a shortcut and an agent opens it directly.
 | ---- | ----------- | ------- | ---------- | ------------- |
 | `tracks.home` | — | My projects and Shared with me; a link to the inbox; create a project | selected section | a list skeleton |
 | `tracks.inbox` | — | On the left, three lists: Needs my review, Waiting on others, Recently decided. On the right, the selected review's artifact, placed as `<EntityView entityId={…} />` | selected review, collapsed lists | a list skeleton beside a card skeleton |
-| `tracks.project` | `Project` | Tabs: Outline (the tree of work items; create, nest, reorder, move), Boards (the project's boards, the selected one placed inline), Pipeline, Settings (types, statuses, sharing) | selected tab, expanded items, selected board | a skeleton of the selected tab |
+| `tracks.project` | `Project` | Tabs: Outline (the tree of work items; create, nest, reorder, move), Boards (the project's boards, the selected one placed inline); Settings (types, statuses, sharing) from the project's menu. A click on a work item shows it in a dialog over the page | selected tab, expanded items, selected board | a skeleton of the selected tab |
 | `tracks.board` | `Board` | Columns by status with cards; drag between columns; the board's types and columns | — | column skeletons |
 | `tracks.work_item` | `WorkItem` | Type badge, title, status, the path of its ancestors, description, custom fields, child items, artifacts with their review status, references; Activity: its comment threads with replies and a comment box | — | a card skeleton |
 | `tracks.artifact` | `Artifact` | Artifact type, title and review status; its work item with type badge and top item; its latest review: requester, reviewer and how long it has waited, or the decision and its note; its earlier reviews, newest first; its links, the selected one shown inline; its comment threads, open ones first, with replies; Request review, Approve, and Request changes with a note; comment, reply, resolve | — | a card skeleton over a document skeleton |
@@ -1591,7 +1599,7 @@ it; the pane places the Stacks document with its comment threads. Andrew
 comments in Stacks, then clicks Request changes with the note "Cover the
 conflict case". The review holds Andrew's decision, so the artifact is
 `draft`. The review leaves Needs my review, and shows under Waiting on
-others for Andrew and under Recently decided for everyone on the project.
+others for Andrew and under Recently decided for everyone else on the project.
 The agent revises the document and calls `request_review` again. A
 second review opens, the first leaves Andrew's Waiting on others, and
 Andrew approves the second. The artifact is `approved` and lists both
@@ -1668,8 +1676,9 @@ keeps its own `spike`, with its timebox field, and does not list the
 built-in one. An administrator who runs `UpdateWorkItemType` on the
 built-in `epic` is refused with `InvalidRequest`.
 
-**The pipeline (R8).** Andrew opens the project's Pipeline tab. The story
-shows Product Scope approved, TDD in review, and two PRs in draft.
+**The pipeline (R8).** An agent opens the project's place. The story
+shows its scope document approved, its design document in review, and two
+PRs in draft.
 
 **CLI.**
 

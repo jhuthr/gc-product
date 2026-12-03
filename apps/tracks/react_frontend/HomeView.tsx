@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import {
   OpenLink, SkeletonList, allOf, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities, useEntityQuery, useHost, useViewState,
-  webPath,
 } from '@graphcore/react-kernel';
 
 import { useAct } from './data';
 import { useRefetchOnReturn } from './items';
 import { TracksStrategies } from './generated/strategies';
 import { PROJECT, REVIEW, usable, type ArtifactEntity, type ProjectEntity, type ReviewEntity } from './model';
-import { DeleteDialog, PageHeader, ShareDialog, ShortcutSheet, useShortcuts } from './parts';
+import { DeleteDialog, PageHeader, ShareDialog, ShortcutSheet, useOpenElsewhere, useShortcuts } from './parts';
 import {
   AppRoot, Button, DotsIcon, EmptyState, ExternalIcon, Field, IconButton, InboxIcon, Menu, Modal, PlusIcon, ProjectIcon,
   ShareIcon, Tabs, TextArea, TextInput, TrashIcon,
@@ -96,6 +95,7 @@ function Home() {
 
 function ProjectRow({ project, own }: { project: ProjectEntity; own: boolean }) {
   const [dialog, setDialog] = useState<'share' | 'delete' | null>(null);
+  const { label: elsewhere, openElsewhere } = useOpenElsewhere();
   return (
     <li className="flex items-center gap-1 border-b border-line-soft pr-2 last:border-b-0 hover:bg-surface-2/60">
       <OpenLink to={entityPath(project.entity_id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 outline-none focus-visible:bg-surface-2">
@@ -107,7 +107,7 @@ function ProjectRow({ project, own }: { project: ProjectEntity; own: boolean }) 
       </OpenLink>
       {own && <IconButton label={`Share ${project.name}`} onClick={() => setDialog('share')}><ShareIcon /></IconButton>}
       <Menu label={`More for ${project.name}`} icon={<DotsIcon />} items={[
-        { label: 'Open in new tab', icon: <ExternalIcon />, onSelect: () => void window.open(webPath(entityPath(project.entity_id)), '_blank', 'noopener') },
+        { label: elsewhere, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(project.entity_id)) },
         ...(own ? [{ label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') }] : []),
       ]} />
       {dialog === 'share' && <ShareDialog entityId={project.entity_id} name={project.name} onClose={() => setDialog(null)} />}
