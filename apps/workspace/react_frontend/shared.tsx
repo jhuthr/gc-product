@@ -131,7 +131,7 @@ export function shownApps(catalog: Catalog | null, workspace: WorkspaceEntity): 
 }
 
 /** Each app's hue, by app id (docs/APP_STYLING.md, App hues). */
-const APP_HUES: Record<string, string> = {
+export const APP_HUES: Record<string, string> = {
   stacks: 'ember',
   diagrams: 'lagoon',
   tracks: 'cobalt',

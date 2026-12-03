@@ -49,6 +49,19 @@ Upgrade by raising `graphcore-distro` in `backend/requirements.txt` and
 `.graphcore/local/` is this machine's state and is not committed. See
 `graphcore docs distro/upgrading`.
 
+## App styling
+
+Every app here, and gc's own workspace, follows one visual standard, called
+Block: [docs/APP_STYLING.md](docs/APP_STYLING.md), with its tokens in
+`react_frontend/src/theme.css`. **Before you build or change any frontend
+(a new app, a new screen, a restyle), load the `gc-app-styling` skill**
+(`.agents/skills/gc-app-styling/`, `.claude/skills/gc-app-styling/`). It is
+the checklist: tokens only, graphite primary buttons, the app's hue as its
+accent, `LABEL` for group and section labels, both themes at 4.5:1 contrast,
+and how a new app claims its hue so gc's title bar and dock wear it.
+`apps/workspace/react_frontend/tests/styling.test.ts` fails when the doc,
+`theme.css`, the hue assignments or the skill's two copies disagree.
+
 ## Routes and agent views
 
 Routes give a view an address; agent views render places for agents over
@@ -114,4 +127,5 @@ by Claude Code). They are generated — do not hand-edit them. Run
 `graphcore skills sync` to regenerate both after upgrading the installed
 `graphcore` package; it replaces every `graphcore-*` skill folder. Add your
 own project skills beside them under any name without the `graphcore-`
-prefix.
+prefix. This project's own: `gc-app-styling` (see App styling), kept as
+identical copies in both folders.

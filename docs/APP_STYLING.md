@@ -1,6 +1,6 @@
 # gc app styling
 
-The visual standard for every app in this repo and for gc's own workspace. Agreed 2026-11-24; restyled to Block 2026-12-03. The tokens are in `react_frontend/src/theme.css`; change this document and that file together.
+The visual standard for every app in this repo and for gc's own workspace. Agreed 2026-11-24; restyled to Block 2026-12-03. The tokens are in `react_frontend/src/theme.css`; change this document and that file together. The `gc-app-styling` skill (`.agents/skills/` and `.claude/skills/`) is the working checklist drawn from this document; update it when a rule here changes. `apps/workspace/react_frontend/tests/styling.test.ts` checks that this document, `theme.css`, `APP_HUES` and the skill agree.
 
 ## The idea
 
