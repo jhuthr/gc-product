@@ -4,7 +4,6 @@ import {
 } from '@graphcore/react-kernel';
 
 import { useAct } from './data';
-import { useRefetchOnReturn } from './items';
 import { TracksStrategies } from './generated/strategies';
 import { PROJECT, REVIEW, usable, type ArtifactEntity, type ProjectEntity, type ReviewEntity } from './model';
 import { DeleteDialog, PageHeader, ShareDialog, ShortcutSheet, useOpenElsewhere, useShortcuts } from './parts';
@@ -38,8 +37,6 @@ function Home() {
   preloadEntityQuery(sharedQuery);
   const mineFound = useEntityQuery({ ...mineQuery, suspend: true });
   const sharedFound = useEntityQuery({ ...sharedQuery, suspend: true });
-  useRefetchOnReturn('home:mine', mineFound.refresh);
-  useRefetchOnReturn('home:shared', sharedFound.refresh);
   const mine = byName(useEntities(mineFound.ids).filter(usable) as ProjectEntity[]);
   const mineIds = new Set(mine.map((project) => project.entity_id));
   const shared = byName((useEntities(sharedFound.ids).filter(usable) as ProjectEntity[])

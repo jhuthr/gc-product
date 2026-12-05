@@ -93,24 +93,37 @@ class WindowTests(WorkspaceTestCase):
             self.assertEqual((window.backend_id, window.path), (self.own, '/agents'), address)
             self.assertEqual(done.ret_val['address'], f'/c/{self.own}/agents', address)
 
+    async def test_a_window_keeps_the_query_of_its_address(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        window_id = await self.open_window(carl, workspace_id, address='/agents?tab=done')
+        self.assertEqual((await self.get_entity(carl, window_id)).path, '/agents?tab=done')
+
+        done = await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address='/agents?tab=open#last'))
+        self.assertEqual((await self.get_entity(carl, window_id)).path, '/agents?tab=open#last')
+        self.assertEqual(done.ret_val['address'], f'/c/{self.own}/agents?tab=open#last')
+
     async def test_a_window_never_shows_a_workspace(self):
         carl = await self.create_user('carl')
         workspace_id = await self.create_workspace(carl)
         window_id = await self.open_window(carl, workspace_id)
+        page = '/e/' + workspace_id.removeprefix('gc://')
 
-        for address in ('/', '/workspaces', f'/c/{self.own}', f'/c/{self.own}/workspaces', workspace_id, window_id):
+        for address in ('/', '/workspaces', f'/c/{self.own}', f'/c/{self.own}/workspaces', workspace_id, window_id,
+                        '/?x=1', '/workspaces?x=1', f'/c/{self.own}/workspaces#top', f'{page}?tab=windows'):
             with self.assertRaises(InvalidRequest, msg=address):
                 await self.open_window(carl, workspace_id, address=address)
             with self.assertRaises(InvalidRequest, msg=address):
                 await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address=address))
 
-    async def test_an_address_open_cannot_find_is_refused(self):
+    async def test_an_address_that_names_no_place_is_refused(self):
         carl = await self.create_user('carl')
         dana = await self.create_user('dana')
         workspace_id = await self.create_workspace(carl)
         theirs = await self.create_workspace(dana)
 
-        for address in ('/no-such-page', 'gc://nowhere1/nothing', f'/e/{self.own}/nothing'):
+        for address in ('/no-such-page', '/no-such-page?tab=1', 'gc://nowhere1/nothing', f'/e/{self.own}/nothing',
+                        '/c/7k2m9q4x1c/guests'):
             with self.assertRaises(InvalidRequest, msg=address):
                 await self.open_window(carl, workspace_id, address=address)
         with self.assertRaises(InvalidRequest):

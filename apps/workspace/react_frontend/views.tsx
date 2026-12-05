@@ -122,11 +122,15 @@ function SettingsButton({ open, onClick }: { open: boolean; onClick: () => void 
 function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const workspace = useEntity(entityId) as WorkspaceEntity | null;
   const { hosted } = useHost();
-  const [state, update] = useViewState<{ viewport: Viewport | null; panel: boolean; panelWidth: number | null }>({ viewport: null, panel: false, panelWidth: null });
-  const onViewport = useCallback((viewport: Viewport) => void update({ viewport }), [update]);
+  const [state, update] = useViewState<{ panel: boolean }>({ panel: false });
+  // Every pan, zoom and drag of the panel's edge changes these, so they stay in this browser.
+  const [place, updatePlace] = useViewState<{ viewport: Viewport | null; panelWidth: number | null }>(
+    { viewport: null, panelWidth: null }, { keep: 'device' },
+  );
+  const onViewport = useCallback((viewport: Viewport) => void updatePlace({ viewport }), [updatePlace]);
   const togglePanel = useCallback(() => void update({ panel: !state.panel }), [update, state.panel]);
   const closePanel = useCallback(() => void update({ panel: false }), [update]);
-  const onPanelWidth = useCallback((panelWidth: number) => void update({ panelWidth }), [update]);
+  const onPanelWidth = useCallback((panelWidth: number) => void updatePlace({ panelWidth }), [updatePlace]);
   const [settings, setSettings] = useState(false);
   const toggleSettings = useCallback(() => setSettings((open) => !open), []);
 
@@ -137,14 +141,14 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
       <TokenSource>
         <div className="flex h-full w-full">
           <div className="min-w-0 flex-1">
-            <Canvas key={entityId} workspaceId={entityId} viewport={state.viewport} onViewport={onViewport}>
+            <Canvas key={entityId} workspaceId={entityId} viewport={place.viewport} onViewport={onViewport}>
               <WorkspaceName workspace={workspace} settings={<SettingsButton open={settings} onClick={toggleSettings} />} />
               <Dock workspace={workspace} onAssistant={togglePanel} assistantOpen={state.panel} />
               {settings && <Settings workspace={workspace} onClose={toggleSettings} />}
             </Canvas>
           </div>
           {state.panel && (
-            <AssistantPanel width={state.panelWidth} onWidth={onPanelWidth} onClose={closePanel}>
+            <AssistantPanel width={place.panelWidth} onWidth={onPanelWidth} onClose={closePanel}>
               <EntityView entityKey="workspace.assistant" context={[entityId]} />
             </AssistantPanel>
           )}

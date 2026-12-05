@@ -100,8 +100,7 @@ class OpenWindow(Strategy):
 
     async def apply(self) -> tuple:
         given = self.strategy_request.param_config
-        own = backend_of(self.entity.entity_id)
-        backend_id, path = await frameable(self.session, given['address'], own)
+        backend_id, path = await frameable(self.session, given['address'])
         windows = await windows_of(self.session, self.entity.entity_id)
         focused = next((w for w in windows if w.entity_id == self.entity.focused_window_id), None)
         window = self.session.create(Window, parent_id=self.entity.entity_id, backend_id=backend_id, path=path)
@@ -145,7 +144,7 @@ class NavigateWindow(Strategy):
 
     async def apply(self) -> tuple:
         given = self.strategy_request.param_config
-        backend_id, path = await frameable(self.session, given['address'], backend_of(self.entity.entity_id))
+        backend_id, path = await frameable(self.session, given['address'])
         self.entity.backend_id, self.entity.path = backend_id, path
         if 'title' in given:
             self.entity.title = given['title']

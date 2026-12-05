@@ -1,5 +1,5 @@
 // Comment threads on a work item or an artifact: threads, replies, resolve, edit and delete.
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useAuth, useEntities, useEntityQuery, useViewState } from '@graphcore/react-kernel';
 
 import { Avatar, When, useAct, usePersonName } from './data';
@@ -13,18 +13,10 @@ function useComments(parentId: string, suspend = false): CommentEntity[] {
   return inOrder(useEntities(ids).filter(usable) as CommentEntity[]).filter((comment) => comment.parent_id === parentId);
 }
 
-/** What is being typed, kept as view state so it is still there when the person comes back. */
+/** What is being typed, kept in this browser so it is still there when the person comes back. */
 function useDraft(): [string, (text: string) => void] {
-  const [state, update] = useViewState<{ draft: string }>({ draft: '' });
-  const [text, setText] = useState(state.draft);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const set = (next: string) => {
-    setText(next);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void update({ draft: next || null }), 600);
-  };
-  return [text, set];
+  const [state, update] = useViewState<{ draft: string }>({ draft: '' }, { keep: 'device' });
+  return [state.draft, (next) => void update({ draft: next || null })];
 }
 
 /** A box that posts on its button or Cmd/Ctrl+Enter. */

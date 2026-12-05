@@ -114,7 +114,10 @@ page there, the path that deployment's web app shows in its address bar
 overlapping windows; focusing a window sets its `z` above its siblings'.
 
 Pan and zoom are not on the workspace. They differ per client and per
-screen, so they are view state of the workspace view (`VIEW_ENTITY_TDD.md`).
+screen, so they are view state of the workspace view (`VIEW_ENTITY_TDD.md`),
+kept in the browser (`keep: 'device'`) because every pan and zoom changes
+them. So is the assistant panel's width; whether the panel is open is saved
+view state.
 Which workspace a person last had open is view state of `workspace.home`.
 
 A window is not a kernel `View`. A view's `address` and `renders` are
@@ -169,9 +172,13 @@ different view state (Open items).
 | `DeleteEntity` | Window, Workspace | Closes a window; deletes a workspace and its windows. |
 
 An address on the home connection is valid when the route table resolves
-it. An address on a connection is valid when its backend id is in the
-connection table; the connection decides the rest when the window loads. `OpenWindow`
-refuses an address that would frame a workspace (Invariants).
+it and the caller can read the entity it names, if any. An address on a
+connection is valid when its backend id is in the connection table; the
+connection decides the rest when the window loads. `OpenWindow` and
+`NavigateWindow` check both with the kernel's `resolve`
+(`graphcore.public.routes`), the check agents' `open` makes, and refuse an
+address that would frame a workspace (Invariants). A query and a fragment are
+kept as part of the path.
 
 Opening the same address twice makes two windows. The scope asks for
 several windows of one app.
@@ -463,7 +470,7 @@ workspace.
 | View | Default for | Renders | View state |
 | ---- | ----------- | ------- | ---------- |
 | `workspace.home` | — | The last workspace the person had open, placed as `<EntityView entityId={…} />`. With no workspace, creates "My workspace" and opens it. Hosted, a notice instead: a workspace is not shown inside a window | last workspace |
-| `workspace.workspace` | `Workspace` | The canvas and its windows; the workspace's name, renamed in place; a dock of the workspace's apps and shortcuts; a gear opening settings (apps from the catalog, shortcuts, connections, the account and sign-out); the workspace agent, Kai, as a side panel placed `<EntityView entityKey="workspace.assistant" context={[workspaceId]} />`, resized from its edge and closed from the tab on it, by dragging it nearly shut, or with ⌘\ | pan, zoom, panel open, panel width |
+| `workspace.workspace` | `Workspace` | The canvas and its windows; the workspace's name, renamed in place; a dock of the workspace's apps and shortcuts; a gear opening settings (apps from the catalog, shortcuts, connections, the account and sign-out); the workspace agent, Kai, as a side panel placed `<EntityView entityKey="workspace.assistant" context={[workspaceId]} />`, resized from its edge and closed from the tab on it, by dragging it nearly shut, or with ⌘\ | panel open; in the browser: pan, zoom, panel width |
 | `workspace.window` | `Window` | The window alone, full size: the same frame and bridge without a canvas | — |
 
 The views write only through the generated strategy builders and list
@@ -726,8 +733,8 @@ Not built yet, both in the framework: `Agent.start_address` and
    expects.
 5. A workspace is never shown inside a window: `OpenWindow` and
    `NavigateWindow` refuse `/`, `/workspaces` and any workspace's or
-   window's own address, and `workspace.home` renders a notice when
-   hosted.
+   window's own address, with any query, and `workspace.home` renders a
+   notice when hosted.
 6. A window on the home connection and a window on a connection run the
    same code. Only how the frame's `src` is formed and where its token
    comes from differ.

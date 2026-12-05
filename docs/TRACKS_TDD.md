@@ -1388,7 +1388,8 @@ strategy's failed result.
     expands on click.
   - The comment box is fixed at the end of Activity, so a person reads
     the conversation and answers below it. It submits with a button or
-    Cmd/Ctrl+Enter, and keeps its draft as view state while the person
+    Cmd/Ctrl+Enter, and keeps its draft as view state in the browser
+    (`keep: 'device'`, since every keystroke changes it) while the person
     is away.
   - A comment's own controls (edit and delete for its author, delete for
     an editor, resolve on a thread) sit in a menu on the comment.

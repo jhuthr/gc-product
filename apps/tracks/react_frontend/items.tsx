@@ -1,5 +1,5 @@
 // What several views do with work items: read a project's, change status, type and assignee, create and move.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { containsValue, equal, useAuth, useEntities, useEntityQuery } from '@graphcore/react-kernel';
 
 import { Avatar, StatusMark, TypeBadge, useAct, usePersonName, useVocabulary, type Vocabulary } from './data';
@@ -11,23 +11,9 @@ import {
 import { PersonPicker } from './parts';
 import { Button, FOCUS, Field, Modal, Picker, ProjectIcon, TextInput, TypeGlyph, type Option } from './ui';
 
-const shownBefore = new Set<string>();
-
-/**
- * Asks a query again when its view comes back. A view that was closed did not hear what was made meanwhile,
- * and the kernel reuses results a few seconds old without asking.
- */
-export function useRefetchOnReturn(key: string, refresh: () => void): void {
-  useEffect(() => {
-    if (shownBefore.has(key)) refresh(); else shownBefore.add(key);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-}
-
 /** Every work item in a project, at any depth. */
 export function useProjectItems(projectId: string, suspend = true): WorkItemEntity[] {
-  const { ids, refresh } = useEntityQuery({ typeIds: [WORK_ITEM], where: containsValue('ancestor_ids', projectId), all: true, suspend, enabled: !!projectId });
-  useRefetchOnReturn(`items:${projectId}`, refresh);
+  const { ids } = useEntityQuery({ typeIds: [WORK_ITEM], where: containsValue('ancestor_ids', projectId), all: true, suspend, enabled: !!projectId });
   const loaded = useEntities(ids);
   return useMemo(() => loaded.filter(usable).filter((item) => (item.ancestor_ids ?? []).includes(projectId)) as WorkItemEntity[],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -36,14 +22,12 @@ export function useProjectItems(projectId: string, suspend = true): WorkItemEnti
 
 /** Every artifact in a project. */
 export function useProjectArtifacts(projectId: string, suspend = false): ArtifactEntity[] {
-  const { ids, refresh } = useEntityQuery({ typeIds: [ARTIFACT], where: containsValue('ancestor_ids', projectId), all: true, suspend, enabled: !!projectId });
-  useRefetchOnReturn(`artifacts:${projectId}`, refresh);
+  const { ids } = useEntityQuery({ typeIds: [ARTIFACT], where: containsValue('ancestor_ids', projectId), all: true, suspend, enabled: !!projectId });
   return useEntities(ids).filter(usable).filter((artifact) => (artifact.ancestor_ids ?? []).includes(projectId)) as ArtifactEntity[];
 }
 
 export function useBoards(projectId: string, suspend = false): BoardEntity[] {
-  const { ids, refresh } = useEntityQuery({ typeIds: [BOARD], parentId: projectId, all: true, suspend, enabled: !!projectId });
-  useRefetchOnReturn(`boards:${projectId}`, refresh);
+  const { ids } = useEntityQuery({ typeIds: [BOARD], parentId: projectId, all: true, suspend, enabled: !!projectId });
   return inOrder(useEntities(ids).filter(usable) as BoardEntity[]).filter((board) => board.parent_id === projectId);
 }
 

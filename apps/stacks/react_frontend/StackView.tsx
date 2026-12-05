@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   EntityView, Loading, SkeletonLines, SkeletonList, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery,
@@ -19,48 +19,87 @@ import {
 type Kind = 'folder' | 'document';
 interface Creating { inside: string; kind: Kind }
 
-interface Tree {
+interface TreeState {
   expanded: string[];
   selected: string | null;
   creating: Creating | null;
+}
+interface TreeActions {
   toggle: (id: string) => void;
   select: (id: string | null) => void;
   create: (creating: Creating | null) => void;
 }
-const TreeContext = createContext<Tree | null>(null);
-const useTree = () => useContext(TreeContext)!;
+// Two contexts: the actions never change, so a row that only acts does not re-render when the selection moves.
+const StateContext = createContext<TreeState | null>(null);
+const ActionsContext = createContext<TreeActions | null>(null);
+const useTreeState = () => useContext(StateContext)!;
+const useTreeActions = () => useContext(ActionsContext)!;
+
+type Watch = (element: Element, seen: () => void) => () => void;
+/** Tells a row when it comes near the visible part of the tree; null where the browser cannot tell, and every row renders. */
+const WatchContext = createContext<Watch | null>(null);
+
+/** One observer for the tree's rows, made on first use, rooted at the tree's scroll box. */
+function watcher(scroller: () => Element | null): Watch | null {
+  if (typeof IntersectionObserver === 'undefined') return null;
+  let observer: IntersectionObserver | null = null;
+  const waiting = new Map<Element, () => void>();
+  return (element, seen) => {
+    observer ??= new IntersectionObserver((entries) => entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      waiting.get(entry.target)?.();
+      waiting.delete(entry.target);
+      observer!.unobserve(entry.target);
+    }), { root: scroller(), rootMargin: '600px 0px' });
+    waiting.set(element, seen);
+    observer.observe(element);
+    return () => {
+      waiting.delete(element);
+      observer?.unobserve(element);
+    };
+  };
+}
 
 /** A stack or a folder: its tree on the left, the selected document filling the rest. */
 function Collection({ entityId }: { entityId?: string | null }) {
   const root = useEntity(entityId, { suspend: true }) as StackEntity | FolderEntity | null;
   const [state, update] = useViewState<{ expanded: string[]; selected: string | null }>({ expanded: [], selected: null });
   const [creating, setCreating] = useState<Creating | null>(null);
+  const latest = useRef({ state, update, rootId: entityId });
+  latest.current = { state, update, rootId: entityId };
+  const actions = useMemo<TreeActions>(() => ({
+    toggle: (id) => {
+      const { state: now, update: save } = latest.current;
+      void save({ expanded: now.expanded.includes(id) ? now.expanded.filter((x) => x !== id) : [...now.expanded, id] });
+    },
+    select: (selected) => void latest.current.update({ selected }),
+    create: (next) => {
+      const { state: now, update: save, rootId } = latest.current;
+      setCreating(next);
+      if (next && next.inside !== rootId && !now.expanded.includes(next.inside)) {
+        void save({ expanded: [...now.expanded, next.inside] });
+      }
+    },
+  }), []);
+  const tree = useMemo<TreeState>(
+    () => ({ expanded: state.expanded, selected: state.selected, creating }),
+    [state.expanded, state.selected, creating],
+  );
+  const scroller = useRef<HTMLDivElement>(null);
+  const [watch] = useState(() => watcher(() => scroller.current));
   if (!root || root.deleted || root.forbidden) {
     return <p className="stacks-app p-6 text-sm text-muted">This stack was deleted, or it isn’t shared with you.</p>;
   }
-  const tree: Tree = {
-    expanded: state.expanded,
-    selected: state.selected,
-    creating,
-    toggle: (id) => void update({
-      expanded: state.expanded.includes(id) ? state.expanded.filter((x) => x !== id) : [...state.expanded, id],
-    }),
-    select: (selected) => void update({ selected }),
-    create: (next) => {
-      setCreating(next);
-      if (next && next.inside !== root.entity_id && !state.expanded.includes(next.inside)) {
-        void update({ expanded: [...state.expanded, next.inside] });
-      }
-    },
-  };
 
   return (
-    <TreeContext.Provider value={tree}>
+    <ActionsContext.Provider value={actions}>
+    <StateContext.Provider value={tree}>
+    <WatchContext.Provider value={watch}>
       <div className="stacks-app flex h-full flex-col bg-canvas text-fg md:flex-row">
         <aside aria-label="Stack contents"
           className="flex max-h-[50vh] shrink-0 flex-col border-b border-line bg-surface md:max-h-none md:w-80 md:border-b-0 md:border-r">
           <SidebarHeading root={root} />
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
             <DropTarget into={root.entity_id} className="min-h-full">
               <Loading fallback={<SkeletonList rows={5} />}>
                 <Level parentId={root.entity_id} depth={0} />
@@ -75,14 +114,16 @@ function Collection({ entityId }: { entityId?: string | null }) {
           </Loading>
         </main>
       </div>
-    </TreeContext.Provider>
+    </WatchContext.Provider>
+    </StateContext.Provider>
+    </ActionsContext.Provider>
   );
 }
 
 function SidebarHeading({ root }: { root: StackEntity | FolderEntity }) {
   const isStack = root.entity_type_id === STACK;
   const navigate = useNavigate();
-  const { create } = useTree();
+  const { create } = useTreeActions();
   const [name, setName] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const { run, error } = useStrategy();
@@ -152,13 +193,17 @@ function Description({ stack }: { stack: StackEntity }) {
   );
 }
 
+const KIND_ORDER = [FOLDER, DOCUMENT, DIAGRAM];
+
 function Level({ parentId, depth }: { parentId: string; depth: number }) {
-  const { expanded, creating } = useTree();
-  const { ids } = useEntityQuery({ typeIds: [FOLDER, DOCUMENT, DIAGRAM], parentId, all: true, suspend: true });
+  const { expanded, selected, creating } = useTreeState();
+  const { ids } = useEntityQuery({ typeIds: KIND_ORDER, parentId, all: true, suspend: true });
   const children = useEntities(ids);
-  const folders = byName(children.filter((c) => c.entity_type_id === FOLDER));
-  const documents = byName(children.filter((c) => c.entity_type_id === DOCUMENT));
-  const diagrams = byName(children.filter((c) => c.entity_type_id === DIAGRAM));
+  // Folders, then documents, then diagrams, each by name.
+  const sorted = useMemo(
+    () => KIND_ORDER.flatMap((kind) => byName(children.filter((c) => c.entity_type_id === kind))),
+    [children],
+  );
   const here = creating?.inside === parentId ? creating : null;
   return (
     <ul role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Contents' : undefined} className="flex flex-col gap-px">
@@ -166,12 +211,13 @@ function Level({ parentId, depth }: { parentId: string; depth: number }) {
       {depth === 0 && children.length === 0 && !here && (
         <li className="px-3 py-6 text-center text-sm text-muted">Empty. Use + to add a document or folder.</li>
       )}
-      {[...folders, ...documents, ...diagrams].map((child) => {
+      {sorted.map((child) => {
         const isFolder = child.entity_type_id === FOLDER;
         const open = expanded.includes(child.entity_id);
         return (
           <li key={child.entity_id} role="treeitem" aria-expanded={isFolder ? open : undefined}>
-            <Row entityId={child.entity_id} depth={depth} isFolder={isFolder} open={open} />
+            <TreeRow entityId={child.entity_id} depth={depth} isFolder={isFolder} open={open}
+              isSelected={selected === child.entity_id} name={nameOf(child)} kind={child.entity_type_id ?? ""} />
             {isFolder && open && (
               <DropTarget into={child.entity_id}>
                 <Loading fallback={<div style={{ paddingLeft: (depth + 1) * 16 + 8 }}><SkeletonList rows={2} /></div>}>
@@ -189,12 +235,36 @@ function Level({ parentId, depth }: { parentId: string; depth: number }) {
   );
 }
 
-function Row({ entityId, depth, isFolder, open }: { entityId: string; depth: number; isFolder: boolean; open: boolean }) {
+interface RowProps { entityId: string; depth: number; isFolder: boolean; open: boolean; isSelected: boolean }
+
+const rowIcon = (kind: string | undefined, isFolder: boolean, open: boolean) =>
+  isFolder ? <FolderIcon open={open} /> : kind === DIAGRAM ? <DiagramIcon /> : <DocIcon />;
+
+/**
+ * A row of the tree. Until it comes near the visible part of the tree it is
+ * drawn as its name alone, without its controls, so a long stack renders only
+ * the rows on screen. Once drawn in full it stays so.
+ */
+const TreeRow = memo(function TreeRow({ name, kind, ...row }: RowProps & { name: string; kind: string }) {
+  const watch = useContext(WatchContext);
+  const [seen, setSeen] = useState(() => !watch || row.isSelected);
+  const placeholder = useRef<HTMLDivElement>(null);
+  useEffect(() => (seen || !watch || !placeholder.current ? undefined : watch(placeholder.current, () => setSeen(true))), [seen, watch]);
+  if (seen || row.isSelected) return <Row {...row} />;
+  return (
+    <div ref={placeholder} className="flex h-8.5 items-center gap-1.5 pl-1 pr-1 text-sm text-fg" style={{ paddingLeft: row.depth * 16 + 8 }}>
+      <span className="flex w-3.5 justify-center text-muted">{row.isFolder && <ChevronIcon open={row.open} />}</span>
+      <span className="text-muted">{rowIcon(kind, row.isFolder, row.open)}</span>
+      <span className="truncate">{name}</span>
+    </div>
+  );
+});
+
+function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
   const entity = useEntity(entityId);
-  const { selected, select, toggle, create } = useTree();
+  const { select, toggle, create } = useTreeActions();
   const { label, openElsewhere } = useOpenElsewhere();
   const [dialog, setDialog] = useState<'share' | 'delete' | null>(null);
-  const isSelected = selected === entityId;
   const name = nameOf(entity);
   return (
     <div
@@ -206,7 +276,7 @@ function Row({ entityId, depth, isFolder, open }: { entityId: string; depth: num
       <button type="button" onClick={() => { if (isFolder) toggle(entityId); else select(entityId); }}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-control pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
         <span className="flex w-3.5 justify-center text-muted">{isFolder && <ChevronIcon open={open} />}</span>
-        <span className={isSelected ? 'text-accent' : 'text-muted'}>{isFolder ? <FolderIcon open={open} /> : entity?.entity_type_id === DIAGRAM ? <DiagramIcon /> : <DocIcon />}</span>
+        <span className={isSelected ? 'text-accent' : 'text-muted'}>{rowIcon(entity?.entity_type_id, isFolder, open)}</span>
         <span className="truncate">{name}</span>
       </button>
       <span className={`flex items-center transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100'}`}>
@@ -234,7 +304,7 @@ function Row({ entityId, depth, isFolder, open }: { entityId: string; depth: num
 
 /** Names a new folder or document in place, where it will appear in the tree. */
 function CreateRow({ parentId, kind, depth }: { parentId: string; kind: Kind; depth: number }) {
-  const { create, select } = useTree();
+  const { create, select } = useTreeActions();
   const [name, setName] = useState('');
   const { run, busy, error } = useStrategy();
   const submit = async (event: React.FormEvent) => {
@@ -286,7 +356,7 @@ function DropTarget({ into, children, className = '' }: { into: string; children
 
 /** The selected document, or the stack's overview when nothing is selected. */
 function Reader({ root }: { root: StackEntity | FolderEntity }) {
-  const { selected } = useTree();
+  const { selected } = useTreeState();
   const entity = useEntity(selected, { suspend: true });
   if (entity && entity.entity_type_id === DOCUMENT && !entity.deleted && !entity.forbidden) {
     return <DocumentPane entityId={entity.entity_id} />;

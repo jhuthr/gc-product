@@ -1,0 +1,111 @@
+import { act, render } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const WINDOW = 'gc://home000001/window000001';
+
+const state = vi.hoisted(() => ({
+  subscribe: null as unknown as (listener: () => void) => () => void,
+  window: null as any,
+  listeners: new Set<() => void>(),
+  channel: null as null | { handlers: Map<string, (params: any) => any>; requests: Array<{ method: string; params: any }> },
+  runs: [] as Array<{ request: any; settle: () => void }>,
+}));
+
+const setPath = (path: string) => {
+  state.window = { ...state.window, path };
+  state.listeners.forEach((listener) => listener());
+};
+
+vi.mock('@graphcore/react-kernel', () => ({
+  entityIdFromPath: () => null,
+  useEntity: () => useSyncExternalStore(state.subscribe, () => state.window),
+}));
+
+state.subscribe = (listener) => {
+  state.listeners.add(listener);
+  return () => { state.listeners.delete(listener); };
+};
+
+vi.mock('../bridge', () => ({
+  PROTOCOL: 1,
+  HOST_COMMANDS: [],
+  FrameChannel: class {
+    handlers = new Map<string, (params: any) => any>();
+    requests: Array<{ method: string; params: any }> = [];
+    constructor() {
+      state.channel = this;
+    }
+    handle(method: string, handler: (params: any) => any) {
+      this.handlers.set(method, handler);
+    }
+    request(method: string, params: any) {
+      this.requests.push({ method, params });
+      return Promise.resolve({});
+    }
+    dispose() {}
+  },
+}));
+
+// One object each, as the real providers give: a new one per render would reload the frame.
+vi.mock('../shared', () => {
+  const shell = {
+    catalog: { deployments: [{ backend_id: 'home000001', web_url: 'http://gc.test', home: true, available: true }] },
+    run: (request: any) => new Promise((resolve) => {
+      state.runs.push({ request, settle: () => resolve({}) });
+    }),
+  };
+  return { useShell: () => shell };
+});
+
+vi.mock('../tokens', () => {
+  const tokens = { forWindow: () => Promise.resolve({ token: 't', expires_at: 0 }) };
+  return { expiryOf: () => 0, useTokens: () => tokens };
+});
+
+import { WindowFrame } from '../WindowFrame';
+
+/** The framed app moves to `address`, and the window records it once the page settles. */
+const frameMovesTo = (address: string) => act(() => {
+  state.channel!.handlers.get('gc/notifications/navigated')!({ address });
+  vi.advanceTimersByTime(300);
+});
+
+const navigationsSent = () => state.channel!.requests.filter((r) => r.method === 'gc/navigate').map((r) => r.params.address);
+
+describe('a window following its framed app', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    state.window = { entity_id: WINDOW, backend_id: 'home000001', path: '/a', title: 'A' };
+    state.runs = [];
+    render(<WindowFrame windowId={WINDOW} workspaceId="gc://home000001/workspace001" />);
+    await act(async () => {
+      await state.channel!.handlers.get('gc/initialize')!({ commands: ['gc/navigate'] });
+    });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('does not send the app back to a page it has left when the server records that page late', async () => {
+    frameMovesTo('/b');
+    frameMovesTo('/c');
+    expect(state.runs.map((r) => r.request.param_config.address)).toEqual(['/c/home000001/b', '/c/home000001/c']);
+
+    act(() => setPath('/b'));
+    await act(async () => state.runs[0].settle());
+    act(() => setPath('/c'));
+    await act(async () => state.runs[1].settle());
+
+    expect(navigationsSent()).toEqual([]);
+  });
+
+  it('takes the app to a page someone else recorded', async () => {
+    frameMovesTo('/b');
+    act(() => setPath('/b'));
+    await act(async () => state.runs[0].settle());
+
+    act(() => setPath('/d'));
+
+    expect(navigationsSent()).toEqual(['/d']);
+  });
+});

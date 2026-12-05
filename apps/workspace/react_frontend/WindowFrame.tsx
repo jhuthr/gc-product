@@ -44,6 +44,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const stored = useRef(path);
   stored.current = path;
   const reported = useRef<string | null>(null);
+  // The window's own recordings not yet answered; the server's replies to the earlier ones are stale.
+  const recording = useRef(0);
   const channel = useRef<FrameChannel | null>(null);
   const framedCommands = useRef<string[]>([]);
 
@@ -107,15 +109,23 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
       const now: string = params.address;
       const title = typeof params.title === 'string' && params.title ? params.title : undefined;
       reported.current = now;
+      if (timer === undefined) recording.current += 1;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (now === stored.current) return;
+        timer = undefined;
+        if (now === stored.current) {
+          recording.current -= 1;
+          return;
+        }
         // A page the workspace does not frame (its own home, say) stays unrecorded.
-        run(WorkspaceStrategies.navigateWindow(windowId, { address: addressOn(frame.backendId, now), title })).catch(() => undefined);
+        run(WorkspaceStrategies.navigateWindow(windowId, { address: addressOn(frame.backendId, now), title }))
+          .catch(() => undefined)
+          .finally(() => { recording.current -= 1; });
       }, NAVIGATED_DEBOUNCE_MS);
     });
 
     return () => {
+      if (timer !== undefined) recording.current -= 1;
       clearTimeout(timer);
       bridge.dispose();
       if (channel.current === bridge) channel.current = null;
@@ -127,7 +137,7 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
     const before = previous.current;
     previous.current = path;
     if (!path || path === before || path === reported.current || !frame || backendId !== frame.backendId) return;
-    if (!framedCommands.current.includes('gc/navigate')) return;
+    if (recording.current > 0 || !framedCommands.current.includes('gc/navigate')) return;
     channel.current?.request('gc/navigate', { address: path }).catch(() => undefined);
   }, [path, backendId, frame]);
 
