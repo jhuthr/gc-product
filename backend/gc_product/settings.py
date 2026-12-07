@@ -229,7 +229,16 @@ ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY', '')
 AGENTS_DEFAULT_MODEL = os.environ.get('AGENTS_DEFAULT_MODEL', 'anthropic/claude-sonnet-5-5')
-AGENTS_MODELS = [{'id': AGENTS_DEFAULT_MODEL, 'context_size': 1_000_000, 'max_output_tokens': 8192}]
+# Context sizes are each provider's documented window. Output is capped at 64K, under every
+# model's limit (Gemini's is 65,536): a reply cut off at the cap loses the rest of its turn.
+AGENTS_MODELS = [
+    {'id': 'anthropic/claude-opus-5-5', 'context_size': 1_000_000, 'max_output_tokens': 64_000},
+    {'id': 'anthropic/claude-sonnet-5-5', 'context_size': 1_000_000, 'max_output_tokens': 64_000},
+    {'id': 'openai/gpt-6.2-astra', 'context_size': 1_050_000, 'max_output_tokens': 64_000},
+    {'id': 'openai/gpt-6.2-sol', 'context_size': 1_050_000, 'max_output_tokens': 64_000},
+    {'id': 'google/gemini-4-carbon', 'context_size': 1_048_576, 'max_output_tokens': 64_000},
+    {'id': 'google/gemini-4-neon', 'context_size': 1_048_576, 'max_output_tokens': 64_000},
+]
 
 # Audio: the speech-to-text model dictation uses. It needs its provider's key above.
 AUDIO_TRANSCRIPTION_MODEL = os.environ.get('AUDIO_TRANSCRIPTION_MODEL', 'openai/gpt-4o-mini-transcribe')
