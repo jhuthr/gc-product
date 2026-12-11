@@ -1,4 +1,4 @@
-graphcore-distro~=0.8.1
+graphcore-distro~=0.9.0
 -e ./packages/textedit
 -e ./apps/workspace/backend
 -e ./apps/stacks/backend

@@ -139,19 +139,40 @@ CACHES = {
 # invalidation bug self-heals instead of serving a stale payload forever.
 GRAPHCORE_ENTITY_CACHE_TTL = int(os.environ.get('GRAPHCORE_ENTITY_CACHE_TTL', 900))
 
+# Seconds a subject's grants stay cached. A grant write invalidates them at
+# once; the TTL bounds a write the cache never heard of. 0 turns the cache off.
+GRAPHCORE_GRANT_CACHE_TTL = int(os.environ.get('GRAPHCORE_GRANT_CACHE_TTL', 60))
+
 # Cap on batch-style request inputs (entity_ids, strategy lists, filters) over
 # HTTP and WebSocket, so one request can't ask for unbounded work.
 GRAPHCORE_MAX_BATCH_SIZE = int(os.environ.get('GRAPHCORE_MAX_BATCH_SIZE', 100))
 
 # Strategy runs: seconds an attempt may take when its strategy declares no
 # timeout, attempts before a run fails, seconds a dispatched attempt may wait
-# for an environment to pick it up before it is sent again, and seconds
-# between reconciler passes over schedules and overdue runs.
+# for an environment to pick it up before it is sent again, seconds it may
+# wait in all before the run fails, and seconds between reconciler passes
+# over schedules and overdue runs.
 GRAPHCORE_EXECUTION_DEFAULT_TIMEOUT = int(os.environ.get('GRAPHCORE_EXECUTION_DEFAULT_TIMEOUT', 600))
 GRAPHCORE_EXECUTION_MAX_ATTEMPTS = int(os.environ.get('GRAPHCORE_EXECUTION_MAX_ATTEMPTS', 6))
 GRAPHCORE_EXECUTION_DISPATCH_TIMEOUT = int(os.environ.get('GRAPHCORE_EXECUTION_DISPATCH_TIMEOUT', 300))
+GRAPHCORE_EXECUTION_PENDING_TIMEOUT = int(os.environ.get('GRAPHCORE_EXECUTION_PENDING_TIMEOUT', 900))
 GRAPHCORE_RECONCILE_INTERVAL = int(os.environ.get('GRAPHCORE_RECONCILE_INTERVAL', 300))
 GRAPHCORE_RUN_RECONCILE_INTERVAL = int(os.environ.get('GRAPHCORE_RUN_RECONCILE_INTERVAL', 60))
+
+# The async queue: strategies with the default ASYNC workload run in async
+# workers (`graphcore run --role async-worker`, which `--role all` includes),
+# which take them from this Redis. A worker takes work while it has room for
+# it, however many attempts it holds. Then, for each async worker: how late
+# its event loop may run, and how long its storage work may wait for a
+# database thread, before it stops taking work; how many attempts it holds at
+# most, as a guard against a runaway; and how often and after how long it
+# takes back requests whose delivery was lost.
+GRAPHCORE_ASYNC_QUEUE_URL = os.environ.get('GRAPHCORE_ASYNC_QUEUE_URL', f'{REDIS_URL}/5')
+GRAPHCORE_ASYNC_PAUSE_DELAY = float(os.environ.get('GRAPHCORE_ASYNC_PAUSE_DELAY', 0.25))
+GRAPHCORE_ASYNC_PAUSE_STORAGE_WAIT = float(os.environ.get('GRAPHCORE_ASYNC_PAUSE_STORAGE_WAIT', 0.25))
+GRAPHCORE_ASYNC_MAX_IN_FLIGHT = int(os.environ.get('GRAPHCORE_ASYNC_MAX_IN_FLIGHT', 1000))
+GRAPHCORE_ASYNC_SCAN_INTERVAL = float(os.environ.get('GRAPHCORE_ASYNC_SCAN_INTERVAL', 5))
+GRAPHCORE_ASYNC_SCAN_GRACE = float(os.environ.get('GRAPHCORE_ASYNC_SCAN_GRACE', 3))
 
 # The OIDC issuer every client signs in at. The default is the Keycloak realm
 # that `graphcore infra up` runs; any standard OIDC issuer works. The audience
