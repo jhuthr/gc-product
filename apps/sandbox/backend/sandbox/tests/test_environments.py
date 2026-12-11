@@ -347,12 +347,16 @@ class CreateFromEnvironmentTests(SandboxTestCase):
         environment_id = await self.create_environment(ana, setup=SCRIPT)
         unanswered = ProviderError('unavailable', 'Running a command in the machine: 504', retryable=True)
         start = AsyncMock()
+        sync = AsyncMock(side_effect=unanswered)
+        # Every retry the executor makes still runs; only its waits between them (about a minute in all) are skipped.
+        instant_retries = patch.object(self.runtime.executor, '_backoff', AsyncMock())
 
-        with patch.object(runs, 'sync_secrets', AsyncMock(side_effect=unanswered)), patch.object(runs, 'start', start):
+        with patch.object(runs, 'sync_secrets', sync), patch.object(runs, 'start', start), instant_retries:
             with self.assertRaises(KernelError) as failed:
                 await self.create(ana, environment=environment_id)
 
         self.assertIn('504', str(failed.exception))
+        self.assertGreater(sync.await_count, 1)  # it was retried, not given up on at once
         start.assert_not_awaited()
         self.assertEqual(await self.every_sandbox(), [])
         await self.run_pass()
