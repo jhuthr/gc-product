@@ -31,6 +31,8 @@ jobs:
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       SECRET_KEY: ci-only-not-secret
+      # The default provider (daytona) puts a template in the settings, which needs the proxy's domain.
+      SANDBOX_PREVIEW_DOMAIN: sbx.localhost:8144
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -57,6 +59,8 @@ jobs:
         working-directory: apps/stacks/backend
       - run: python -m graphcore.testing.live diagrams
         working-directory: apps/diagrams/backend
+      - run: python -m graphcore.testing.live sandbox
+        working-directory: apps/sandbox/backend
       - run: python -m graphcore.testing.live tracks
         working-directory: apps/tracks/backend
 

@@ -50,7 +50,7 @@ and this skill disagree, the doc wins: fix this skill in the same change.
 
 ## A new app
 
-1. **Claim a free hue** (Saffron, Moss or Harbor) in the App hues table in
+1. **Claim a free hue** (Saffron or Harbor) in the App hues table in
    `docs/APP_STYLING.md`. In the same change, add it to `APP_HUES` and `HUE_TILES`
    in `apps/workspace/react_frontend/shared.tsx`, so its title bar and dock tile take it.
    Without that, the app gets `app-none` (grey).

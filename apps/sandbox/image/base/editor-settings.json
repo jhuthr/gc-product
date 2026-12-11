@@ -1,0 +1,6 @@
+{
+  "window.autoDetectColorScheme": true,
+  "workbench.startupEditor": "none",
+  "workbench.secondarySideBar.defaultVisibility": "hidden",
+  "chat.disableAIFeatures": true
+}

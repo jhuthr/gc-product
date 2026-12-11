@@ -41,7 +41,34 @@ services:
       # Container always listens on 8000; host publish uses ${BACKEND_PORT} above.
       BACKEND_PORT: "8000"
       DJANGO_SETTINGS_MODULE: gc_product.settings
+      # `sandbox-proxy` calls this service as http://backend:8000, so `backend` is one of its hosts.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1},backend
     command: ["graphcore", "run", "--role", "all", "--port", "8000"]
+    volumes: *app-volumes
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # The sandbox app's preview proxy: every host under SANDBOX_PREVIEW_DOMAIN,
+  # which is a domain of its own, never the web app's. It reaches the backend
+  # in the `backend` service by that service's name.
+  sandbox-proxy:
+    profiles: ["backend"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "${SANDBOX_PROXY_PORT:-8144}:8144"
+    env_file: .env
+    environment:
+      POSTGRES_HOST: ${BACKEND_POSTGRES_HOST:-host.docker.internal}
+      POSTGRES_PORT: ${BACKEND_POSTGRES_PORT:-5432}
+      REDIS_HOST: ${BACKEND_REDIS_HOST:-host.docker.internal}
+      REDIS_PORT: ${BACKEND_REDIS_PORT:-6379}
+      DJANGO_SETTINGS_MODULE: gc_product.settings
+    command: ["python", "backend/manage.py", "sandbox_proxy", "--port", "8144", "--backend", "http://backend:8000"]
     volumes: *app-volumes
     extra_hosts:
       - "host.docker.internal:host-gateway"

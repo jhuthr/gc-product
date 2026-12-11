@@ -1,0 +1,96 @@
+from django.test import SimpleTestCase, override_settings
+
+from sandbox import conf
+
+PROVIDERS = {'fake': {}}
+IMAGE = {'image': 'gc-sandbox-standard:test'}
+SIZE = {'vcpu': 4, 'memory_gib': 4, 'disk_gib': 20}
+GOOD = dict(SANDBOX_PROVIDERS=PROVIDERS, SANDBOX_IMAGES={'standard': IMAGE}, SANDBOX_SIZES={'standard': SIZE},
+            SANDBOX_PREVIEW_DOMAIN='sbx.localhost:8144', SANDBOX_MAX_KEEP_SAVED_FOR_DAYS=30)
+
+
+def errors(**settings) -> list[str]:
+    with override_settings(**{**GOOD, **settings}):
+        return [error.id for error in conf.check_settings()]
+
+
+class SettingsTests(SimpleTestCase):
+    def test_complete_settings_load(self):
+        self.assertEqual(errors(), [])
+
+    def test_an_app_with_nothing_configured_loads(self):
+        with override_settings(SANDBOX_PROVIDERS=None, SANDBOX_IMAGES=None, SANDBOX_SIZES=None,
+                               SANDBOX_PREVIEW_DOMAIN=''):
+            self.assertEqual(conf.check_settings(), [])
+            self.assertEqual((conf.images(), conf.sizes(), conf.default_image(), conf.default_size()),
+                             ({}, {}, None, None))
+
+    def test_a_provider_the_app_does_not_ship_refuses_to_load(self):
+        self.assertEqual(errors(SANDBOX_PROVIDERS={'fake': {}, 'e2b': {}}), ['sandbox.E001'])
+
+    def test_images_and_sizes_with_no_provider_refuse_to_load(self):
+        self.assertEqual(errors(SANDBOX_PROVIDERS={}), ['sandbox.E001'])
+
+    def test_images_and_sizes_are_set_together(self):
+        self.assertEqual(errors(SANDBOX_SIZES={}), ['sandbox.E002'])
+        self.assertEqual(errors(SANDBOX_IMAGES={}), ['sandbox.E002'])
+
+    def test_an_image_without_a_name_at_the_provider_or_a_build_refuses_to_load(self):
+        self.assertEqual(errors(SANDBOX_IMAGES={'standard': {}}), ['sandbox.E002'])
+
+    def test_an_image_names_its_image_or_the_apps_image_it_builds_but_not_both(self):
+        self.assertEqual(errors(SANDBOX_IMAGES={'standard': {'build': 'standard'}}), [])
+        self.assertEqual(errors(SANDBOX_IMAGES={'standard': {**IMAGE, 'build': 'standard'}}), ['sandbox.E002'])
+
+    def test_an_image_that_builds_an_image_the_app_does_not_have_refuses_to_load(self):
+        self.assertEqual(errors(SANDBOX_IMAGES={'standard': {'build': 'gpu'}}), ['sandbox.E002'])
+
+    def test_an_image_that_builds_the_apps_image_runs_it_under_its_content_name(self):
+        from sandbox import images
+
+        with override_settings(**{**GOOD, 'SANDBOX_IMAGES': {'standard': {'build': 'standard'}}}):
+            image = conf.images()['standard']
+        self.assertEqual((image.image, image.build), (images.name('standard'), 'standard'))
+
+    def test_a_size_that_is_not_a_whole_number_refuses_to_load(self):
+        for field, wrong in (('vcpu', 0), ('memory_gib', '4'), ('disk_gib', 2.5), ('vcpu', True), ('disk_gib', None)):
+            with self.subTest(field=field, wrong=wrong):
+                self.assertEqual(errors(SANDBOX_SIZES={'standard': {**SIZE, field: wrong}}), ['sandbox.E002'])
+
+    def test_a_size_with_an_odd_number_of_vcpus_refuses_to_load(self):
+        # Providers count cores of two vCPUs each.
+        self.assertEqual(errors(SANDBOX_SIZES={'standard': {**SIZE, 'vcpu': 3}}), ['sandbox.E002'])
+
+    def test_a_name_that_cannot_be_an_address_refuses_to_load(self):
+        self.assertEqual(errors(SANDBOX_IMAGES={'My Image': IMAGE}), ['sandbox.E002'])
+        self.assertEqual(errors(SANDBOX_SIZES={'Big One': SIZE}), ['sandbox.E002'])
+
+    def test_the_longest_a_saved_sandbox_is_kept_has_bounds(self):
+        for wrong in (0, 13, 366, '30', None, True):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(errors(SANDBOX_MAX_KEEP_SAVED_FOR_DAYS=wrong), ['sandbox.E003'])
+        self.assertEqual(errors(SANDBOX_MAX_KEEP_SAVED_FOR_DAYS=14), [])
+
+    def test_images_without_a_preview_domain_refuse_to_load(self):
+        for wrong in ('', None, 'https://sbx.example.dev', 'sbx example', '*.sbx.example.dev'):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(errors(SANDBOX_PREVIEW_DOMAIN=wrong), ['sandbox.E004'])
+
+    def test_images_and_sizes_keep_the_order_of_the_settings_and_the_first_is_the_default(self):
+        with override_settings(SANDBOX_PROVIDERS=PROVIDERS, SANDBOX_IMAGES={'gpu': IMAGE, 'standard': IMAGE},
+                               SANDBOX_SIZES={'large': {**SIZE, 'memory_gib': 8}, 'standard': SIZE}):
+            self.assertEqual((list(conf.images()), list(conf.sizes())), (['gpu', 'standard'], ['large', 'standard']))
+            self.assertEqual((conf.default_image(), conf.default_size(), conf.default_provider()),
+                             ('gpu', 'large', 'fake'))
+            self.assertEqual(conf.images()['gpu'], conf.Image('gpu', 'gc-sandbox-standard:test'))
+            self.assertEqual(conf.sizes()['large'], conf.Size('large', 4, 8, 20))
+            self.assertEqual(conf.sizes()['large'].line, '4 vCPU, 8 GB memory, 20 GB disk')
+
+    def test_the_preview_scheme_is_http_only_on_localhost(self):
+        for domain, scheme in (('sbx.localhost:8144', 'http'), ('localhost:8144', 'http'), ('sbx.example.dev', 'https')):
+            with self.subTest(domain=domain), override_settings(SANDBOX_PREVIEW_DOMAIN=domain):
+                self.assertEqual(conf.preview_scheme(), scheme)
+
+    def test_a_provider_key_comes_from_settings(self):
+        with override_settings(DAYTONA_API_KEY='k'):
+            self.assertEqual(conf.provider_key('daytona'), 'k')

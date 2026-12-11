@@ -1,0 +1,64 @@
+
+# GraphCore machine
+for f in /etc/profile.d/gc-env.sh /etc/profile.d/gc-secrets.sh; do
+    [ -r "$f" ] && . "$f"
+done
+unset f
+# The host name is the provider's (on Daytona an address, which bash's \h cuts to "10"): the prompt says sandbox.
+PS1='${debian_chroot:+($debian_chroot)}\u@sandbox:\w\$ '
+
+# A secret stored or removed after this shell started reaches it before its next command, and at each prompt:
+# the shell reads the secrets file again (tens of microseconds) and applies it when it has changed. A program
+# already running keeps what it started with. Not in a run: `gc-run start` gave it its secrets.
+# The cost is bash's own for having a DEBUG trap, about 10 microseconds a command typed at the prompt.
+if [ -z "${GC_RUN_ID:-}" ]; then
+    _gc_secrets_file="${GC_STATE_DIR:-/var/lib/gc}/secrets.env"
+    # A line as `gc-run sync-secrets` writes it: export NAME='value', a quote in the value written '\''.
+    _gc_secrets_line=$'^export ([A-Za-z_][A-Za-z0-9_]*)=\'(([^\']|\'\\\\\'\')*)\'\n'
+    _gc_secrets_quoted=$'\'\\\'\''
+    # Kept when this file is read a second time (a ~/.bashrc that sources it): what the shell has is still known.
+    _gc_secrets_text=${_gc_secrets_text-}
+    _gc_secrets_names=${_gc_secrets_names-}
+    _gc_secrets_next=0
+
+    _gc_secrets_refresh() {
+        # $1: $_ as the command line left it, which a DEBUG trap would otherwise replace. $2: set at a prompt.
+        local IFS=$' \t\n' text= rest name names=' ' quote="'"
+        # Before a command the shell asks once, then at most once a second: a loop is not slowed. A prompt
+        # clears that, so the command typed at it always asks.
+        if [[ -n ${2-} ]]; then _gc_secrets_next=0; else _gc_secrets_next=$(( EPOCHSECONDS + 1 )); fi
+        if [[ -r $_gc_secrets_file ]]; then
+            IFS= read -r -d '' text < "$_gc_secrets_file" || :
+        fi
+        if [[ $text != "$_gc_secrets_text" ]]; then
+            # Parsed, never sourced: only lines the machine wrote count, as for a run.
+            rest=$text
+            while [[ $rest =~ $_gc_secrets_line ]]; do
+                name=${BASH_REMATCH[1]}
+                export "$name=${BASH_REMATCH[2]//"$_gc_secrets_quoted"/$quote}"
+                names+="$name "
+                rest=${rest:${#BASH_REMATCH[0]}}
+            done
+            for name in $_gc_secrets_names; do
+                [[ $names == *" $name "* ]] || unset -v "$name" 2>/dev/null || :
+            done
+            _gc_secrets_names=$names
+            _gc_secrets_text=$text
+        fi
+        : "$1"
+    }
+
+    _gc_secrets_refresh '' prompt
+    # Last at the prompt, so that nothing after it sets the once-a-second wait again.
+    case "${PROMPT_COMMAND-}" in
+        *_gc_secrets_refresh*) ;;
+        *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }"'_gc_secrets_refresh "$_" prompt' ;;
+    esac
+    # Before each command too: a secret stored while a prompt was already on screen reaches the command typed at
+    # it. Set once, when the shell starts and has no trap yet: a trap someone sets later is theirs, and reading
+    # this file again (a ~/.bashrc that sources it) does not take it back.
+    if [[ -z ${_gc_secrets_hooked-} ]]; then
+        _gc_secrets_hooked=1
+        trap '(( EPOCHSECONDS < _gc_secrets_next )) || _gc_secrets_refresh "$_"' DEBUG
+    fi
+fi

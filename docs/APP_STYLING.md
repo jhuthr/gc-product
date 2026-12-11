@@ -86,7 +86,7 @@ Six hues. Light values carry white text (at least 4.8:1 contrast); dark values c
 | --- | --- | --- | --- | --- |
 | Ember | `app-ember` | `#A54A28` | `#EF9778` | Stacks (`stacks`) |
 | Saffron | `app-saffron` | `#915D00` | `#D9A856` | (free) |
-| Moss | `app-moss` | `#467922` | `#91C276` | (free) |
+| Moss | `app-moss` | `#467922` | `#91C276` | Sandbox (`sandbox`) |
 | Lagoon | `app-lagoon` | `#008073` | `#45C9BB` | Diagrams (`diagrams`) |
 | Harbor | `app-harbor` | `#00779E` | `#4DC1E5` | (free) |
 | Cobalt | `app-cobalt` | `#5061B3` | `#97ACFA` | Tracks (`tracks`) |

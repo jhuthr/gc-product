@@ -1,0 +1,130 @@
+name: Sandbox machine images
+
+# The images every hosted machine of the sandbox app runs (apps/sandbox/image).
+# A pull request that touches them builds the base image and runs the daemons'
+# tests inside it. The push a merged pull request makes to main does the same,
+# then builds `standard` on top and pushes both, tagged sha-<commit>.
+on:
+  pull_request:
+    paths:
+      - apps/sandbox/image/**
+      - .github/workflows/sandbox-images.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/sandbox/image/**
+      - .github/workflows/sandbox-images.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Define image names
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "base=ghcr.io/${REPOSITORY,,}/sandbox-base" >> "$GITHUB_OUTPUT"
+          echo "standard=ghcr.io/${REPOSITORY,,}/sandbox-standard" >> "$GITHUB_OUTPUT"
+
+      - name: Build base
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: apps/sandbox/image
+          file: apps/sandbox/image/base/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: gc-sandbox-base:ci
+          cache-from: type=gha,scope=sandbox-base
+          # Best effort: a cache outage never blocks a build.
+          cache-to: type=gha,mode=min,scope=sandbox-base,ignore-error=true
+
+      # The entrypoint is the supervisor, which runs nothing it is given: the
+      # tests replace it. They start their own daemons, shells and Chromium.
+      - name: Daemon tests, inside the image
+        run: >
+          docker run --rm --entrypoint /opt/gc/bin/python gc-sandbox-base:ci
+          -m pytest /opt/gc/src/gcd/tests
+
+      - name: Start one machine
+        run: |
+          docker run -d --name machine --privileged gc-sandbox-base:ci
+          for _ in $(seq 1 60); do
+            health="$(docker exec machine curl -fsS http://127.0.0.1:7780/__gc/health || true)"
+            case "$health" in *'"ok": true'*) break ;; esac
+            sleep 1
+          done
+          echo "$health"
+          case "$health" in *'"ok": true'*) ;; *) docker logs machine; exit 1 ;; esac
+          docker exec machine gc-run status
+          docker rm -f machine
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same build, from the builder's cache, this time to the registry.
+      - name: Push base
+        id: base
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: apps/sandbox/image
+          file: apps/sandbox/image/base/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.image.outputs.base }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=sandbox-base
+
+      # On the base just pushed, by digest: never on whatever a tag points at.
+      - name: Build and push standard
+        id: standard
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: apps/sandbox/image/standard
+          file: apps/sandbox/image/standard/Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            BASE=${{ steps.image.outputs.base }}@${{ steps.base.outputs.digest }}
+          tags: ${{ steps.image.outputs.standard }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=sandbox-standard
+          # Best effort: a cache outage never blocks a release.
+          cache-to: type=gha,mode=min,scope=sandbox-standard,ignore-error=true
+
+      - name: Record digests
+        if: github.event_name == 'push'
+        env:
+          BASE: ${{ steps.image.outputs.base }}
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          STANDARD: ${{ steps.image.outputs.standard }}
+          STANDARD_DIGEST: ${{ steps.standard.outputs.digest }}
+        run: |
+          printf '%s@%s\n' "$BASE" "$BASE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s@%s\n' "$STANDARD" "$STANDARD_DIGEST" >> "$GITHUB_STEP_SUMMARY"

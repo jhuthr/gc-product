@@ -240,6 +240,36 @@ AGENTS_MODELS = [
     {'id': 'google/gemini-4-neon', 'context_size': 1_048_576, 'max_output_tokens': 64_000},
 ]
 
+# Sandboxes: Linux machines rented from the provider SANDBOX_PROVIDER names,
+# `daytona` (the default) or `fake`. Nothing else chooses it.
+SANDBOX_PROVIDER = os.environ.get('SANDBOX_PROVIDER', 'daytona')
+# `daytona`: DAYTONA_API_KEY is this deployment's own project at Daytona.
+# Everything in that project is the deployment's, and what no sandbox owns is
+# deleted from it. Without the key, every call to Daytona fails and says so.
+DAYTONA_API_KEY = os.environ.get('DAYTONA_API_KEY', '')
+# `fake` rents nothing: it keeps its machines in a file. SANDBOX_FAKE_CONTAINER names a running local container
+# of the base image (apps/sandbox/image/README.md); the provider then runs commands and windows in it.
+_PROVIDER_SETTINGS = {
+    # One region, not a group of them (`us`): a machine boots where its image is, and an image is in one region.
+    'daytona': {'region': 'us-east-ash-1'},
+    'fake': {'container': os.environ['SANDBOX_FAKE_CONTAINER']} if os.environ.get('SANDBOX_FAKE_CONTAINER') else {},
+}
+# A name the app does not ship fails the app's system check.
+SANDBOX_PROVIDERS = {SANDBOX_PROVIDER: _PROVIDER_SETTINGS.get(SANDBOX_PROVIDER, {})}
+# What a sandbox runs. `build`: the app's own image apps/sandbox/image/standard, named at
+# the provider by a hash of what it is built from (gc-sandbox-standard-<hash>).
+# `manage.py sandbox_image standard --ensure` builds it there if it is not there yet.
+SANDBOX_IMAGES = {'standard': {'build': 'standard'}}
+# How big a sandbox is, fixed at create: its machine boots with exactly this. vCPUs are
+# even (providers count cores of 2). The first is the default.
+SANDBOX_SIZES = {
+    'standard': {'vcpu': 4, 'memory_gib': 4, 'disk_gib': 20},
+    'large': {'vcpu': 4, 'memory_gib': 8, 'disk_gib': 40},
+}
+# The preview proxy's own domain (`manage.py sandbox_proxy`): every window and
+# preview link of a sandbox is a host on it.
+SANDBOX_PREVIEW_DOMAIN = os.environ.get('SANDBOX_PREVIEW_DOMAIN', 'sbx.localhost:8144' if DEBUG else '')
+
 # Audio: the speech-to-text model dictation uses. It needs its provider's key above.
 AUDIO_TRANSCRIPTION_MODEL = os.environ.get('AUDIO_TRANSCRIPTION_MODEL', 'openai/gpt-4o-mini-transcribe')
 

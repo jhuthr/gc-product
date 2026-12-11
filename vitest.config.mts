@@ -23,6 +23,15 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'sandbox',
+          root: 'apps/sandbox/react_frontend',
+          environment: 'jsdom',
+          include: ['**/*.test.{ts,tsx}'],
+          exclude: ['**/node_modules/**'],
+        },
+      },
+      {
+        test: {
           name: 'stacks',
           root: 'apps/stacks/react_frontend',
           environment: 'jsdom',

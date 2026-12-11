@@ -88,6 +88,56 @@ tests is run.
 | ![The outline](docs/screenshots/tracks/outline-window-light.png) | ![A board](docs/screenshots/tracks/board-window-dark.png) |
 | ![A work item](docs/screenshots/tracks/work-item-window-light.png) | ![The review inbox](docs/screenshots/tracks/inbox-window-dark.png) |
 
+## Sandboxes
+
+The sandbox app ([docs/SANDBOX_TDD.md](docs/SANDBOX_TDD.md)) rents Linux
+machines from a provider and shows them through its preview proxy, a process
+of its own. `SANDBOX_PROVIDER` in `.env` names the provider: `daytona` (the
+default) or `fake`. With `fake`, nothing is rented, and one local container of
+the machine image stands in for every machine:
+
+```bash
+apps/sandbox/image/build.sh base
+docker run -d --name gc-machine --privileged -p 127.0.0.1:7780:7780 gc-sandbox-base:dev
+```
+
+Put `SANDBOX_PROVIDER=fake` and `SANDBOX_FAKE_CONTAINER=gc-machine` in `.env`, then run the proxy beside
+the backend. It serves every window and preview link at
+`*.sbx.localhost:8144`:
+
+```bash
+cd backend && python manage.py sandbox_proxy
+```
+
+With `daytona`, sandboxes are real machines in the Daytona project whose key
+is `DAYTONA_API_KEY` (without it, every call to Daytona fails). Deployments may
+share a project: each deletes only what it made itself and no sandbox owns any
+more. The deployment's settings name the images a sandbox can run
+(`SANDBOX_IMAGES`) and the sizes it can be (`SANDBOX_SIZES`, each a fixed
+number of vCPUs and GB of memory and disk); the first of each is the default.
+Machines boot the `standard` image, named by a hash of its files
+(`gc-sandbox-standard-<hash>`). A deployment builds it into its project before
+its backend starts, and after changing the image locally you build it with
+`python manage.py sandbox_image standard --ensure` (see
+[apps/sandbox/image/README.md](apps/sandbox/image/README.md)).
+
+An agent hands coding work to Claude Code in a sandbox with `delegate`, and
+talks to it there over several turns. Claude Code signs in with the sandbox
+owner's `CLAUDE_CODE_OAUTH_TOKEN` secret (the output of `claude
+setup-token`, for `api.anthropic.com`), so store that first.
+
+The browser specs (`sandbox.*.spec.ts`) need the proxy and the container.
+`sandbox.windows` also runs in Firefox and WebKit; the others in Chromium.
+`SANDBOX_SCREENSHOTS=1 npx playwright test sandbox.screens --project chromium`
+takes every view and state into `docs/screenshots/sandbox/`, which is not
+committed. The tests against real Daytona machines
+are skipped unless their key is set, and need a project holding nothing else:
+not one a running deployment uses, whose sweep deletes what the tests make.
+
+```bash
+cd backend && DAYTONA_TEST_API_KEY=… python manage.py test sandbox.live
+```
+
 ## Agent Skills
 
 `.agents/skills/graphcore-*/` and `.claude/skills/graphcore-*/` are

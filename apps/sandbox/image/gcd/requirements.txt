@@ -1,0 +1,13 @@
+# What /opt/gc holds besides gcd itself. Exact pins: the image is rebuilt, not upgraded in place.
+# gc-run (gcrun.py) and gc-init use the standard library only.
+
+# router.py, cdp_forwarder.py
+aiohttp==3.14.5
+# terminal.py, browser.py
+websockets==17.4
+# browser.py drives the system Chromium (apt) through it; no browser is downloaded.
+playwright==1.65.2
+
+# The tests run inside the image (see README.md).
+pytest==9.2.0
+pytest-asyncio==1.5.0

@@ -15,6 +15,13 @@ describe('the app a window shows', () => {
     expect(appIdOf('/stacks/doc', null, routes)).toBe('stacks');
   });
 
+  it('is found from the path alone, whatever query or fragment the address has', () => {
+    expect(appIdOf('/sandbox?tab=shared', null, [{ route: '/sandbox', app_id: 'sandbox' }])).toBe('sandbox');
+    expect(appIdOf('/stacks#top', null, routes)).toBe('stacks');
+    expect(appIdOf('/tracks/inbox?view=board#3', null, routes)).toBe('tracks');
+    expect(appIdOf('/stacksmith?x=/stacks', null, routes)).toBeNull();
+  });
+
   it('does not match a route that is only a prefix of a segment', () => {
     expect(appIdOf('/stacksmith', null, routes)).toBeNull();
   });

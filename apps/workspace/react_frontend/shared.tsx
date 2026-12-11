@@ -99,9 +99,12 @@ const entryOf = (e: CatalogEntry, home: Set<string>): AppEntry =>
  * The id of the app a page belongs to, or null when gc cannot tell. An
  * entity's page belongs to the app that declares the entity's type
  * (`tracks.WorkItem` is Tracks'), given as `typeId` once it has loaded; any
- * other page to the app whose declared route is the longest prefix of `path`.
+ * other page to the app whose declared route is the longest prefix of its
+ * path, whatever query or fragment the address has.
  */
-export function appIdOf(path: string, typeId: string | null, routes: Array<{ route: string; app_id: string | null }>): string | null {
+export function appIdOf(address: string, typeId: string | null, routes: Array<{ route: string; app_id: string | null }>): string | null {
+  // A window's address carries its page's query and fragment (`/sandbox?tab=shared`); a route is a path.
+  const path = address.replace(/[?#].*$/, '');
   if (entityIdFromPath(path)) return typeId ? typeId.split('.')[0] : null;
   const route = routes
     .filter((e) => path === e.route || path.startsWith(`${e.route.replace(/\/$/, '')}/`))
@@ -112,7 +115,7 @@ export function appIdOf(path: string, typeId: string | null, routes: Array<{ rou
 /** The app a window shows, as its catalog entry; an entity's type is read only on the home deployment. */
 export function useWindowApp(win: WindowEntity | null): AppEntry | null {
   const { catalog, home } = useShell();
-  const entityId = win && home && win.backend_id === home ? entityIdFromPath(win.path) : null;
+  const entityId = win && home && win.backend_id === home ? entityIdFromPath(win.path.replace(/[?#].*$/, '')) : null;
   const typeId = useEntity(entityId)?.entity_type_id ?? null;
   return useMemo(() => {
     if (!win || !catalog) return null;
@@ -134,12 +137,14 @@ export function shownApps(catalog: Catalog | null, workspace: WorkspaceEntity): 
 export const APP_HUES: Record<string, string> = {
   stacks: 'ember',
   diagrams: 'lagoon',
+  sandbox: 'moss',
   tracks: 'cobalt',
 };
 
 /** Each hue's tile. Whole class names, so Tailwind finds them. */
 const HUE_TILES: Record<string, string> = {
   ember: 'bg-app-ember text-on-app',
+  moss: 'bg-app-moss text-on-app',
   lagoon: 'bg-app-lagoon text-on-app',
   cobalt: 'bg-app-cobalt text-on-app',
   none: 'bg-app-none text-on-app',

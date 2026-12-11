@@ -1,0 +1,9 @@
+# The machine's git, for every user and every shell (installed as /etc/gitconfig).
+#
+# GitHub over HTTPS signs in with GH_TOKEN when the sandbox has one: a secret's
+# placeholder, which the provider's egress proxy swaps for the real token in the
+# request's Basic auth. Without GH_TOKEN the helper says nothing and git asks as
+# it always has. A person's own ~/.gitconfig (or `gh auth setup-git`) still wins.
+[credential "https://github.com"]
+	helper =
+	helper = "!f() { test \"$1\" = get || exit 0; test -n \"$GH_TOKEN\" || exit 0; echo username=x-access-token; echo \"password=$GH_TOKEN\"; }; f"

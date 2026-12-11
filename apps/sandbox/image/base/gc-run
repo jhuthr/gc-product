@@ -1,0 +1,8 @@
+#!/opt/gc/bin/python -sE
+# The gc-run CLI (gcd/gcrun.py). -sE: nothing in the caller's environment or
+# home directory changes which modules this imports.
+import sys
+
+from gcd.gcrun import main
+
+sys.exit(main())

@@ -1,0 +1,23 @@
+{
+  "name": "sandbox-frontend",
+  "private": true,
+  "type": "module",
+  "graphcore": {
+    "app": "sandbox"
+  },
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./style.css": "./style.css"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0"
+  },
+  "peerDependencies": {
+    "@graphcore/react-kernel": ">=0.6.0 <1",
+    "react": "^19.2.5",
+    "react-router-dom": ">=7.0.0"
+  }
+}

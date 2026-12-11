@@ -3,6 +3,7 @@
 // and the app frontend packages it has installed.
 
 import * as diagramsExports from 'diagrams-frontend';
+import * as sandboxExports from 'sandbox-frontend';
 import * as stacksExports from 'stacks-frontend';
 import * as tracksExports from 'tracks-frontend';
 import * as workspaceExports from 'workspace-frontend';
@@ -11,4 +12,4 @@ import SocketWorker from '@graphcore/react-kernel/socket-worker?sharedworker';
 
 registerSocketWorker(SocketWorker);
 
-export const installedApps = [{ app: 'diagrams', exports: diagramsExports }, { app: 'stacks', exports: stacksExports }, { app: 'tracks', exports: tracksExports }, { app: 'workspace', exports: workspaceExports }];
+export const installedApps = [{ app: 'diagrams', exports: diagramsExports }, { app: 'sandbox', exports: sandboxExports }, { app: 'stacks', exports: stacksExports }, { app: 'tracks', exports: tracksExports }, { app: 'workspace', exports: workspaceExports }];

@@ -1,0 +1,640 @@
+#!/opt/gc/bin/python -sE
+"""
+gc-init: the entrypoint and supervisor of a GraphCore machine.
+
+The host platform runs its own init as PID 1 and then this, as root. Locally
+(`docker run`) this is PID 1 itself. Either way it:
+
+  1. trusts the platform's egress CA, if /etc/rlp/ca.pem exists
+     (system store for curl/git/dockerd, NSS database for Chromium)
+  2. creates /var/lib/gc, /var/lib/gc/runs, /var/log/gc and /workspace
+  3. writes secrets.env from its own environment (`gc-run sync-secrets`)
+  4. starts dockerd, the router, the terminal daemon, the browser daemon and
+     the editor, each in its own session, logging to /var/log/gc/<name>.log
+  5. restarts any that exits, with backoff; reaps orphans; forwards SIGTERM
+     to all of them and then exits
+
+It never exits while the machine lives, and it execs nothing it was given:
+arguments are ignored.
+
+Started twice, the second copy starts nothing: it stands by until the first is
+gone, then takes over, adopting the daemons that are still running instead of
+replacing them (a terminal daemon holds people's sessions).
+
+A machine is "stopped" by snapshotting memory and disk and "started" by
+restoring both into a new machine: this process and every daemon carry on
+mid-step, with the clock moved forward. So nothing here acts on a deadline
+that a clock jump could expire with consequences: timers only ever cause a
+restart that was due anyway, or a check that is safe to repeat.
+"""
+import ctypes
+import errno
+import fcntl
+import hashlib
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import traceback
+
+STATE_DIR = "/var/lib/gc"
+LOG_DIR = "/var/log/gc"
+RUN_DIR = "/run/gc"
+WORKSPACE = "/workspace"
+LOCK_FILE = os.path.join(RUN_DIR, "init.lock")
+PYTHON = "/opt/gc/bin/python"
+GC_RUN = "/usr/local/bin/gc-run"
+EDITOR = "/opt/openvscode-server/bin/openvscode-server"
+
+# Written by the host platform at boot: the CA of its TLS-intercepting egress proxy.
+PLATFORM_CA = "/etc/rlp/ca.pem"
+CA_STORE_DIR = "/usr/local/share/ca-certificates"
+CA_NAME = "gc-platform-ca"
+CA_STAMP = os.path.join(STATE_DIR, "platform-ca.sha256")
+
+STABLE_AFTER = 30.0     # a daemon that ran this long starts over at the shortest backoff
+BACKOFF_FIRST = 0.5
+BACKOFF_MAX = 30.0
+STOP_GRACE = 15.0       # SIGTERM to SIGKILL at shutdown
+LOG_MAX_BYTES = 20 * 1024 * 1024
+_SECRET_VAR = re.compile(r"^gcs_[a-z0-9]+(?:_[a-z0-9]+)+__")  # as gcd/gcrun.py SECRET_VAR
+_PEM_CERT = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.DOTALL)
+
+_init_log = None
+
+
+def log(message: str) -> None:
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} gc-init: {message}\n"
+    try:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    except OSError:
+        pass
+    try:
+        global _init_log
+        if _init_log is None:
+            _init_log = open(os.path.join(LOG_DIR, "init.log"), "a", buffering=1)
+        _init_log.write(line)
+    except OSError:
+        pass
+
+
+def attempt(what: str, func, *args):
+    """Run a setup step; a failure is logged, never fatal: the machine must come up."""
+    try:
+        return func(*args)
+    except Exception as exc:
+        log(f"{what} failed: {exc!r}")
+        return None
+
+
+def run(argv: "list[str]", **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, **kwargs)
+
+
+# ─── platform CA ────────────────────────────────────────────────────────────
+
+def split_pem(text: str) -> "list[str]":
+    return [cert + "\n" for cert in _PEM_CERT.findall(text)]
+
+
+def nss_dir() -> str:
+    # Where Chromium on Linux looks for locally trusted roots.
+    return os.path.join(os.environ.get("HOME") or "/root", ".pki", "nssdb")
+
+
+def install_platform_ca(path: str = PLATFORM_CA) -> bool:
+    """Trust the platform's egress CA everywhere it is not picked up from the
+    environment. Does nothing when the file is absent (local Docker) and
+    nothing again when it has already installed this exact file.
+
+    True if trust was (re)installed.
+    """
+    try:
+        with open(path) as f:
+            pem = f.read()
+    except OSError:
+        return False
+    certs = split_pem(pem)
+    if not certs:
+        log(f"{path} holds no certificate; ignored")
+        return False
+    digest = hashlib.sha256(pem.encode()).hexdigest()
+    targets = [os.path.join(CA_STORE_DIR, f"{CA_NAME}-{i}.crt") for i in range(len(certs))]
+    try:
+        with open(CA_STAMP) as f:
+            done = f.read().strip() == digest
+    except OSError:
+        done = False
+    if done and all(os.path.exists(t) for t in targets) and os.path.exists(os.path.join(nss_dir(), "cert9.db")):
+        return False
+
+    # 1. The system store: curl, git, Python and Go programs, so dockerd's pulls too.
+    os.makedirs(CA_STORE_DIR, exist_ok=True)
+    for name in os.listdir(CA_STORE_DIR):
+        if name.startswith(CA_NAME + "-") and os.path.join(CA_STORE_DIR, name) not in targets:
+            os.unlink(os.path.join(CA_STORE_DIR, name))
+    for target, cert in zip(targets, certs):  # one certificate per file, as update-ca-certificates wants
+        with open(target, "w") as f:
+            f.write(cert)
+    result = run(["update-ca-certificates"])
+    if result.returncode != 0:
+        log(f"update-ca-certificates failed: {result.stdout.strip()[-400:]}")
+
+    # 2. Chromium: it has its own root store and reads extra roots from the
+    #    user's NSS database, headless included.
+    database = "sql:" + nss_dir()
+    os.makedirs(nss_dir(), mode=0o700, exist_ok=True)
+    if not os.path.exists(os.path.join(nss_dir(), "cert9.db")):
+        run(["certutil", "-d", database, "-N", "--empty-password"])
+    listed = run(["certutil", "-d", database, "-L"]).stdout
+    for nickname in set(re.findall(rf"^({CA_NAME}-\d+)\s", listed, re.MULTILINE)):
+        run(["certutil", "-d", database, "-D", "-n", nickname])
+    for i, target in enumerate(targets):
+        result = run(["certutil", "-d", database, "-A", "-t", "C,,", "-n", f"{CA_NAME}-{i}", "-i", target])
+        if result.returncode != 0:
+            log(f"certutil could not add the platform CA: {result.stdout.strip()[-400:]}")
+
+    with open(CA_STAMP, "w") as f:
+        f.write(digest + "\n")
+    log(f"platform CA trusted ({len(certs)} certificate(s), sha256 {digest[:12]})")
+    return True
+
+
+def ca_signature(path: str = PLATFORM_CA):
+    try:
+        st = os.stat(path)
+        return st.st_mtime_ns, st.st_size, st.st_ino
+    except OSError:
+        return None
+
+
+# ─── docker ─────────────────────────────────────────────────────────────────
+
+def prepare_cgroups(tries: int = 20, quiet: bool = False, root: str = "/sys/fs/cgroup") -> bool:
+    """cgroup v2: let dockerd create child groups with controllers.
+
+    In a container, the root of our cgroup namespace is an ordinary group: it
+    holds our processes, and a group with processes cannot hand controllers to
+    its children. So the processes move to a child first, as moby's hack/dind
+    does. (Do not try to enable anything before the move: cpu, cpuset and pids
+    would be accepted and turn the group into a "threaded domain", which can
+    then never delegate memory or io.)
+
+    A process the platform starts in the group between the move and the
+    enabling (an exec, say) makes the kernel refuse with EBUSY, so both steps
+    repeat for up to a second. Returns False if processes kept arriving:
+    the main loop then tries again every few seconds, and containers started
+    after it succeeds get their limits.
+
+    In a VM we are in the real root group, which is exempt from that rule:
+    nothing is moved, and the platform's own processes stay where they are.
+    """
+    if not os.path.isfile(os.path.join(root, "cgroup.controllers")):
+        return True  # cgroup v1, or no cgroup filesystem: dockerd copes by itself
+    missing, error = [], None
+    for _ in range(max(tries, 1)):
+        with open(os.path.join(root, "cgroup.controllers")) as f:
+            controllers = f.read().split()
+        with open(os.path.join(root, "cgroup.subtree_control")) as f:
+            enabled = f.read().split()
+        missing = [c for c in controllers if c not in enabled]
+        if not missing:
+            return True
+        error = None
+        try:
+            # Only the real root has no cgroup.type file.
+            if os.path.exists(os.path.join(root, "cgroup.type")):
+                os.makedirs(os.path.join(root, "init"), exist_ok=True)
+                with open(os.path.join(root, "cgroup.procs")) as f:
+                    pids = f.read().split()
+                for pid in pids:
+                    try:
+                        with open(os.path.join(root, "init", "cgroup.procs"), "w") as f:
+                            f.write(pid)
+                    except OSError:
+                        pass  # exited meanwhile
+            for controller in missing:
+                try:
+                    with open(os.path.join(root, "cgroup.subtree_control"), "w") as f:
+                        f.write("+" + controller)
+                except OSError as exc:
+                    error = error or exc
+        except OSError as exc:  # a read-only cgroup filesystem: not privileged
+            error = exc
+        if error is None:
+            return True
+        if error.errno != errno.EBUSY:
+            break
+        time.sleep(0.05)
+    busy = error is not None and error.errno == errno.EBUSY
+    if not quiet:
+        log(f"cgroup controllers not delegated: {' '.join(missing)} ({error.strerror or error}); "
+            "dockerd may refuse resource limits" + (" until a later try succeeds" if busy else ""))
+    return not busy
+
+
+def overlay_stacks_on(directory: str) -> bool:
+    """Whether overlayfs can use *directory*'s filesystem for its layers.
+
+    It cannot when that filesystem is itself overlayfs: the root of a plain
+    container, as when this image is run with `docker run` and no volume at
+    /var/lib/docker. Tried for real, on a scratch directory, and removed.
+    """
+    probe = os.path.join(directory, ".gc-overlay-probe")
+    try:
+        for name in ("lower", "upper", "work", "merged"):
+            os.makedirs(os.path.join(probe, name), exist_ok=True)
+        mounted = run(["mount", "-t", "overlay", "overlay", "-o",
+                       f"lowerdir={probe}/lower,upperdir={probe}/upper,workdir={probe}/work",
+                       f"{probe}/merged"]).returncode == 0
+        if mounted:
+            run(["umount", f"{probe}/merged"])
+        return mounted
+    finally:
+        shutil.rmtree(probe, ignore_errors=True)
+
+
+_native_logged = []
+
+
+def dockerd_arguments() -> "list[str]":
+    """Extra dockerd flags for where its data directory happens to live."""
+    data = "/var/lib/docker"
+    os.makedirs(data, mode=0o710, exist_ok=True)
+    if overlay_stacks_on(data):
+        return []  # the default, overlayfs: a machine's real disk, or a volume
+    # Slower and larger (every layer is a full copy), but containers run.
+    if not _native_logged:
+        _native_logged.append(True)  # once, not at every restart of dockerd
+        log("dockerd: overlayfs cannot stack on /var/lib/docker's filesystem; using the native (copying) snapshotter")
+    return ["--storage-driver=native"]
+
+
+def select_iptables() -> None:
+    """Use the legacy iptables backend when the kernel has no nftables support
+    (as docker's own dind entrypoint does)."""
+    if not shutil.which("iptables") or run(["iptables", "-nL"]).returncode == 0:
+        return
+    if shutil.which("iptables-legacy") and run(["iptables-legacy", "-nL"]).returncode == 0:
+        for name in ("iptables", "ip6tables"):
+            run(["update-alternatives", "--set", name, f"/usr/sbin/{name}-legacy"])
+        log("iptables: using the legacy backend")
+
+
+def clear_stale_docker_pid() -> None:
+    """dockerd refuses to start while its pidfile names a live process, and
+    after a reboot that number can belong to anyone."""
+    for pidfile in ("/var/run/docker.pid", "/run/docker/containerd/containerd.pid"):
+        try:
+            with open(pidfile) as f:
+                pid = int(f.read().strip())
+            with open(f"/proc/{pid}/comm") as f:
+                if f.read().strip() in ("dockerd", "containerd"):
+                    continue
+        except (OSError, ValueError):
+            pass
+        try:
+            os.unlink(pidfile)
+        except OSError:
+            pass
+
+
+# ─── secrets ────────────────────────────────────────────────────────────────
+
+def sync_boot_secrets() -> None:
+    """secrets.env from the environment the platform booted us with.
+
+    Later attachments arrive through `gc-run sync-secrets`, run by the backend
+    through the exec API. Without any secret variable in our environment the
+    file is left alone: we may have been started by hand, long after boot.
+    """
+    target = os.path.join(STATE_DIR, "secrets.env")
+    if any(_SECRET_VAR.match(name) for name in os.environ):
+        result = run([GC_RUN, "sync-secrets"])
+        if result.returncode != 0:
+            log("gc-run sync-secrets failed at boot")
+    elif not os.path.exists(target):
+        os.close(os.open(target, os.O_WRONLY | os.O_CREAT, 0o600))
+
+
+def editor_environment() -> "dict[str, str]":
+    """The editor's extensions run with the machine's secrets, as its terminals do."""
+    try:
+        from gcd.gcrun import read_secrets
+        return read_secrets(os.path.join(STATE_DIR, "secrets.env"))
+    except Exception as exc:
+        log(f"secrets.env not loaded for the editor: {exc!r}")
+        return {}
+
+
+# ─── supervision ────────────────────────────────────────────────────────────
+
+class Service:
+    def __init__(self, name: str, argv: "list[str]", *, cwd: str = "/", env=None, before=None, more=None):
+        self.name = name
+        self.argv = argv
+        self.cwd = cwd
+        self.env = env          # callable -> extra environment, read at each start
+        self.before = before    # callable run before each start
+        self.more = more        # callable -> extra arguments, decided at each start
+        self.pid: "int | None" = None
+        self.proc = None
+        self.adopted = False
+        self.started = 0.0
+        self.failures = 0
+        self.restart_at = 0.0   # monotonic; 0 = now
+        self.pidfile = os.path.join(RUN_DIR, f"{name}.pid")
+        self.logfile = os.path.join(LOG_DIR, f"{name}.log")
+
+    # What identifies this daemon in /proc/<pid>/cmdline: the module for ours, the binary for the others.
+    @property
+    def marker(self) -> str:
+        return self.argv[2] if self.argv[0] == PYTHON else os.path.basename(self.argv[0])
+
+    def _is_ours(self, pid: int) -> bool:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmdline = f.read().decode(errors="replace")
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                state = f.read().rsplit(b")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return False
+        return self.marker in cmdline and state not in (b"Z", b"X")
+
+    def adopt(self) -> bool:
+        """Take over a daemon a previous gc-init started and left running."""
+        try:
+            with open(self.pidfile) as f:
+                pid = int(f.read().strip())
+        except (OSError, ValueError):
+            return False
+        if not self._is_ours(pid):
+            return False
+        self.pid, self.adopted, self.started = pid, True, time.monotonic()
+        log(f"{self.name}: adopted running pid {pid}")
+        return True
+
+    def start(self) -> None:
+        if self.before is not None:
+            attempt(f"{self.name}: preparation", self.before)
+        env = dict(os.environ)
+        if self.env is not None:
+            env.update(attempt(f"{self.name}: environment", self.env) or {})
+        argv = list(self.argv)
+        if self.more is not None:
+            argv += attempt(f"{self.name}: arguments", self.more) or []
+        try:
+            log_fd = os.open(self.logfile, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            try:
+                # Its own session: our signals are not its signals, and its
+                # whole process group can be stopped as one.
+                self.proc = subprocess.Popen(
+                    argv, stdin=subprocess.DEVNULL, stdout=log_fd, stderr=log_fd,
+                    cwd=self.cwd, env=env, start_new_session=True, close_fds=True,
+                )
+            finally:
+                os.close(log_fd)
+        except OSError as exc:
+            log(f"{self.name}: could not start: {exc.strerror}")
+            self.exited(None)
+            return
+        self.pid, self.adopted, self.started = self.proc.pid, False, time.monotonic()
+        try:
+            with open(self.pidfile, "w") as f:
+                f.write(f"{self.pid}\n")
+        except OSError:
+            pass
+        log(f"{self.name}: started (pid {self.pid})")
+
+    def exited(self, status: "int | None") -> None:
+        ran = time.monotonic() - self.started if self.pid else 0.0
+        if self.proc is not None and status is not None:
+            self.proc.returncode = status  # reaped by us; keep subprocess from waiting on it
+        self.pid, self.proc, self.adopted = None, None, False
+        if ran >= STABLE_AFTER:
+            self.failures = 0
+        self.failures += 1
+        delay = min(BACKOFF_MAX, BACKOFF_FIRST * 2 ** (self.failures - 1))
+        self.restart_at = time.monotonic() + delay
+        how = "could not start" if status is None else describe_status(status)
+        log(f"{self.name}: {how} after {ran:.0f}s; restarting in {delay:g}s")
+
+    def tick(self) -> None:
+        if self.pid is None:
+            if time.monotonic() >= self.restart_at:
+                self.start()
+        elif self.adopted and not self._is_ours(self.pid):
+            self.exited(-1)  # not our child: no status to collect
+
+    def signal(self, sig: int) -> None:
+        if self.pid is None:
+            return
+        try:
+            os.killpg(self.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            try:
+                os.kill(self.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+
+def describe_status(status: int) -> str:
+    if status == -1:
+        return "exited"
+    if os.WIFSIGNALED(status):
+        return f"killed by signal {os.WTERMSIG(status)}"
+    return f"exited with status {os.WEXITSTATUS(status)}"
+
+
+def services() -> "list[Service]":
+    daemon = lambda module: [PYTHON, "-m", module]  # noqa: E731
+    return [
+        Service("dockerd", ["/usr/bin/dockerd"], before=clear_stale_docker_pid, more=dockerd_arguments),
+        Service("router", daemon("gcd.router")),
+        Service("terminal", daemon("gcd.terminal")),
+        Service("browser", daemon("gcd.browser")),
+        Service("editor", [
+            EDITOR, "--host", "127.0.0.1", "--port", "7783",
+            # Single tenant behind the router, which is the access control.
+            "--without-connection-token",
+            "--default-folder", WORKSPACE,
+            "--telemetry-level", "off",
+            # The machine is the person's own: nothing in it is untrusted, so no Restricted Mode.
+            "--disable-workspace-trust",
+        ], cwd=WORKSPACE, env=editor_environment),
+    ]
+
+
+def reap(by_pid: "dict[int, Service]") -> None:
+    """Collect every exited child: our daemons, and orphans reparented to us."""
+    while True:
+        try:
+            pid, status = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid == 0:
+            return
+        service = by_pid.get(pid)
+        if service is not None and not service.adopted:
+            service.exited(status)
+
+
+def rotate_logs() -> None:
+    """Keep each log under a size cap: the newest half survives in <name>.log.1.
+
+    The daemons hold their logs open in append mode, so the file is copied and
+    truncated in place rather than renamed.
+    """
+    for name in os.listdir(LOG_DIR):
+        path = os.path.join(LOG_DIR, name)
+        if not name.endswith(".log") or os.path.getsize(path) <= LOG_MAX_BYTES:
+            continue
+        shutil.copyfile(path, path + ".1")
+        os.truncate(path, 0)
+
+
+def hold_lock(stopping: list) -> "int | None":
+    """The one-supervisor lock. A second gc-init waits here, starting nothing,
+    until the first is gone (or until it is told to stop: then None)."""
+    fd = os.open(LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o644)
+    announced = False
+    while True:
+        if stopping:
+            return None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if not announced:
+                try:
+                    holder = os.pread(fd, 32, 0).decode().strip()
+                except OSError:
+                    holder = "?"
+                log(f"another gc-init (pid {holder}) is supervising this machine; standing by")
+                announced = True
+            time.sleep(2)
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"{os.getpid()}\n".encode(), 0)
+    return fd
+
+
+def main() -> int:
+    os.umask(0o022)
+    os.environ.setdefault("HOME", "/root")
+    os.environ.setdefault("USER", "root")
+    os.environ.setdefault("SHELL", "/bin/bash")
+    os.environ.setdefault("LANG", "en_US.UTF-8")
+    os.environ.setdefault("IS_SANDBOX", "1")
+    os.environ.setdefault("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
+    for path, mode in ((STATE_DIR, 0o755), (os.path.join(STATE_DIR, "runs"), 0o700),
+                       (LOG_DIR, 0o755), (RUN_DIR, 0o755), (WORKSPACE, 0o755)):
+        os.makedirs(path, mode=mode, exist_ok=True)
+
+    stopping = []
+    signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
+    signal.signal(signal.SIGINT, lambda *_: stopping.append(True))
+    # Handlers, not SIG_IGN: an ignored signal would stay ignored in every
+    # daemon and shell started from here.
+    signal.signal(signal.SIGHUP, lambda *_: None)
+    signal.signal(signal.SIGCHLD, lambda *_: None)
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_r, False)
+    os.set_blocking(wake_w, False)
+    signal.set_wakeup_fd(wake_w, warn_on_full_buffer=False)
+
+    if len(sys.argv) > 1:
+        log("arguments ignored: gc-init runs nothing it is given")
+    lock = hold_lock(stopping)  # held for our lifetime
+    if lock is None:
+        return 0
+    try:
+        # Orphans of our daemons (and detached runs) are reparented to us, and reaped.
+        ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+    except (OSError, AttributeError):
+        pass
+    log(f"supervising (pid {os.getpid()})")
+
+    attempt("platform CA setup", install_platform_ca)
+    attempt("secrets", sync_boot_secrets)
+    cgroups_ready = attempt("cgroup setup", prepare_cgroups)
+    attempt("iptables selection", select_iptables)
+
+    supervised = services()
+    for service in supervised:
+        service.adopt()
+
+    ca_seen = ca_signature()
+    next_ca_check = next_rotation = 0.0
+    while not stopping:
+        try:
+            reap({s.pid: s for s in supervised if s.pid is not None})
+            for service in supervised:
+                service.tick()
+            now = time.monotonic()
+            if now >= next_ca_check:
+                next_ca_check = now + 5
+                if cgroups_ready is False:
+                    cgroups_ready = attempt("cgroup setup", prepare_cgroups, 1, True)
+                    if cgroups_ready:
+                        log("cgroup controllers delegated")
+                # A restored machine may be handed a different CA.
+                if ca_signature() != ca_seen:
+                    ca_seen = ca_signature()
+                    if attempt("platform CA setup", install_platform_ca):
+                        log("dockerd and a running Chromium trust the new CA from their next start")
+            if now >= next_rotation:
+                next_rotation = now + 60
+                attempt("log rotation", rotate_logs)
+        except Exception:
+            log("supervisor loop error:\n" + traceback.format_exc())
+        # Until a signal (a child exited, or we are told to stop), the next
+        # restart that is due, or the next check.
+        due = [s.restart_at - time.monotonic() for s in supervised if s.pid is None]
+        try:
+            select.select([wake_r], [], [], max(0.0, min([1.0, *due])))
+            while os.read(wake_r, 512):
+                pass
+        except (BlockingIOError, InterruptedError):
+            pass
+
+    log("stopping: SIGTERM to all daemons")
+    for service in reversed(supervised):
+        service.signal(signal.SIGTERM)
+    waited = 0.0
+    while waited < STOP_GRACE and any(s.pid is not None for s in supervised):
+        time.sleep(0.2)
+        waited += 0.2  # counted, not clocked: a clock jump cannot cut the grace short
+        by_pid = {s.pid: s for s in supervised if s.pid is not None}
+        while True:
+            try:
+                pid, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                pid = 0
+            if pid == 0:
+                break
+            if pid in by_pid:
+                by_pid[pid].pid = None
+        for service in supervised:
+            if service.pid is not None and service.adopted and not service._is_ours(service.pid):
+                service.pid = None
+    for service in supervised:
+        if service.pid is not None:
+            log(f"{service.name}: still running after {STOP_GRACE:g}s; SIGKILL")
+            service.signal(signal.SIGKILL)
+        try:
+            os.unlink(service.pidfile)
+        except OSError:
+            pass
+    log("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

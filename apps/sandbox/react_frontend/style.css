@@ -1,0 +1,48 @@
+/* Shipped as `sandbox-frontend/style.css`. This package ships raw
+   `.ts`/`.tsx` (no build step), so its `@source` partial points at its own
+   root — the project's Tailwind compilation (not this package's) scans it. */
+@source "./";
+
+/* Sandbox's accent is its hue, Moss (docs/APP_STYLING.md). */
+.sandbox-app { --color-accent: var(--color-app-moss); --color-on-accent: var(--color-on-app); }
+.sandbox-app ::selection { background: color-mix(in srgb, var(--color-accent) 28%, transparent); }
+
+/* xterm fills the place it is given, and its scrollbar sits on the window's own surface. */
+.sandbox-terminal .xterm { height: 100%; }
+.sandbox-terminal .xterm .xterm-viewport { background-color: transparent !important; }
+
+/* A run's output: as a terminal printed it, wrapped to the page. */
+.sandbox-log { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+
+/* A browser window. The field that lies over the page's picture shows nothing of its own: what is typed in it
+   is the page's to show. While the page loads, a bar crosses the top of it. */
+.sandbox-pad::selection { background: transparent; }
+@keyframes sandbox-loading { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.sandbox-loading { animation: sandbox-loading 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .sandbox-loading { width: 100%; animation: none; opacity: 0.6; } }
+
+/* An agent's pointer over the page: a click of its leaves a ring that fades. */
+@keyframes sandbox-agent-click { from { transform: scale(0.3); opacity: 0.9; } to { transform: scale(1.5); opacity: 0; } }
+.sandbox-agent-pointer[data-pressed] .sandbox-agent-click { animation: sandbox-agent-click 0.45s ease-out; }
+@media (prefers-reduced-motion: reduce) { .sandbox-agent-pointer[data-pressed] .sandbox-agent-click { animation: none; } }
+
+/* The sandbox's page as a desktop: a dotted backdrop like gc's canvas, chrome that floats over it, and windows. */
+.sandbox-desktop {
+  background-color: var(--color-canvas);
+  background-image: radial-gradient(var(--color-canvas-dot) 1px, transparent 1.3px);
+  background-size: 18px 18px;
+}
+.sandbox-float {
+  background: color-mix(in srgb, var(--color-raised) 86%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-fg) 10%, transparent), 0 14px 30px -14px rgb(0 0 0 / 0.35);
+}
+.sandbox-window { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-fg) 12%, transparent), 0 16px 36px -20px rgb(0 0 0 / 0.4); }
+.sandbox-window[data-front] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-fg) 16%, transparent), 0 30px 64px -24px rgb(0 0 0 / 0.55); }
+.sandbox-tile { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-fg) 12%, transparent), 0 2px 6px -2px rgb(0 0 0 / 0.3); }
+
+/* Under a window that fills the screen the dock slides away, and comes back when the pointer reaches the bottom edge. */
+.sandbox-dock { pointer-events: auto; }
+.sandbox-dock nav { transition: transform 0.2s ease; }
+.sandbox-dock[data-hide]:not(:hover):not(:focus-within) nav { transform: translateY(calc(100% + 1rem)); }
+@media (prefers-reduced-motion: reduce) { .sandbox-dock nav { transition: none; } }
