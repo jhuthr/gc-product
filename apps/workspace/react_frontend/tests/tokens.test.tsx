@@ -12,8 +12,10 @@ const auth = vi.hoisted(() => {
   };
 });
 
+// A kernel without on-demand renewal (before @graphcore/react 0.9.1): the page waits for its own.
 vi.mock('@graphcore/react-kernel', () => ({
   useAuth: () => ({ token: useSyncExternalStore(auth.subscribe, () => auth.token) }),
+  refreshSession: undefined,
 }));
 
 import { expiryOf, TokenSource, useTokens, type Tokens } from '../tokens';

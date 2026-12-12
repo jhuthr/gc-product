@@ -8,6 +8,16 @@ export const HOST_COMMANDS = ['gc/token', 'gc/open', 'gc/notifications/navigated
 
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
+/** The kernel's `SESSION_ENDED`: `gc/token` refused because the person's session is over. */
+export const SESSION_ENDED = -32001;
+
+/** An error a handler throws to answer with this code instead of an internal error. */
+export class BridgeError extends Error {
+  constructor(readonly code: number, message: string) {
+    super(message);
+    this.name = 'BridgeError';
+  }
+}
 
 interface RpcMessage {
   jsonrpc: '2.0';
@@ -87,7 +97,8 @@ export class FrameChannel {
     try {
       this.post({ jsonrpc: '2.0', id: data.id, result: (await handler(data.params)) ?? {} });
     } catch (error) {
-      this.post({ jsonrpc: '2.0', id: data.id, error: { code: INTERNAL_ERROR, message: error instanceof Error ? error.message : String(error) } });
+      const code = error instanceof BridgeError ? error.code : INTERNAL_ERROR;
+      this.post({ jsonrpc: '2.0', id: data.id, error: { code, message: error instanceof Error ? error.message : String(error) } });
     }
   }
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FrameChannel } from '../bridge';
+import { BridgeError, FrameChannel, SESSION_ENDED } from '../bridge';
 
 const ORIGIN = 'https://app.test';
 
@@ -74,5 +74,16 @@ describe('the host side of the bridge', () => {
 
     await expect(answer).resolves.toEqual({});
     expect(posted[0]).toEqual({ message: { jsonrpc: '2.0', id, method: 'gc/navigate', params: { address: '/notes' } }, origin: ORIGIN });
+  });
+
+  it('answers a failure that carries a code with that code', async () => {
+    const { iframe, contentWindow, posted } = frame();
+    channel = new FrameChannel(iframe, ORIGIN);
+    channel.handle('gc/token', () => { throw new BridgeError(SESSION_ENDED, 'Your session ended.'); });
+
+    deliver({ jsonrpc: '2.0', id: 3, method: 'gc/token' }, ORIGIN, contentWindow);
+    await flush();
+
+    expect(posted).toEqual([{ message: { jsonrpc: '2.0', id: 3, error: { code: -32001, message: 'Your session ended.' } }, origin: ORIGIN }]);
   });
 });
