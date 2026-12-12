@@ -107,6 +107,8 @@ class Router:
     def __init__(self):
         self.requests: list[dict] = []
         self.release = asyncio.Event()
+        # What `/__gc/health` says of each daemon; None answers it with an error, as a router coming up might.
+        self.daemons: dict | None = {'terminal': True, 'browser': True, 'editor': True, 'docker': True}
 
     def app(self) -> web.Application:
         app = web.Application(client_max_size=0)
@@ -119,6 +121,10 @@ class Router:
         if request.headers.get('Upgrade', '').lower() == 'websocket':
             return await self.socket(request, seen)
         path = request.path
+        if path == '/__gc/health' and 'X-GC-Target' not in request.headers:
+            if self.daemons is None:
+                return web.Response(status=502, text='Bad gateway')
+            return web.json_response({'ok': all(self.daemons.values()), 'daemons': self.daemons})
         if path == '/redirect':
             return web.Response(status=302, headers={'Location': f'http://{request.host}/landed?x=1'})
         if path == '/elsewhere':
@@ -241,6 +247,12 @@ class ProxyCase(AsyncTestCase):
         offered = list(protocols) + (['gc', f'gc.ticket.{ticket}'] if ticket else [])
         return await self.http.ws_connect(self.proxy.make_url('/'), headers=headers, protocols=offered, compress=compress)
 
+    async def ready(self, label=TERMINAL, token='owner-token', origin=WEB, method='POST'):
+        headers = {'Authorization': f'Bearer {token}'} if token else {}
+        if origin:
+            headers['Origin'] = origin
+        return await self.request(label, '/__gc/ready', method=method, headers=headers)
+
     def saw(self) -> dict:
         """The last request the machine got."""
         return self.router.requests[-1]
@@ -266,6 +278,94 @@ class HostTests(ProxyCase):
 
         self.assertEqual((answer.status, await answer.json()), (200, {'ok': True}))
         self.assertEqual(answer.headers['Server'], 'gc')
+
+
+class ReadinessTests(ProxyCase):
+    """What a sandbox's page asks before it shows the windows: whether the machine's daemons answer yet."""
+
+    async def answer(self, *args, **kwargs):
+        answer = await self.ready(*args, **kwargs)
+        return answer.status, await answer.json()
+
+    async def test_a_machine_whose_terminal_browser_and_editor_answer_is_ready(self):
+        status, body = await self.answer()
+
+        self.assertEqual((status, body['state']), (200, 'ready'))
+        self.assertEqual(body['daemons'], {'terminal': True, 'browser': True, 'editor': True})
+        health = self.saw()
+        self.assertEqual((health['method'], health['path']), ('GET', '/__gc/health'))
+        self.assertNotIn('X-GC-Target', health['headers'])
+
+    async def test_it_starts_nothing_and_needs_only_to_see_the_sandbox(self):
+        status, body = await self.answer(BROWSER, 'viewer-token')
+
+        self.assertEqual((status, body['state']), (200, 'ready'))
+        self.assertEqual(self.asked(), [('viewer', 'get_entity', SANDBOX)])
+
+    async def test_a_daemon_still_coming_up_is_starting(self):
+        self.router.daemons = {'terminal': True, 'browser': False, 'editor': True, 'docker': False}
+
+        status, body = await self.answer()
+
+        self.assertEqual((status, body['state']), (200, 'starting'))
+        self.assertEqual(body['daemons'], {'terminal': True, 'browser': False, 'editor': True})
+
+    async def test_docker_is_not_waited_for(self):
+        self.router.daemons = {'terminal': True, 'browser': True, 'editor': True, 'docker': False}
+
+        self.assertEqual((await self.answer())[1]['state'], 'ready')
+
+    async def test_a_router_not_answering_yet_is_starting_and_asked_again(self):
+        self.router.daemons = None
+
+        status, body = await self.answer()
+        self.router.daemons = {'terminal': True, 'browser': True, 'editor': True, 'docker': True}
+
+        self.assertEqual((status, body), (200, {'state': 'starting', 'daemons': {}}))
+        self.assertEqual((await self.answer())[1]['state'], 'ready')
+
+    async def test_a_sandbox_wanted_running_with_no_machine_yet_is_starting(self):
+        self.cloud.lose(KEY)
+        self.cloud.plant_snapshot(KEY)
+
+        self.assertEqual(await self.answer(), (200, {'state': 'starting', 'daemons': {}}))
+
+    async def test_a_stopped_sandbox_is_stopped_even_while_its_machine_is_still_there(self):
+        self.deployment.desired = 'stopped'
+
+        self.assertEqual((await self.answer())[1]['state'], 'stopped')
+        self.cloud.lose(KEY)
+        self.cloud.plant_snapshot(KEY)
+        machines_ = self.proxy.app[proxy_app.MACHINES]
+        machines_.forget('fake', LOCAL)
+        self.assertEqual(await self.answer(), (200, {'state': 'stopped', 'daemons': {}}))
+
+    async def test_a_sandbox_with_nothing_saved_is_gone(self):
+        self.cloud.lose(KEY)
+
+        self.assertEqual(await self.answer(), (200, {'state': 'gone', 'daemons': {}}))
+
+    async def test_someone_it_is_not_shared_with_learns_nothing(self):
+        status, body = await self.answer(token='stranger-token')
+
+        self.assertEqual((status, body['code']), (404, 'not_found'))
+        self.assertEqual(self.router.requests, [])
+
+    async def test_only_the_deployments_own_pages_ask_with_a_token(self):
+        self.assertEqual((await self.ready(origin='https://evil.example.test')).status, 403)
+        self.assertEqual((await self.ready(token=None)).status, 401)
+        self.assertEqual((await self.ready(method='GET')).status, 405)
+        preflight = await self.ready(method='OPTIONS', token=None)
+        self.assertEqual((preflight.status, preflight.headers['Access-Control-Allow-Origin']), (204, WEB))
+        self.assertEqual(self.asked(), [])
+
+    async def test_a_preview_port_has_no_readiness_of_its_own(self):
+        cookie = await self.session(APP)
+
+        answer = await self.request(APP, '/__gc/ready', method='POST', cookie=cookie)
+
+        # Passed to the app on the port, as any other path there is.
+        self.assertEqual((answer.status, self.saw()['path']), (200, '/__gc/ready'))
 
 
 class HandOffTests(ProxyCase):

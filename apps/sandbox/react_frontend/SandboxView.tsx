@@ -10,19 +10,21 @@ import {
 import { Delegations } from './DelegationView';
 import { DeleteDialog, SHARING_A_SANDBOX, SettingsDialog, ShareDialog } from './dialogs';
 import { SandboxStrategies } from './generated/strategies';
-import { errorText, useNow, useRunWatch, useSandbox, useStrategy, useOptions, useTitle } from './hooks';
+import { errorText, useNow, useReadiness, useRunWatch, useSandbox, useStrategy, useOptions, useTitle } from './hooks';
 import { BrowserPane } from './windows/BrowserView';
 import { EditorPane } from './windows/FrameViews';
 import { NewTabLink } from './windows/Shell';
+import { DAEMONS, type ReadyState } from './windows/readiness';
 import { TerminalPane } from './windows/TerminalView';
 import {
-  PHASE_LABEL, PHASE_TONE, RUN, RUN_TONE, ago, environmentName, expiresAt, expiresSoon, expiryLine, firstLine, holds, idleLine,
-  keptUntil, nameOf, newestFirst, phaseOf, runLabel, runState, runTook, setupFailure, setupState, sizeLine, startingLine, windowOrigin,
-  windowPath, WINDOW_LABEL, type EnvironmentEntity, type Phase, type RunEntity, type SandboxEntity, type WindowKind,
+  PHASE_LABEL, PHASE_TONE, RUN, RUN_TONE, ago, deskView, duration, environmentName, expiresAt, expiresSoon, expiryLine, firstLine, holds,
+  idleLine, keptUntil, nameOf, newestFirst, phaseOf, runLabel, runState, runTook, setupFailure, setupState, sizeLine, startFailed,
+  startingLine, windowOrigin, windowPath, WINDOW_LABEL, type DeskView, type EnvironmentEntity, type Phase, type RunEntity, type SandboxEntity,
+  type WindowKind,
 } from './model';
 import {
-  BackIcon, BrowserIcon, Button, CopyButton, Dot, DotsIcon, EditorIcon, ExternalIcon, GearIcon, LABEL, Menu, Notice, Pill, PlayIcon,
-  PreviewIcon, Problem, SandboxIcon, ShareIcon, Spin, Stage, StopIcon, Switch, TerminalIcon, TextInput, TrashIcon,
+  AlertIcon, BackIcon, BrowserIcon, Button, CheckIcon, CopyButton, Dot, DotsIcon, EditorIcon, ExternalIcon, GearIcon, LABEL, Menu, Notice,
+  Pill, PlayIcon, PreviewIcon, Problem, SandboxIcon, ShareIcon, Spin, Stage, StopIcon, Switch, TerminalIcon, TextInput, TrashIcon,
 } from './ui';
 
 /** How many runs are listed before the rest are asked for. */
@@ -143,15 +145,22 @@ export function heldFrame(from: { left: number; top: number; right: number; bott
 /**
  * The page, as a desktop: a menu bar naming the sandbox, its windows over a backdrop, and a dock that opens
  * them. A window stays as it was while it is behind another or minimized, so going back to it is instant;
- * closing it ends its connection. The window in front is in the address. A sandbox that is not running shows
- * only its settings, filling the desktop, so how to start it is plain; its windows come back as they were.
+ * closing it ends its connection. The window in front is in the address. A stopped sandbox shows only its
+ * settings, filling the desktop, so how to start it is plain. One on its way up shows how far it has got, and
+ * its windows come back, where they were, only once its machine's terminal, browser and editor answer: none
+ * of them is on the page, or connects, before then.
  */
 function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
   const [search, setSearch] = useSearchParams();
   const power = usePower(sandbox);
   const { phase } = power;
   const on = phase === 'running' || phase === 'starting';
-  const parked = !on;
+  const readiness = useReadiness(sandbox, phase);
+  const view = deskView(phase, { ready: readiness.ready, stalled: readiness.phase === 'stalled', failed: !power.busy && startFailed(sandbox, !!power.error) });
+  const parked = view !== 'windows';
+  // Its settings, looked at while it starts; they go back to showing how far it has got once it is up or stopped.
+  const [peek, setPeek] = useState(false);
+  if (peek && (view === 'windows' || view === 'stopped')) setPeek(false);
   const asked = search.get('w');
   const front: DockItem | null = asked === NONE ? null : isDockItem(asked) ? asked : on ? 'terminal' : 'settings';
   // The open windows, back to front; a minimized one is still open.
@@ -216,14 +225,28 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
 
   return (
     <div className="sandbox-app sandbox-desktop relative flex h-full flex-col overflow-hidden text-fg">
-      <MenuBar sandbox={sandbox} phase={phase} front={parked ? 'settings' : front} />
+      <MenuBar sandbox={sandbox} phase={phase} front={view === 'stopped' ? 'settings' : parked ? null : front} />
       {/* Ahead of the windows for the keyboard, as it is how a window is reached; it sits at the bottom. */}
       {!parked && <Dock front={front} open={stack} hide={!!front && zoomed.includes(front)}
         onChoose={(item) => { entering.current = item; choose(item); }} />}
       <main ref={desk} aria-label="Desktop" className="relative min-h-0 flex-1">
-        {parked && (
+        {view === 'stopped' && (
           <div className="absolute inset-0 z-40 bg-surface">
             <Page sandbox={sandbox} power={power} />
+          </div>
+        )}
+        {parked && view !== 'stopped' && (
+          <div className="absolute inset-0 z-40 flex flex-col bg-surface">
+            {peek ? (
+              <>
+                <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-4 text-sm">
+                  <span className="text-accent"><Spin /></span>
+                  <span className="min-w-0 flex-1 truncate text-muted">Its windows open once it is running.</span>
+                  <Button kind="ghost" onClick={() => setPeek(false)}>Show progress</Button>
+                </div>
+                <div className="min-h-0 flex-1"><Page sandbox={sandbox} power={power} /></div>
+              </>
+            ) : <Starting sandbox={sandbox} view={view} power={power} readiness={readiness} onSettings={() => setPeek(true)} />}
           </div>
         )}
         {!parked && shown.length === 0 && (
@@ -232,9 +255,9 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
             <span className="text-sm text-muted">Open something from the dock.</span>
           </div>
         )}
-        {/* While it is stopped its windows stay as they were, out of sight; its settings are shown on their own. */}
-        {stack.filter((each) => !(parked && each === 'settings')).map((each) => (
-          <Window key={each} sandbox={sandbox} item={each} front={each === front} hidden={parked || minimized.includes(each)}
+        {/* Until it is running and answering, none of its windows is on the page: where each was is kept. */}
+        {!parked && stack.map((each) => (
+          <Window key={each} sandbox={sandbox} item={each} front={each === front} hidden={minimized.includes(each)}
             zoomed={zoomed.includes(each)} layer={shown.indexOf(each) + 1} area={area}
             edges={edges[each] ?? STILL} onPlace={(to) => setEdges((was) => ({ ...was, [each]: to }))}
             onFocus={() => { if (each !== front) choose(each); }}
@@ -392,6 +415,97 @@ function Dock({ front, open, hide, onChoose }: {
   );
 }
 
+/** What each step of starting says, and the daemon each window waits for. */
+const DAEMON_LABEL: Record<(typeof DAEMONS)[number], string> = { terminal: 'Terminal', browser: 'Browser', editor: 'Editor' };
+
+/**
+ * In place of the desktop while the sandbox is on its way up: what it is doing, step by step, and how long it
+ * has taken; or why it did not get there, with a way to try again. Its menu bar stays, so the way back does.
+ */
+function Starting({ sandbox, view, power, readiness, onSettings }: {
+  sandbox: SandboxEntity; view: Exclude<DeskView, 'stopped' | 'windows'>; power: Power; readiness: ReadyState & { retry: () => void };
+  onSettings: () => void;
+}) {
+  const now = useNow(1_000);
+  const started = sandbox.started_at ? Date.parse(sandbox.started_at) : NaN;
+  const took = Number.isNaN(started) ? null : duration(Math.max(0, now - started));
+  const machine = sandbox.saved_at ? 'Restoring its saved state' : 'Setting up its machine';
+  const failed = view === 'failed' || view === 'stalled';
+  const why = view === 'failed'
+    ? (power.error ? errorText(power.error) : sandbox.error) || 'Its machine could not be started.'
+    : 'Its machine is running, but its terminal, browser and editor did not answer.';
+  const steps: { label: string; state: 'done' | 'now' | 'next' | 'failed'; detail?: ReactNode }[] = [
+    {
+      label: machine,
+      state: view === 'starting' ? 'now' : view === 'failed' ? 'failed' : 'done',
+      detail: sandbox.saved_at && view === 'starting' ? 'Its files and its processes, as it was left' : undefined,
+    },
+    {
+      label: 'Connecting to its terminal, browser and editor',
+      state: view === 'connecting' ? 'now' : view === 'stalled' ? 'failed' : 'next',
+      detail: (view === 'connecting' || view === 'stalled') && Object.keys(readiness.daemons).length > 0 ? (
+        <span className="flex flex-wrap gap-x-3 gap-y-1">
+          {DAEMONS.map((each) => (
+            <span key={each} className="inline-flex items-center gap-1">
+              {readiness.daemons[each] ? <span className="text-good"><CheckIcon /></span> : <Spin size={12} />}
+              {DAEMON_LABEL[each]}
+            </span>
+          ))}
+        </span>
+      ) : undefined,
+    },
+  ];
+  return (
+    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
+      <section aria-label={failed ? 'The sandbox did not start' : 'Starting'} aria-busy={!failed}
+        className="flex w-full max-w-md flex-col gap-4 rounded-window border border-line bg-surface p-5 shadow-xs">
+        <div className="flex items-start gap-3">
+          <span className={`flex size-10 shrink-0 items-center justify-center rounded-window ${failed ? 'bg-bad/13 text-bad' : 'bg-accent text-on-accent'}`}>
+            {failed ? <AlertIcon /> : <SandboxIcon size={20} />}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 className="truncate text-base font-semibold tracking-tight">
+              {failed ? `${nameOf(sandbox)} didn’t start` : `Starting ${nameOf(sandbox)}…`}
+            </h2>
+            <p role="status" className="text-sm text-muted">
+              {failed ? 'Its windows open once it is running.' : view === 'starting' ? `${machine}…` : 'Connecting to its windows…'}
+              {!failed && took && <span className="font-mono text-[11px] tabular-nums"> · {took}</span>}
+            </p>
+          </div>
+        </div>
+        <ol aria-label="Steps" className="flex flex-col gap-2.5">
+          {steps.map((step) => (
+            <li key={step.label} data-step={step.state} className="flex items-start gap-2.5 text-sm">
+              <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                {step.state === 'done' && <span className="text-good"><CheckIcon /></span>}
+                {step.state === 'now' && <span className="text-accent"><Spin /></span>}
+                {step.state === 'next' && <span className="size-1.5 rounded-full bg-fg/25" />}
+                {step.state === 'failed' && <span className="text-bad"><AlertIcon /></span>}
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className={step.state === 'next' ? 'text-muted' : 'font-medium'}>{step.label}</span>
+                {step.detail && <span className="text-xs text-muted">{step.detail}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+        {failed && <Problem>{why}</Problem>}
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button kind="ghost" className="mr-auto" onClick={onSettings}><GearIcon />Settings</Button>
+          {/* The start may still be under way from this page: stopping it is always allowed. */}
+          <Button onClick={() => void power.stop()}><StopIcon />{failed ? 'Stop it' : 'Cancel'}</Button>
+          {failed && (
+            <Button kind="primary" busy={power.busy} disabled={power.busy}
+              onClick={() => { if (view === 'stalled') readiness.retry(); else void power.start(); }}>
+              Try again
+            </Button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 /** One of the sandbox's windows inside its page, or why it cannot be shown now. */
 function WindowArea({ sandbox, kind }: { sandbox: SandboxEntity; kind: Exclude<WindowKind, 'preview'> }) {
   const origin = windowOrigin(sandbox, kind);
@@ -402,7 +516,8 @@ function WindowArea({ sandbox, kind }: { sandbox: SandboxEntity; kind: Exclude<W
       </Stage>
     );
   }
-  // A window says for itself when its sandbox is not running, and stays mounted while it is out of sight.
+  // Mounted only once the sandbox answers; it stays mounted while it is out of sight, and says for itself when
+  // the connection drops.
   if (kind === 'terminal') return <TerminalPane sandbox={sandbox} embedded />;
   if (kind === 'browser') return <BrowserPane sandbox={sandbox} embedded />;
   return <EditorPane sandbox={sandbox} origin={origin} embedded />;
@@ -413,11 +528,16 @@ function WindowArea({ sandbox, kind }: { sandbox: SandboxEntity; kind: Exclude<W
  * entity says the same, and goes back to what it was when the request is refused.
  */
 function usePower(sandbox: SandboxEntity) {
-  const { run, busy, error } = useStrategy();
+  const { run, busy, error, clearError } = useStrategy();
   const [pending, setPending] = useState<SandboxEntity['desired_state'] | null>(null);
   useEffect(() => {
     if (pending && sandbox.desired_state === pending) setPending(null);
   }, [pending, sandbox.desired_state]);
+  // A refusal is about the start or stop it answered: once the sandbox has settled either way, it is past.
+  const settled = phaseOf(sandbox);
+  useEffect(() => {
+    if (settled === 'running' || settled === 'stopped') clearError();
+  }, [settled, clearError]);
   const set = async (to: SandboxEntity['desired_state']): Promise<boolean> => {
     setPending(to);
     const done = await run(to === 'running' ? SandboxStrategies.start(sandbox.entity_id) : SandboxStrategies.stop(sandbox.entity_id, {}));

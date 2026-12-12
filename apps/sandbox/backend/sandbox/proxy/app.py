@@ -4,6 +4,8 @@
     2. /__gc/session        the hand-off: the backend is asked, as the viewer; the answer is a ticket.
                             `{"renew": true}` is an open window carrying on: it starts nothing
     3. /__gc/enter          a ticket becomes a session cookie on this host
+       /__gc/ready          whether the machine's terminal, browser and editor answer yet, asked by the app page
+                            as the viewer (Read is enough); it starts nothing and is no use of the sandbox
     4. the credential       terminal, browser: a ticket in the WebSocket's subprotocols
                             editor, preview: the session cookie
                             mcp: the agent's own bearer token on every request, asked about at the backend
@@ -12,6 +14,7 @@
     6. the relay            to the machine's router, with the header that names the target"""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -19,7 +22,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import quote
 
-from aiohttp import ClientSession, ClientTimeout, DummyCookieJar, TCPConnector, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, TCPConnector, web
 from aiohttp.http import SERVER_SOFTWARE
 
 from sandbox import conf, keys
@@ -34,6 +37,7 @@ logger = logging.getLogger(__name__)
 SESSION_PATH = '/__gc/session'
 ENTER_PATH = '/__gc/enter'
 OK_PATH = '/__gc/ok'
+READY_PATH = '/__gc/ready'
 HEALTH_PATH = '/__gc/health'
 
 # A ticket rides in `Sec-WebSocket-Protocol` as `gc.ticket.<ticket>`, beside `gc`, which the proxy answers with.
@@ -56,6 +60,10 @@ AGENT_WITHHELD = frozenset({'authorization'})
 MAX_HEADER = 64 * 1024
 # A hand-off says one thing in its body; more than this is not read.
 HAND_OFF_BODY = 1024
+# The machine's daemons a sandbox's page needs before it shows its windows (image/PROTOCOL.md, `/__gc/health`).
+WINDOW_DAEMONS = ('terminal', 'browser', 'editor')
+# How long the router is given to say how its daemons are: it checks each on loopback.
+READY_TIMEOUT = 5
 
 
 @dataclass(frozen=True)
@@ -169,7 +177,9 @@ def _cors(request: web.Request, cfg: Config) -> Optional[dict]:
     return {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'}
 
 
-async def hand_off(request: web.Request, place: Place) -> web.Response:
+def _from_page(request: web.Request):
+    """A request the app's page sends with the viewer's token: `(cors, bearer)`, or the answer that turns it away
+    (a preflight is answered here too)."""
     cfg = request.app[CONFIG]
     cors = _cors(request, cfg)
     if cors is None:
@@ -184,6 +194,15 @@ async def hand_off(request: web.Request, place: Place) -> web.Response:
     kind, _, bearer = request.headers.get('Authorization', '').partition(' ')
     if kind.lower() != 'bearer' or not bearer.strip():
         return _json(401, {'code': 'unauthenticated', 'error': 'Sign in to open this sandbox.'}, cors)
+    return cors, bearer.strip()
+
+
+async def hand_off(request: web.Request, place: Place) -> web.Response:
+    cfg = request.app[CONFIG]
+    asked = _from_page(request)
+    if isinstance(asked, web.StreamResponse):
+        return asked
+    cors, bearer = asked
     # `{"renew": true}`: an open window carrying on by itself, which starts nothing.
     try:
         given = json.loads(await request.content.read(HAND_OFF_BODY) or b'{}')
@@ -193,7 +212,7 @@ async def hand_off(request: web.Request, place: Place) -> web.Response:
     sandbox_id = keys.entity_id(cfg.backend_id, place.local_id)
     try:
         admitted = await request.app[BACKEND].admit(
-            bearer.strip(), sandbox_id, place.window, place.port, renew=renew)
+            bearer, sandbox_id, place.window, place.port, renew=renew)
     except Refused as refused:
         logger.info("refused %s: %s %s", place.label, refused.status, refused.code)
         return _json(refused.status, {'code': refused.code, 'error': refused.message}, cors)
@@ -205,6 +224,58 @@ async def hand_off(request: web.Request, place: Place) -> web.Response:
     return _json(200, {
         'ticket': ticket, 'expires_in': tokens.TICKET_SECONDS, 'session_seconds': tokens.SESSION_SECONDS,
     }, cors)
+
+
+async def readiness(request: web.Request, place: Place) -> web.Response:
+    """Whether the sandbox's windows can be shown: `ready` once its machine's terminal, browser and editor all
+    answer; `starting` while it should be running and they do not yet (no machine yet, the router not answering,
+    a daemon still coming up); `stopped` or `gone` otherwise. Asked as the viewer, who needs only to see the
+    sandbox. It starts nothing, reaches the router's own health path and no daemon, and is no use of the sandbox."""
+    cfg = request.app[CONFIG]
+    asked = _from_page(request)
+    if isinstance(asked, web.StreamResponse):
+        return asked
+    cors, bearer = asked
+    sandbox_id = keys.entity_id(cfg.backend_id, place.local_id)
+    try:
+        entity = await request.app[BACKEND].see(bearer, sandbox_id)
+    except Refused as refused:
+        return _json(refused.status, {'code': refused.code, 'error': refused.message}, cors)
+    wanted = entity.get('desired_state') == 'running'
+    provider_name = str(entity.get('provider') or '')
+    machines = request.app[MACHINES]
+    try:
+        upstream = await machines.upstream(provider_name, place.local_id)
+    except NoMachine as none:
+        state = GONE if none.state == GONE else ('starting' if wanted else STOPPED)
+        return _json(200, {'state': state, 'daemons': {}}, cors)
+    except ProviderError as exc:
+        logger.info("%s: the provider could not say where the machine is: %s", place.label, exc)
+        return _json(200, {'state': 'starting' if wanted else STOPPED, 'daemons': {}}, cors)
+    daemons = await _daemons(request.app[HTTP], upstream)
+    if daemons is None:
+        # A machine just made may not answer for a moment; one that went away is asked of the provider again.
+        machines.forget(provider_name, place.local_id)
+        return _json(200, {'state': 'starting' if wanted else STOPPED, 'daemons': {}}, cors)
+    shown = {each: daemons.get(each) is True for each in WINDOW_DAEMONS}
+    state = ('ready' if all(shown.values()) else 'starting') if wanted else STOPPED
+    return _json(200, {'state': state, 'daemons': shown}, cors)
+
+
+async def _daemons(http: ClientSession, upstream: Upstream) -> Optional[dict]:
+    """What the machine's router says of its daemons, or None when it does not answer."""
+    try:
+        async with http.get(
+            f"{upstream.url.rstrip('/')}{HEALTH_PATH}", headers=dict(upstream.headers),
+            timeout=ClientTimeout(total=READY_TIMEOUT), allow_redirects=False,
+        ) as response:
+            if response.status != 200:
+                return None
+            body = await response.json(content_type=None)
+    except (ClientError, asyncio.TimeoutError, ValueError):
+        return None
+    found = body.get('daemons') if isinstance(body, dict) else None
+    return found if isinstance(found, dict) else None
 
 
 # Sessions.
@@ -424,6 +495,8 @@ async def handle(request: web.Request) -> web.StreamResponse:
         return await hand_off(request, place)
     if request.path == ENTER_PATH:
         return await enter(request, place)
+    if request.path == READY_PATH and place.port is None:
+        return await readiness(request, place)
     websocket = forward.is_websocket(request)
 
     if place.window in SOCKET_WINDOWS:

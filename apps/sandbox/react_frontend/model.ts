@@ -147,6 +147,31 @@ export function keptUntil(expires: number): string {
   return `Saved state kept until ${day(expires)}`;
 }
 
+/**
+ * What a sandbox's page shows in place of its desktop:
+ * - `stopped`: its settings, with how to start it (stopping and gone too)
+ * - `starting`: a loading view while its machine is made or restored
+ * - `connecting`: the same view while the provider says it is running and its terminal, browser and editor do
+ *   not answer yet
+ * - `failed`: why it did not start, with a way to try again
+ * - `stalled`: it is running and its windows did not answer in time, with a way to try again
+ * - `windows`: the desktop, its windows connected
+ * `ready` is whether its windows answered since it was last seen not running (or it was already running when
+ * the page opened); `stalled` whether the page gave up waiting for that; `failed` whether starting it failed.
+ */
+export type DeskView = 'stopped' | 'starting' | 'connecting' | 'failed' | 'stalled' | 'windows';
+
+export function deskView(phase: Phase, { ready, stalled, failed }: { ready: boolean; stalled: boolean; failed: boolean }): DeskView {
+  if (phase === 'stopped' || phase === 'stopping' || phase === 'gone') return 'stopped';
+  if (phase === 'starting') return failed ? 'failed' : 'starting';
+  if (ready) return 'windows';
+  return stalled ? 'stalled' : 'connecting';
+}
+
+/** Whether starting a sandbox has failed: the start the viewer asked for was refused, or the app says what is in the way. */
+export const startFailed = (sandbox: Pick<SandboxEntity, 'error' | 'observed_status'>, refused: boolean): boolean =>
+  refused || !!sandbox.error || sandbox.observed_status === 'error';
+
 /** What a sandbox on its way up is doing. Only one with saved state has a way it was left. */
 export const startingLine = (sandbox: Pick<SandboxEntity, 'saved_at'>): string =>
   sandbox.saved_at ? 'Starting as it was left' : 'Setting up its machine';

@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { StrategyError, useAuth, useEntity, useStrategyRequest, type StrategyRequest } from '@graphcore/react-kernel';
 
 import { SandboxStrategies } from './generated/strategies';
-import { phaseOf, windowOrigin, type Options, type SandboxEntity } from './model';
+import { phaseOf, windowOrigin, type Options, type Phase, type SandboxEntity } from './model';
 import {
   FrameLink, SocketLink, browserIO, openInNewTab, proxyPageOf, type FrameState, type Link, type LinkIO, type LinkState,
 } from './windows/link';
+import { ReadyCheck, type ReadyState } from './windows/readiness';
 
 /**
  * Runs strategies for a component: the kernel's `useStrategy`, without its banner. `run` resolves to the
@@ -300,4 +301,36 @@ export function useFrameLink(
   useWanted(link, wanted);
   const frame = useSyncExternalStore(link ? link.subscribe : never, link ? link.getFrame : () => NO_FRAME);
   return { link, frame };
+}
+
+const CHECKING: ReadyState = { phase: 'checking', daemons: {} };
+
+/**
+ * Whether a sandbox's windows can be shown (`ReadyCheck`). A sandbox already running when the page opens is
+ * taken as ready, so reopening one shows its windows at once and they connect as they always have. One whose
+ * machine was seen not running is ready again only once the machine says its terminal, browser and editor
+ * answer. A stop that was refused, or undone before the machine went, leaves it ready: nothing went away. A
+ * deployment that serves no windows has nothing to wait for.
+ */
+export function useReadiness(sandbox: SandboxEntity, phase: Phase): ReadyState & { ready: boolean; retry: () => void } {
+  const origin = windowOrigin(sandbox, 'terminal');
+  const io = usePageIO(true);
+  const [ready, setReady] = useState(() => phase === 'running');
+  const [tries, setTries] = useState(0);
+  if (ready && sandbox.observed_status !== 'running') setReady(false);
+  const waiting = phase === 'running' && !ready && !!origin;
+  const [check, setCheck] = useState<ReadyCheck | null>(null);
+  useEffect(() => {
+    if (!waiting || !origin) {
+      setCheck(null);
+      return undefined;
+    }
+    const made = new ReadyCheck(origin, browserIO(io));
+    const off = made.subscribe(() => { if (made.getState().phase === 'ready') setReady(true); });
+    setCheck(made);
+    made.start();
+    return () => { off(); made.dispose(); };
+  }, [waiting, origin, io, tries]);
+  const state = useSyncExternalStore(check ? check.subscribe : never, check ? check.getState : () => CHECKING);
+  return { ...state, ready: ready || (!origin && phase === 'running'), retry: () => setTries((was) => was + 1) };
 }

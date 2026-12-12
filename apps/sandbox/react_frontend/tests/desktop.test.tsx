@@ -13,7 +13,8 @@ vi.mock('../windows/FrameViews', () => ({ EditorPane: () => <div data-testid="ed
 
 import { SandboxView, fitted } from '../SandboxView';
 import { windowPath } from '../model';
-import { SANDBOX_ID, kernel, press, reset, router, sandbox, settle, show, stopped } from './kernel';
+import { READY_WITHIN } from '../windows/readiness';
+import { SANDBOX_ID, kernel, later, press, proxy, reset, router, sandbox, settle, show, stopped } from './kernel';
 
 afterEach(reset);
 
@@ -86,31 +87,45 @@ describe('the dock', () => {
     expect(screen.queryByTestId('terminal-pane')).toBeNull();
   });
 
-  it('starts a stopped sandbox from its settings, and brings its windows back as they were', async () => {
+  it('starts a stopped sandbox from its settings, and shows its windows only once it is running and they answer', async () => {
     kernel.put(stopped());
     router.search = '?w=terminal';
     await page();
 
     expect(shown()).toEqual([]);
 
+    const ready = proxy(200, { state: 'ready', daemons: { terminal: true, browser: true, editor: true } });
     await press(screen.getByRole('button', { name: 'Start' }));
 
     expect(kernel.sentOf('Start')).toEqual([{ strategy_name: 'Start', target_entity_id: SANDBOX_ID, param_config: {} }]);
+    expect(screen.getByRole('region', { name: 'Starting' })).toBeTruthy();
+    expect(shown()).toEqual([]);
+    expect(screen.queryByTestId('terminal-pane')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Dock' })).toBeNull();
+    expect(ready).not.toHaveBeenCalled();
+
+    await act(async () => { kernel.put(sandbox({ saved_at: null })); await settle(); });
+    await settle();
+
+    expect(ready.mock.calls[0][0]).toBe('https://terminal-sbx000000001.sbx.example/__gc/ready');
     expect(shown()).toEqual(['Terminal']);
     expect(screen.getByTestId('terminal-pane')).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Dock' })).toBeTruthy();
   });
 
-  it('keeps a running sandbox’s windows when it stops, out of sight, and shows them again when it starts', async () => {
+  it('takes a running sandbox’s windows off the page when it stops, and brings them back where they were once it answers again', async () => {
     kernel.put(sandbox());
     await page();
     await press(item('Browser'));
 
     await act(async () => { kernel.put(stopped()); await settle(); });
     expect(shown()).toEqual([]);
-    expect(screen.getByTestId('terminal-pane')).toBeTruthy();
+    expect(screen.queryByTestId('terminal-pane')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
 
+    proxy(200, { state: 'ready', daemons: { terminal: true, browser: true, editor: true } });
     await act(async () => { kernel.put(sandbox()); await settle(); });
+    await settle();
     expect(shown()).toEqual(['Terminal', 'Browser']);
   });
 
@@ -347,3 +362,194 @@ describe('a desktop that gets smaller', () => {
   });
 });
 
+
+describe('starting', () => {
+  const ALL = { terminal: true, browser: true, editor: true };
+  const loading = () => screen.queryByRole('region', { name: 'Starting' });
+  const failed = () => screen.queryByRole('region', { name: 'The sandbox did not start' });
+  const said = () => within(loading()!).getByRole('status').textContent;
+  const panes = () => [...document.querySelectorAll('[data-testid$="-pane"]')].map((each) => each.getAttribute('data-testid'));
+  const menu = () => screen.getByRole('banner', { name: 'Menu bar' }).textContent;
+  /** The sandbox as a save from the server says it is now. */
+  const becomes = async (entity: ReturnType<typeof sandbox>) => { await act(async () => { kernel.put(entity); await settle(); }); await settle(); };
+  /** The proxy's answer to the page's question, from now on. */
+  const answering = (state: string, daemons: Record<string, boolean> = {}) => proxy(200, { state, daemons });
+
+  it('shows a running sandbox’s windows at once when its page opens again, and asks nothing', async () => {
+    const asked = answering('starting');
+    kernel.put(sandbox());
+    router.search = '?w=browser';
+    await page();
+
+    expect(loading()).toBeNull();
+    expect(shown()).toEqual(['Browser']);
+    expect(panes()).toEqual(['browser-pane']);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('says how far a stopped sandbox has got from the click on Start, and mounts no window before it answers', async () => {
+    kernel.put(stopped());
+    const asked = answering('starting', { terminal: true, browser: false, editor: false });
+    await page();
+
+    await press(screen.getByRole('button', { name: 'Start' }));
+
+    expect(said()).toMatch(/^Restoring its saved state…/);
+    expect(within(loading()!).getAllByRole('listitem').map((each) => each.dataset.step)).toEqual(['now', 'next']);
+    expect(menu()).toContain('Starting');
+    expect(panes()).toEqual([]);
+    expect(screen.queryByRole('navigation', { name: 'Dock' })).toBeNull();
+
+    // Running at the provider, but its daemons are still coming up: still no window.
+    await becomes(sandbox({ saved_at: stopped().saved_at }));
+    expect(asked).toHaveBeenCalled();
+    expect(said()).toMatch(/^Connecting to its windows…/);
+    expect(within(loading()!).getAllByRole('listitem').map((each) => each.dataset.step)).toEqual(['done', 'now']);
+    expect(within(loading()!).getByText('Terminal')).toBeTruthy();
+    expect(panes()).toEqual([]);
+
+    // The next ask, a moment later, finds them all answering.
+    answering('ready', ALL);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+    await settle();
+
+    expect(loading()).toBeNull();
+    // The settings it was started from stay open, behind the terminal, as they always have.
+    expect(shown()).toEqual(['Settings', 'Terminal']);
+    expect(panes()).toEqual(['terminal-pane']);
+  });
+
+  it('opens the window a link names once the sandbox answers, whether it was stopped or starting when the link was opened', async () => {
+    kernel.put(stopped());
+    router.search = '?w=browser';
+    await page();
+    // Stopped: its settings, with the way to start it.
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+    expect(panes()).toEqual([]);
+
+    // Started by someone else, or by an agent: the link's window waits too.
+    await becomes(sandbox({ observed_status: 'stopped', saved_at: stopped().saved_at }));
+    expect(said()).toMatch(/^Restoring its saved state…/);
+    expect(panes()).toEqual([]);
+
+    answering('ready', ALL);
+    await becomes(sandbox());
+    expect(shown()).toEqual(['Browser']);
+    expect(router.search).toBe('?w=browser');
+  });
+
+  it('says a sandbox just created is setting up its machine', async () => {
+    kernel.put(sandbox({ observed_status: null, saved_at: null, started_at: new Date().toISOString() }));
+    router.search = '?w=terminal';
+    await page();
+
+    expect(said()).toMatch(/^Setting up its machine…/);
+    expect(panes()).toEqual([]);
+  });
+
+  it('shows the same in a second page on the same sandbox, started from the first', async () => {
+    kernel.put(stopped());
+    const asked = answering('ready', ALL);
+    await page();
+    await page();
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(2);
+
+    await press(screen.getAllByRole('button', { name: 'Start' })[0]);
+    // The other page has not asked for anything: it hears of the start from the sandbox itself.
+    await becomes(sandbox({ observed_status: 'stopped', saved_at: stopped().saved_at }));
+    expect(screen.getAllByRole('region', { name: 'Starting' })).toHaveLength(2);
+    expect(kernel.sentOf('Start')).toHaveLength(1);
+
+    await becomes(sandbox());
+    expect(screen.queryAllByRole('region', { name: 'Starting' })).toHaveLength(0);
+    expect(panes()).toEqual(['terminal-pane', 'terminal-pane']);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it('says why a start failed, and tries again from there', async () => {
+    kernel.put(stopped());
+    kernel.refuse('Start', 'transient', 'The provider has no room for another machine.');
+    await page();
+
+    await press(screen.getByRole('button', { name: 'Start' }));
+    // The app wants it running and tries again by itself; it says what is in the way.
+    await becomes(sandbox({ observed_status: 'stopped', saved_at: stopped().saved_at, error: 'The provider has no room for another machine' }));
+
+    expect(failed()).toBeTruthy();
+    expect(within(failed()!).getByRole('alert').textContent).toBe('The provider has no room for another machine.');
+    expect(panes()).toEqual([]);
+
+    kernel.answer('Start', {});
+    await press(within(failed()!).getByRole('button', { name: 'Try again' }));
+    expect(kernel.sentOf('Start')).toHaveLength(2);
+  });
+
+  it('stops a sandbox on its way up from the loading view', async () => {
+    kernel.put(sandbox({ observed_status: 'stopped', saved_at: stopped().saved_at }));
+    await page();
+
+    await press(within(loading()!).getByRole('button', { name: 'Cancel' }));
+
+    expect(kernel.sentOf('Stop')).toHaveLength(1);
+    expect(loading()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+  });
+
+  it('shows its settings while it starts, and goes back to how far it has got', async () => {
+    kernel.put(sandbox({ observed_status: 'stopped', saved_at: stopped().saved_at, ports: [3000] }));
+    await page();
+
+    await press(within(loading()!).getByRole('button', { name: 'Settings' }));
+    expect(screen.getByText(':3000')).toBeTruthy();
+    await press(screen.getByRole('button', { name: 'Show progress' }));
+
+    expect(said()).toMatch(/^Restoring its saved state…/);
+  });
+
+  it('says when a running sandbox’s windows do not answer in time, and asks again on Try again', async () => {
+    vi.useFakeTimers();
+    const asked = answering('starting', { terminal: true, browser: false, editor: true });
+    kernel.put(sandbox({ observed_status: 'stopped' }));
+    await page();
+    await becomes(sandbox());
+
+    await later(READY_WITHIN + 5_000);
+
+    expect(failed()).toBeTruthy();
+    expect(within(failed()!).getByRole('alert').textContent).toMatch(/did not answer/);
+    const before = asked.mock.calls.length;
+    await press(within(failed()!).getByRole('button', { name: 'Try again' }));
+    expect(asked.mock.calls.length).toBe(before + 1);
+    expect(loading()).toBeTruthy();
+  });
+
+  it('goes back to the stopped view when the sandbox stops under its windows, by a person or by itself', async () => {
+    kernel.put(sandbox());
+    await page();
+    expect(panes()).toEqual(['terminal-pane']);
+
+    // The idle rule, or another page, stops it.
+    await becomes(sandbox({ desired_state: 'stopped' }));
+    expect(panes()).toEqual([]);
+    expect(loading()).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('scratch');
+
+    await becomes(stopped());
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+    expect(panes()).toEqual([]);
+  });
+
+  it('keeps the windows of a sandbox whose stop was refused, without waiting for them again', async () => {
+    const asked = answering('ready', ALL);
+    kernel.put(sandbox());
+    kernel.refuse('Stop', 'conflict', 'An agent run is keeping it on.');
+    router.search = '?w=settings';
+    await page();
+
+    await press(within(win('Settings')).getByRole('button', { name: 'Stop' }));
+
+    expect(loading()).toBeNull();
+    expect(shown()).toEqual(['Settings']);
+    expect(asked).not.toHaveBeenCalled();
+  });
+});

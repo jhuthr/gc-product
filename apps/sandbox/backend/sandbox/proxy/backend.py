@@ -84,6 +84,10 @@ class Backend:
                     403, f"You can see this sandbox, but {doing} needs permission to change it.", 'forbidden')
         return Admitted(provider=str(entity.get('provider') or ''), name=str(entity.get('name') or ''))
 
+    async def see(self, bearer: str, sandbox_id: str) -> dict:
+        """The sandbox as the viewer reads it: `Refused` when they cannot see it. Starts nothing."""
+        return await self._read(bearer, sandbox_id)
+
     async def sign_in(self) -> Optional[dict]:
         """Where a client signs in for this deployment: the issuers, and the scopes to ask for, of the
         backend's own protected-resource metadata. None when it cannot be read."""

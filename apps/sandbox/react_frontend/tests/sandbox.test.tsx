@@ -24,6 +24,10 @@ const page = () => {
 };
 /** The word beside the sandbox's name. */
 const status = () => within(screen.getByRole('heading', { level: 2, name: 'scratch' }).parentElement!).getByRole('status').textContent;
+/** What the page shows while the sandbox is on its way up, in place of its settings and its windows. */
+const starting = () => screen.getByRole('region', { name: 'Starting' });
+/** Its settings, looked at while it starts. */
+const settingsWhileStarting = () => press(within(starting()).getByRole('button', { name: 'Settings' }));
 const windowButton = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label}`) }) as HTMLButtonElement;
 const field = (label: string, inside: HTMLElement = document.body) => within(inside).getByLabelText(label) as HTMLInputElement;
 const PREVIEW = '/sandbox/0123456789/sbx000000001/preview?port=3000';
@@ -109,6 +113,8 @@ describe('starting', () => {
     await press(button('Start'));
 
     expect(kernel.sentOf('Start')).toEqual([{ strategy_name: 'Start', target_entity_id: SANDBOX_ID, param_config: {} }]);
+    expect(within(starting()).getByRole('status').textContent).toMatch(/^Restoring its saved state…/);
+    await settingsWhileStarting();
     expect(status()).toBe('Starting');
   });
 
@@ -157,7 +163,7 @@ describe('opening a preview', () => {
 
     expect(kernel.sentOf('Start')).toEqual([{ strategy_name: 'Start', target_entity_id: SANDBOX_ID, param_config: {} }]);
     expect(kernel.host.open).not.toHaveBeenCalled();
-    expect(status()).toBe('Starting');
+    expect(starting()).toBeTruthy();
 
     await start.answer();
 
@@ -181,6 +187,7 @@ describe('opening a preview', () => {
   it('sends no second Start for a sandbox that is already starting', async () => {
     kernel.put(sandbox({ observed_status: 'stopped' }));
     await page();
+    await settingsWhileStarting();
     expect(status()).toBe('Starting');
 
     await press(windowButton(':3000'));

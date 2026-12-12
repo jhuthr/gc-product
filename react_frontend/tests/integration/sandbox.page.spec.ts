@@ -88,9 +88,12 @@ test('stopping and starting show at once, and settle when the machine has', asyn
 
   await slowly('restore', 5, async () => {
     await header.getByRole('button', { name: 'Start' }).click();
-    await expect(status(page)).toHaveText('Starting');
-    await expect(page.getByText('Starting as it was left')).toBeVisible();
-    await expect(status(page)).toHaveText('Running', { timeout: 30_000 });
+    // On its way up, the page says how far it has got in place of its settings and windows.
+    const starting = page.getByRole('region', { name: 'Starting' });
+    await expect(starting).toContainText('Restoring its saved state');
+    await expect(page.getByRole('banner', { name: 'Menu bar' })).toContainText('Starting');
+    await expect(starting).toHaveCount(0, { timeout: 30_000 });
+    await expect(status(page)).toHaveText('Running');
   });
   await expect(page.getByText(/Stops after|Stops in/)).toBeVisible();
 });
@@ -124,11 +127,16 @@ test('a provider that fails is shown on the page, retried, and cleared', async (
   // More failures than a start is tried: the executor tries a strategy that meets an outage up to six times,
   // so it is refused, and the reconciler's next tries meet the outage too, which the page shows.
   fakeCloud("cloud.fail('restore', times=8, message='The provider did not answer')");
-  await start(page, id);
-  await expect(page.getByText('Something is in the way')).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText(/This is tried again every 30 seconds/)).toBeVisible();
+  // The start is refused only after the executor's tries; the page says what is in the way before then.
+  const started = start(page, id);
+  // While it is not up, the page says why it did not start, in place of its settings and windows.
+  const failed = page.getByRole('region', { name: 'The sandbox did not start' });
+  await expect(failed.getByRole('alert')).toContainText('The provider did not answer', { timeout: 45_000 });
+  await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
 
-  await expect(status(page)).toHaveText('Running', { timeout: 100_000 });
+  await started;
+  await expect(failed).toHaveCount(0, { timeout: 100_000 });
+  await expect(status(page)).toHaveText('Running');
   await expect(page.getByText('Something is in the way')).toHaveCount(0);
 });
 

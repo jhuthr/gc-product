@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ago, boundsProblem, duration, environmentLine, environmentName, expiresSoon, expiryLine, firstLine, holds, idleLine, isScript,
+  ago, boundsProblem, deskView, duration, environmentLine, environmentName, expiresSoon, expiryLine, firstLine, holds, idleLine, isScript,
   minutes, nameOf, newestFirst, nextShell, parseHosts, parsePorts, phaseOf, placeOfLabel, plainLog, routeIdOf, runLabel, runState,
-  runTook, safeNext, secretNameProblem, secretValueProblem, setupFailure, shellsShown, setupSize, setupState, sizeLine, summaryLine, tabLabel, tabsOf, typedAddress,
+  runTook, safeNext, secretNameProblem, startFailed, secretValueProblem, setupFailure, shellsShown, setupSize, setupState, sizeLine, summaryLine, tabLabel, tabsOf, typedAddress,
   typedPath, windowOrigin, windowPath, type RunEntity, type SandboxEntity,
 } from '../model';
 
@@ -23,6 +23,35 @@ const sandbox = (fields: Partial<SandboxEntity> = {}): SandboxEntity => ({
 const run = (fields: Partial<RunEntity> = {}): RunEntity => ({
   entity_id: 'gc://0123456789/run000000001', command: 'npm test', cwd: null, hold: false, sandbox_id: ID,
   started_at: iso(5), exit_code: null, ended_at: null, ...fields,
+});
+
+describe('what a sandbox’s page shows in place of its desktop', () => {
+  const quiet = { ready: false, stalled: false, failed: false };
+  it.each([
+    // A sandbox at rest, or on its way down, shows its settings whatever the windows were doing.
+    ['stopped', quiet, 'stopped'],
+    ['stopping', { ...quiet, ready: true }, 'stopped'],
+    ['gone', { ...quiet, failed: true }, 'stopped'],
+    // On its way up, how far it has got; never its windows, even ones that answered before it stopped.
+    ['starting', quiet, 'starting'],
+    ['starting', { ...quiet, ready: true }, 'starting'],
+    ['starting', { ...quiet, failed: true }, 'failed'],
+    // Running at the provider, its windows only once they answer.
+    ['running', quiet, 'connecting'],
+    ['running', { ...quiet, stalled: true }, 'stalled'],
+    ['running', { ...quiet, ready: true }, 'windows'],
+    // A failure to start that the sandbox got past says nothing more.
+    ['running', { ...quiet, ready: true, failed: true }, 'windows'],
+  ] as const)('%s, %o: %s', (phase, given, view) => {
+    expect(deskView(phase, given)).toBe(view);
+  });
+
+  it('counts a start as failed when it was refused, or the app says what is in the way', () => {
+    expect(startFailed(sandbox(), false)).toBe(false);
+    expect(startFailed(sandbox(), true)).toBe(true);
+    expect(startFailed(sandbox({ error: 'The provider has no room' }), false)).toBe(true);
+    expect(startFailed(sandbox({ observed_status: 'error' }), false)).toBe(true);
+  });
 });
 
 describe('a sandbox’s phase', () => {

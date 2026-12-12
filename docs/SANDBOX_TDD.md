@@ -1078,6 +1078,17 @@ Then, for a sandbox that should be running and has a machine, the pass reads
   `Observe`. It answers `{ticket, expires_in: 30, session_seconds: 3600}` or
   the refusal. `{"renew": true}` renews a running sandbox's session without
   starting it.
+- **Readiness.** `POST /__gc/ready` on a terminal, browser or editor host,
+  from a web origin with the viewer's bearer token, asks whether the
+  sandbox's windows can be shown. The proxy reads the sandbox as the viewer
+  (Read is enough; it runs no strategy), finds the machine as it does for a
+  request and asks the router's `GET /__gc/health`, with no target. It
+  answers `{state, daemons}`: `ready` once the terminal, browser and editor
+  daemons all answer (Docker is not waited for), `starting` while the sandbox
+  should be running and they do not (no machine yet, the router not
+  answering, a daemon still coming up), else `stopped` or `gone`. It starts
+  nothing and is no use of the sandbox: the router's health path stamps no
+  activity.
 - **Tickets** are HMAC-signed with a key derived from `SECRET_KEY`, name the
   host and the viewer, last 30 seconds and are used once.
 - **Frames** (editor, preview) enter at `/__gc/enter?ticket=&next=`, which
@@ -1105,7 +1116,19 @@ Then, for a sandbox that should be running and has a machine, the pass reads
   no buffering, and replaces the app's framing headers with
   `frame-ancestors` for the deployment's web origins.
 - The sandbox page shows its terminal, browser and editor inside the page,
-  through the same proxy. Their "Open in a new window", and a preview link,
+  through the same proxy. A stopped sandbox shows only its settings. One on
+  its way up (Start pressed here or anywhere, a link to one of its windows,
+  an agent) shows a loading view in place of its desktop: restoring its saved
+  state or setting up its machine, then connecting to its windows, with how
+  long it has taken, Cancel, and its settings a click away. None of its
+  windows is mounted, or connects, until it is running and `/__gc/ready` says
+  they answer; the page asks a quarter second after it is running, doubling
+  to every three seconds, for 90 seconds at most, and then says they did not
+  answer, with Try again. A start that fails shows why, with Try again and
+  Stop. A sandbox already running when its page opens shows its windows at
+  once, asking nothing, and a refused stop keeps them. Stopping, by anyone or
+  by the idle rule, takes the windows off the page and shows the settings;
+  where each window was is kept for when it comes back. Their "Open in a new window", and a preview link,
   raise an `open` intent with the window's address (a stopped sandbox is
   started first for a preview). On its own the window opens as a page;
   inside a host such as a workspace, the host decides. The page and a window
