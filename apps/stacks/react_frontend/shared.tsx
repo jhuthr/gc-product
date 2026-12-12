@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { StrategyError, useStrategy, webPath, useHost, type Entity } from '@graphcore/react-kernel';
 
 /** A group or section label: the technical voice, for structure only (docs/APP_STYLING.md, Type). */
@@ -160,17 +160,40 @@ export function Menu({ label, icon, items, align = 'end', className = '' }: {
   );
 }
 
+/**
+ * A dialog is its own backdrop. A click dismisses only when the press began on the backdrop too, so a drag
+ * from a text box out past the edge keeps it open, as does any selection inside it. Mirrors the kernel's
+ * `useBackdropDismiss`; use that one once the pinned kernel release ships it.
+ */
+function useBackdropDismiss(onClose: () => void) {
+  const began = useRef(false);
+  return {
+    onMouseDown(event: ReactMouseEvent<HTMLElement>) {
+      began.current = event.target === event.currentTarget;
+    },
+    onClick(event: ReactMouseEvent<HTMLElement>) {
+      const pressed = began.current;
+      began.current = false;
+      if (!pressed || event.target !== event.currentTarget) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+      onClose();
+    },
+  };
+}
+
 /** A modal dialog: Escape or the X closes it, and focus stays inside while it is open. */
 export function Modal({ title, onClose, children, width = 'max-w-lg' }: { title: string; onClose: () => void; children: ReactNode; width?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const backdrop = useBackdropDismiss(onClose);
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal?.();
   }, []);
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      {...backdrop}
       className={`stacks-app m-auto w-[calc(100%-2rem)] ${width} rounded-window border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30`}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <h2 id={id} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>

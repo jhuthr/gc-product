@@ -64,3 +64,25 @@ describe('a dialog', () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 });
+
+describe('a dialog’s backdrop', () => {
+  const open = () => {
+    let closed = 0;
+    render(<Modal title="T" onClose={() => { closed += 1; }}><input aria-label="Note" /></Modal>);
+    return { dialog: document.querySelector('dialog')!, field: screen.getByLabelText('Note'), closed: () => closed };
+  };
+
+  it('closes on a plain click of the backdrop', () => {
+    const { dialog, closed } = open();
+    fireEvent.mouseDown(dialog);
+    fireEvent.click(dialog);
+    expect(closed()).toBe(1);
+  });
+
+  it('stays open when a press inside ends on the backdrop', () => {
+    const { dialog, field, closed } = open();
+    fireEvent.mouseDown(field);
+    fireEvent.click(dialog);
+    expect(closed()).toBe(0);
+  });
+});
