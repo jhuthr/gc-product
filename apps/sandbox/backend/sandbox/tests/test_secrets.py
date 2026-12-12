@@ -144,12 +144,21 @@ class SecretTests(SandboxTestCase):
     async def test_a_name_must_be_an_environment_variable_the_sandbox_does_not_use_itself(self):
         carl = await self.create_user('carl')
 
-        for wrong in ('1TOKEN', 'has-dash', 'has space', '', 'PATH', 'HOME', 'IS_SANDBOX', 'gcs_abc', 'LD_PRELOAD',
-                      'NODE_EXTRA_CA_CERTS', 'X' * 129):
+        for wrong in ('1TOKEN', 'has-dash', 'has space', '', 'PATH', 'HOME', 'IS_SANDBOX', 'gcs_abc', 'gcs_x', 'LD_PRELOAD',
+                      'GC_x', 'GC_RUN_ID', 'NODE_EXTRA_CA_CERTS', 'DAYTONA_SANDBOX_ID', 'DAYTONA_OTEL_ENDPOINT', 'X' * 129):
             with self.assertRaises(InvalidRequest, msg=wrong):
                 await self.set_secret(carl, wrong, 'x', ['api.github.com'])
 
         self.assertEqual(await self.every_secret(), [])
+
+    async def test_the_daytona_keys_the_app_reads_can_be_secrets(self):
+        carl = await self.create_user('carl')
+
+        for name in ('DAYTONA_API_KEY', 'DAYTONA_TEST_API_KEY'):
+            await self.set_secret(carl, name, 'dtn_key', ['api.daytona.com'])
+
+        self.assertEqual(sorted(secret.name for secret in await self.every_secret()),
+                         ['DAYTONA_API_KEY', 'DAYTONA_TEST_API_KEY'])
 
     async def test_a_provider_that_is_not_configured_is_refused(self):
         carl = await self.create_user('carl')

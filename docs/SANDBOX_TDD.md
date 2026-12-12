@@ -862,7 +862,12 @@ def configure(policy):
 - `SetSecret` declares `value` in `transient_params`. A name is an
   environment variable's (`[A-Za-z_][A-Za-z0-9_]*`); names the machine needs
   (`PATH`, `HOME`, `IS_SANDBOX`, `SSL_CERT_FILE` and others, and anything
-  starting `gcs_`, `GC_`, `LD_` or `DAYTONA_`) are refused. Setting a name
+  starting `gcs_`, `GC_`, `LD_` or `DAYTONA_`) are refused, except
+  `DAYTONA_API_KEY` and `DAYTONA_TEST_API_KEY`: the app reads those itself,
+  so a sandbox can run it against real Daytona (send them to
+  `api.daytona.com`), and nothing on a machine does (Daytona injects other
+  `DAYTONA_` names, and the provider stores a secret as
+  `gcs_<owner>__<NAME>`, never as `NAME`). Setting a name
   again replaces its value and hosts.
 - `DeleteEntity` on a run whose command is still going: the next pass stops
   the command.

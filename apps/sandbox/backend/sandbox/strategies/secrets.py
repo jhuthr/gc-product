@@ -20,10 +20,14 @@ _RESERVED = frozenset({
     'NODE_EXTRA_CA_CERTS', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE',
 })
 _RESERVED_PREFIXES = ('gcs_', 'GC_', 'LD_', 'DAYTONA_')
+# The Daytona keys this app reads itself (DAYTONA_API_KEY, and the live tests' DAYTONA_TEST_API_KEY), so a sandbox
+# can run it against real Daytona. Nothing on a machine reads them: Daytona injects other DAYTONA_ names, and a
+# secret reaches the provider only as gcs_<owner>__<NAME>, never as NAME.
+_ALLOWED = frozenset({'DAYTONA_API_KEY', 'DAYTONA_TEST_API_KEY'})
 
 
 def _name(name: str) -> str:
-    if name in _RESERVED or name.startswith(_RESERVED_PREFIXES):
+    if name not in _ALLOWED and (name in _RESERVED or name.startswith(_RESERVED_PREFIXES)):
         raise InvalidRequest(f"{name} is a name the sandbox itself uses")
     return name
 

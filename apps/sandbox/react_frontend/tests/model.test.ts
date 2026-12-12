@@ -218,6 +218,14 @@ describe('what a person types', () => {
     expect(secretNameProblem('2FA')).toMatch(/letters, digits and underscores/);
     expect(secretNameProblem('PATH')).toBe('PATH is a name the sandbox itself uses.');
     expect(secretNameProblem('GC_RUN_ID')).toBe('GC_RUN_ID is a name the sandbox itself uses.');
+    for (const name of ['LD_PRELOAD', 'GC_x', 'gcs_x', 'DAYTONA_SANDBOX_ID', 'DAYTONA_OTEL_ENDPOINT']) {
+      expect(secretNameProblem(name)).toBe(`${name} is a name the sandbox itself uses.`);
+    }
+  });
+
+  it('takes the Daytona keys the app reads as secret names', () => {
+    expect(secretNameProblem('DAYTONA_API_KEY')).toBeNull();
+    expect(secretNameProblem('DAYTONA_TEST_API_KEY')).toBeNull();
   });
 
   it('takes a secret’s value without the spaces around it, and refuses one with a space or line break inside', () => {

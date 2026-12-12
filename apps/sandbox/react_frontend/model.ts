@@ -440,11 +440,14 @@ const RESERVED_NAMES = [
   'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE',
 ];
 const RESERVED_PREFIXES = ['gcs_', 'GC_', 'LD_', 'DAYTONA_'];
+// The Daytona keys the app reads itself, so a sandbox can run it against real Daytona (as the backend allows).
+const ALLOWED_NAMES = ['DAYTONA_API_KEY', 'DAYTONA_TEST_API_KEY'];
 
 /** Why a secret cannot have this name; null when it can. */
 export function secretNameProblem(name: string): string | null {
   if (!name) return 'Name it as the environment variable your tools read, such as GH_TOKEN.';
   if (!SECRET_NAME.test(name)) return 'Use letters, digits and underscores, starting with a letter or an underscore.';
+  if (ALLOWED_NAMES.includes(name)) return null;
   if (RESERVED_NAMES.includes(name) || RESERVED_PREFIXES.some((prefix) => name.startsWith(prefix))) {
     return `${name} is a name the sandbox itself uses.`;
   }
