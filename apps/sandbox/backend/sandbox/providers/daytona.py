@@ -157,7 +157,12 @@ class DaytonaProvider(SandboxProvider):
 
     def __init__(self, api_key: Optional[str], settings: Mapping):
         super().__init__(api_key, settings)
+        # Where machines are made and found: one region or a group of them (`us`). Daytona places a machine in the
+        # group's region that fits, and a lookup by a group finds machines in every region inside it.
         self.region = str(self.settings.get('region') or DEFAULT_REGION)
+        # Where an image is built: one concrete region, which Daytona demands (a group is "too broad for an image").
+        # A machine can be made from an image in any region, so this does not decide where machines run.
+        self.image_region = str(self.settings.get('image_region') or self.region)
         # The SDK's client belongs to the event loop it was made on, and a worker runs each task on a new one.
         self._clients: 'weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, AsyncDaytona]' = weakref.WeakKeyDictionary()
 
@@ -387,7 +392,7 @@ class DaytonaProvider(SandboxProvider):
         a name once: the same content again is the image there is, other content under it is refused."""
         with _Calls(f'Building the image {name}'):
             v2 = self._v2()
-            image = await v2.images.build_from_context(context, dockerfile=dockerfile, name=name, region=self.region)
+            image = await v2.images.build_from_context(context, dockerfile=dockerfile, name=name, region=self.image_region)
             if on_log is not None and image.status != 'ready':
                 try:
                     # With no `on_event` the SDK writes its own state events into the log.

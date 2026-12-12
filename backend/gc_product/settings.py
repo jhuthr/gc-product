@@ -271,8 +271,16 @@ DAYTONA_API_KEY = os.environ.get('DAYTONA_API_KEY', '')
 # `fake` rents nothing: it keeps its machines in a file. SANDBOX_FAKE_CONTAINER names a running local container
 # of the base image (apps/sandbox/image/README.md); the provider then runs commands and windows in it.
 _PROVIDER_SETTINGS = {
-    # One region, not a group of them (`us`): a machine boots where its image is, and an image is in one region.
-    'daytona': {'region': 'us-east-ash-1'},
+    # `region`: where machines are made and looked up: a region or a group of them (`us`, the default: Daytona
+    # places a machine in the group's region that fits). SANDBOX_DAYTONA_REGION overrides it (`daytona region list`).
+    # `image_region`: where the machine image is built, one concrete region (Daytona refuses a group for an image).
+    # A machine can be made from an image in any region, and images are found by name wherever they are, so the
+    # default is where the project's images already are. SANDBOX_DAYTONA_IMAGE_REGION overrides it.
+    # See "Regions" in apps/sandbox/image/README.md.
+    'daytona': {
+        'region': os.environ.get('SANDBOX_DAYTONA_REGION', '').strip() or 'us',
+        'image_region': os.environ.get('SANDBOX_DAYTONA_IMAGE_REGION', '').strip() or 'us-east-ash-1',
+    },
     'fake': {'container': os.environ['SANDBOX_FAKE_CONTAINER']} if os.environ.get('SANDBOX_FAKE_CONTAINER') else {},
 }
 # A name the app does not ship fails the app's system check.

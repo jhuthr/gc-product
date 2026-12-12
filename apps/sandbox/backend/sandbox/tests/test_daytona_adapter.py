@@ -579,8 +579,35 @@ class ClientTests(AsyncTestCase):
         self.assertEqual((DaytonaProvider('key', {}).region, DaytonaProvider('key', {'region': 'eu'}).region),
                          ('us', 'eu'))
 
+    async def test_the_image_region_is_the_region_unless_the_settings_name_another(self):
+        self.assertEqual(
+            (DaytonaProvider('key', {'region': 'us-east-ash-1'}).image_region,
+             DaytonaProvider('key', {'region': 'us', 'image_region': 'us-east-iad-2'}).image_region,
+             DaytonaProvider('key', {'region': 'us', 'image_region': ''}).image_region),
+            ('us-east-ash-1', 'us-east-iad-2', 'us'))
+
 
 class ImageTests(DaytonaCase):
+    async def test_machines_are_made_found_and_restored_by_the_group_and_images_are_built_in_one_region(self):
+        self.provider = DaytonaProvider('key', {'region': 'us', 'image_region': 'us-east-ash-1'})
+        self.provider._v2 = lambda: self.v2
+        self.v2.create.side_effect = lambda *args, **request: self.has(a_sandbox())
+        self.v2.images.build_from_context = AsyncMock(return_value=SimpleNamespace(id='img_1', status='ready'))
+        self.v2.images.get = AsyncMock(return_value=SimpleNamespace(id='img_1', status='ready', error=None))
+
+        await self.provider.create(SPEC, KEY)
+        other = 'gc-8dgz5jc2fy-aaaaaaaaaaaa'
+        self.v2.create_from_snapshot.side_effect = lambda *args, **request: self.has(a_sandbox('sbx_2', name=other))
+        await self.provider.restore(Snapshot(id='snap_1', key=other, name=f'{other}-20260101000000',
+                                             created_at=datetime.now(timezone.utc)), other)
+        await self.provider.find(KEY)
+        await self.provider.build_image('/context', 'Dockerfile', 'gc-sandbox-standard-0123456789ab')
+
+        self.assertEqual(self.v2.create.await_args.kwargs['region'], 'us')
+        self.assertEqual(self.v2.create_from_snapshot.await_args.kwargs['region'], 'us')
+        self.assertEqual({call.kwargs['region'] for call in self.v2.find_by_name.await_args_list}, {'us'})
+        self.assertEqual(self.v2.images.build_from_context.await_args.kwargs['region'], 'us-east-ash-1')
+
     async def test_an_image_is_looked_up_by_name(self):
         self.v2.images.get = AsyncMock(return_value=SimpleNamespace(status='ready'))
 

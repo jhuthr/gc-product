@@ -37,7 +37,7 @@ from sandbox.tests.support import SandboxTestCase
 
 KEY = os.environ.get('DAYTONA_TEST_API_KEY')
 IMAGE = os.environ.get('DAYTONA_TEST_IMAGE', 'gc-sandbox-base-6')
-REGION = os.environ.get('DAYTONA_TEST_REGION', 'us-east-ash-1')
+REGION = os.environ.get('DAYTONA_TEST_REGION') or os.environ.get('SANDBOX_DAYTONA_REGION') or 'us'
 SPEC = MachineSpec(image=IMAGE, vcpu=2, memory_gib=1, disk_gib=10)
 ROUTER_PORT = 7780
 

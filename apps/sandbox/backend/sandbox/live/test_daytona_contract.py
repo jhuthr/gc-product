@@ -11,7 +11,7 @@ from sandbox.tests.support import AsyncTestCase
 
 KEY = os.environ.get('DAYTONA_TEST_API_KEY')
 IMAGE = os.environ.get('DAYTONA_TEST_IMAGE', 'gc-sandbox-base-6')
-REGION = os.environ.get('DAYTONA_TEST_REGION', 'us-east-ash-1')
+REGION = os.environ.get('DAYTONA_TEST_REGION') or os.environ.get('SANDBOX_DAYTONA_REGION') or 'us'
 
 
 @skipUnless(KEY, 'DAYTONA_TEST_API_KEY is not set')

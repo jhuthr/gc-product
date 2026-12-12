@@ -660,7 +660,8 @@ class SecretModel(EntityModel):
 
 ```python
 SANDBOX_PROVIDERS = {
-    'daytona': {'region': 'us-east-ash-1'},       # key in DAYTONA_API_KEY: a project deployments may share
+    'daytona': {'region': 'us',                    # SANDBOX_DAYTONA_REGION: a region or a group; key in DAYTONA_API_KEY: a project deployments may share
+                'image_region': 'us-east-ash-1'},  # SANDBOX_DAYTONA_IMAGE_REGION: one concrete region
 }
 SANDBOX_IMAGES = {
     'standard': {'build': 'standard'},             # apps/sandbox/image/standard, by its content's name
@@ -707,8 +708,14 @@ SANDBOX_PREVIEW_DOMAIN = 'sbx.example.dev'         # required once an image is c
   unknown name, and its schema lists the configured names as an `enum`, so
   the web client and agent tools offer exactly those, and nobody names an
   image at the provider directly.
-- A provider builds an image in one region and creates machines where the
-  image is, so `region` is one region (`us-east-ash-1`), never a group.
+- `region` is where machines are made and found, a region or a group of them
+  (`us`, the default: Daytona places a machine in a region of the group that
+  fits, and a lookup by the group finds machines in all of them). `image_region`
+  is where an image is built: one concrete region, because Daytona refuses a
+  group for an image, and machines can be made from an image in any region.
+  gc's settings take them from `SANDBOX_DAYTONA_REGION` and
+  `SANDBOX_DAYTONA_IMAGE_REGION`. Changing them is not a migration
+  (apps/sandbox/image/README.md, "Regions").
 - `ports` lists app ports (a dev server on 3000, say), at most 20, sorted and
   without repeats. The machine's own ports (22, 2280, 2281, 7780–7783, 9222,
   22220) are refused. The proxy serves a preview only for a listed port,
@@ -1425,7 +1432,7 @@ graphcore api execute-strategy --await-response --target-entity-id <sandbox id> 
 
 ### T. Measured on Daytona v2
 
-Measured 2026-11-24 and 2026-11-29/30 in `us-east-ash-1`, from a laptop on
+Measured 2026-11-24 and 2026-11-29/30 in `us-east-ash-1` (before `region` became the group `us`), from a laptop on
 the US east coast, with the smallest machine and the base image.
 
 | Operation | Time |

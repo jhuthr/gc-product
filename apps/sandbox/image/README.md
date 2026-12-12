@@ -63,9 +63,61 @@ Daytona). What a provider's builder takes shapes the Dockerfiles here:
   --mount`, `COPY --link`).
 - **A name is built once.** A changed image has a new name, so it is a new
   build; old images stay in the project until deleted by hand.
-- **One region.** On Daytona an image is in one region, and a group of regions
-  (`us`) is refused: set the provider's `region` to the region itself
-  (`us-east-ash-1`). Machines are then created where the image is.
+- **Built in one concrete region.** An image is built in one region, and
+  Daytona refuses a group of regions (`us`) for it ("too broad for an image").
+  The provider's `image_region` (`SANDBOX_DAYTONA_IMAGE_REGION`, default
+  `us-east-ash-1`) is where `build_image` builds. It does not decide where
+  machines run: measured on Daytona, a machine is made from an image in any
+  region. An image's name belongs to the project, not a region (the same name
+  again in another region is refused), and `image_status` finds it by name
+  wherever it is.
+
+### Regions
+
+Two settings, both in `gc_product/settings.py`:
+
+| Setting | Env var | Default | Used for |
+|---|---|---|---|
+| `region` | `SANDBOX_DAYTONA_REGION` | `us` | Creating and restoring machines, and finding a sandbox's machine by name. A region or a group (`daytona region list`). |
+| `image_region` | `SANDBOX_DAYTONA_IMAGE_REGION` | `us-east-ash-1` | Building the image (`sandbox_image`). One concrete region. |
+
+Measured on Daytona (`/regions`, 2026-12-12):
+
+- `us` is a group: `us` > `us-east` > `us-east-ash-1`, `us-east-bos-1`,
+  `us-east-iad-1`, `us-east-iad-2`. There is no other US region, so `us` places
+  a machine in one of those. In eight creates with `us` all but one landed in
+  `us-east-ash-1`; Daytona, not the app, chooses.
+- A lookup by name with `us` (or `us-east`) finds a machine in any region inside
+  the group; a lookup with a concrete region finds only machines there. The app
+  looks up with `region`, so a group is the safe setting.
+- A snapshot is bound to the CPU model it was taken on: restoring it with a
+  concrete region that does not offer that CPU is refused (`ConflictError`,
+  "cannot be restored in region ..."). With `us` Daytona restores it in a region
+  that does (an `us-east-iad-2` snapshot came back in `us-east-iad-2`, an
+  `us-east-ash-1` one in `us-east-ash-1`). The app saves state by snapshotting
+  and deleting a machine and restores by a new machine from the snapshot, so
+  this is its stop and start.
+- A group is placed by Daytona, so which concrete region a machine runs in (and
+  what it costs there) is Daytona's to say: read it from a machine's id, which
+  ends with its region (`sbx_...-us-east-ash-1`).
+
+### Changing the region
+
+Changing `SANDBOX_DAYTONA_REGION` moves what the deployment makes from then on:
+new machines and restores. Look-ups follow it, so:
+
+- From a concrete region to a group that contains it (`us-east-ash-1` to
+  `us`), nothing is orphaned: the group finds the machines and saved state that
+  are already there.
+- To a concrete region, or to a region that does not contain the old one,
+  machines left in the old one are not found: their sandbox shows as stopped (it
+  has saved state) or gone, and the machine runs until its 24 hour lifetime
+  ends. Saved state restores only where Daytona has the CPU it was taken on. A
+  failed restore is not replaced by a fresh machine: the sandbox keeps its
+  error and the next pass tries again.
+- Images need nothing: `sandbox_image --ensure` finds the image by name in the
+  project, in whatever region, and machines start from it anywhere.
+- Old images and snapshots stay in the project until deleted by hand.
 
 ## Test
 

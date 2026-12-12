@@ -94,3 +94,43 @@ class SettingsTests(SimpleTestCase):
     def test_a_provider_key_comes_from_settings(self):
         with override_settings(DAYTONA_API_KEY='k'):
             self.assertEqual(conf.provider_key('daytona'), 'k')
+
+
+class DaytonaRegionSettingTests(SimpleTestCase):
+    """`SANDBOX_DAYTONA_REGION` (default the group `us`) is where Daytona machines are made and found;
+    `SANDBOX_DAYTONA_IMAGE_REGION` (default us-east-ash-1) is the concrete region the image is built in."""
+
+    @staticmethod
+    def daytona(**env) -> dict:
+        import importlib.util
+        import os
+        from unittest.mock import patch
+
+        import gc_product.settings as installed
+
+        spec = importlib.util.spec_from_file_location('gc_product_settings_copy', installed.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, {'SANDBOX_PROVIDER': 'daytona', **env}):
+            for name in ('SANDBOX_DAYTONA_REGION', 'SANDBOX_DAYTONA_IMAGE_REGION'):
+                if name not in env:
+                    os.environ.pop(name, None)
+            spec.loader.exec_module(module)
+        return module.SANDBOX_PROVIDERS['daytona']
+
+    def test_the_defaults_are_the_group_us_for_machines_and_us_east_ash_1_for_the_image(self):
+        self.assertEqual(self.daytona(), {'region': 'us', 'image_region': 'us-east-ash-1'})
+
+    def test_a_blank_value_is_the_default(self):
+        self.assertEqual(self.daytona(SANDBOX_DAYTONA_REGION='  ', SANDBOX_DAYTONA_IMAGE_REGION=''),
+                         {'region': 'us', 'image_region': 'us-east-ash-1'})
+
+    def test_the_environment_names_each_region(self):
+        self.assertEqual(
+            self.daytona(SANDBOX_DAYTONA_REGION=' eu ', SANDBOX_DAYTONA_IMAGE_REGION='us-east-iad-2'),
+            {'region': 'eu', 'image_region': 'us-east-iad-2'})
+
+    def test_the_provider_takes_both_from_its_settings(self):
+        from sandbox.providers.daytona import DaytonaProvider
+
+        provider = DaytonaProvider('key', self.daytona(SANDBOX_DAYTONA_IMAGE_REGION='us-east-iad-2'))
+        self.assertEqual((provider.region, provider.image_region), ('us', 'us-east-iad-2'))

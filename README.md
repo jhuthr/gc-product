@@ -115,6 +115,10 @@ share a project: each deletes only what it made itself and no sandbox owns any
 more. The deployment's settings name the images a sandbox can run
 (`SANDBOX_IMAGES`) and the sizes it can be (`SANDBOX_SIZES`, each a fixed
 number of vCPUs and GB of memory and disk); the first of each is the default.
+Machines are made in `SANDBOX_DAYTONA_REGION` (default `us`, a group of
+regions; Daytona picks the region in it) and the image is built in
+`SANDBOX_DAYTONA_IMAGE_REGION` (default `us-east-ash-1`); see
+[apps/sandbox/image/README.md](apps/sandbox/image/README.md#regions).
 Machines boot the `standard` image, named by a hash of its files
 (`gc-sandbox-standard-<hash>`). A deployment builds it into its project before
 its backend starts, and after changing the image locally you build it with
