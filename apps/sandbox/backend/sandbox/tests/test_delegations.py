@@ -295,6 +295,8 @@ class DelegationViewTests(DelegationCase):
 
         self.assertIn('State: working on turn 1', place.text)
         self.assertIn('`wait` for its reply', place.text)
+        self.assertIn('if that can take a while and you can, wait in the background', place.text)
+        self.assertNotIn('start_task', place.text)
         self.assertIn(f"## Delegations\n- Fix the build… · sandbox.Delegation · {started['delegation_id']} — working",
                       sandbox.text)
         self.assertIn(f"- {started['run_id']} — running (delegation turn)", sandbox.text)

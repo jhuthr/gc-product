@@ -60,11 +60,13 @@ BROWSER_ABOUT = (
 )
 RUN_HINT = (
     "`run` waits for the command and returns its exit code and the end of its output. For anything long, pass "
-    "`wait: false`, and `hold: true` to keep the sandbox on until it ends. Open a run for its command and output."
+    "`wait: false`, and `hold: true` to keep the sandbox on until it ends. Open a run for its command and output. "
+    "If it can take a while and you can, wait in the background so you stay free to talk."
 )
 DELEGATE_HINT = (
     "For coding work, `delegate(prompt=...)` hands the task to Claude Code in the sandbox, which works on it in the "
-    "background. Open the delegation, `wait` there for its reply, and `reply` to continue the same conversation."
+    "background. Open the delegation, `wait` there for its reply, and `reply` to continue the same conversation. "
+    "A reply can take a while: if you can, wait in the background so you stay free to talk."
 )
 CONTAINERS_NOTE = (
     "Containers here don't trust the egress certificate, which can change: pass it in when a container runs or "
@@ -469,7 +471,7 @@ def _delegation_state(d) -> str:
     turn = d.last_turn or {}
     if state == 'working':
         since = (turn.get('started_at') or '')[:16].replace('T', ' ')
-        return f"State: working on turn {len(d.turns)}, since {since} UTC. `wait` for its reply."
+        return f"State: working on turn {len(d.turns)}, since {since} UTC. `wait` for its reply; if that can take a while and you can, wait in the background."
     if state == 'waiting':
         return "State: waiting. It answered the last message: `reply` to continue."
     return "State: failed. The last turn ended with no reply (below). `reply` tries again in the same conversation."

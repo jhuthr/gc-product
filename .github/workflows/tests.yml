@@ -60,12 +60,13 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - if: steps.affected.outputs.apps != '[]'
         run: pip install -r backend/requirements.txt
-      # Diagrams' syntax check: Mermaid's parser in Node (DIAGRAMS_TDD.md). Stacks embeds diagrams.
-      - if: contains(fromJSON(steps.affected.outputs.apps), 'diagrams') || contains(fromJSON(steps.affected.outputs.apps), 'stacks')
+      # Diagrams' syntax check: Mermaid's parser in Node (DIAGRAMS_TDD.md). Django's system check needs it
+      # whenever any backend test runs, whichever apps it covers.
+      - if: steps.affected.outputs.apps != '[]'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
-      - if: contains(fromJSON(steps.affected.outputs.apps), 'diagrams') || contains(fromJSON(steps.affected.outputs.apps), 'stacks')
+      - if: steps.affected.outputs.apps != '[]'
         run: npm ci --prefix apps/diagrams/checker
       # The runner has 2 vCPUs, shared with Postgres and Redis. Tests wait on Postgres more than they
       # use CPU, so more workers than cores still helps, but 8 crowded each other out.
