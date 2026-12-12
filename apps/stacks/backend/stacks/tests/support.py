@@ -1,7 +1,10 @@
 from graphcore.public.persistence import EntityFilter
 from graphcore.public.testing import GraphCoreTestCase
 
-from stacks.strategies import CreateComment, CreateDocument, CreateFolder, CreateStack, UpdateDocument
+from stacks.entities import Folder
+from stacks.strategies import (
+    CreateComment, CreateDocument, CreateFolder, CreateStack, MoveDocument, MoveFolder, UpdateDocument,
+)
 
 EXPENSES = (
     "# Expenses\n\nTravel expenses are reimbursed within 30 days of submission.\n\n"
@@ -41,3 +44,8 @@ class StacksTestCase(GraphCoreTestCase):
         folder_id = await self.create_folder(alice, stack_id)
         document_id = await self.create_document(alice, folder_id)
         return alice, stack_id, folder_id, document_id
+
+    async def move(self, principal, entry_id, parent_id) -> None:
+        entry = await self.get_entity(principal, entry_id)
+        strategy = MoveFolder if isinstance(entry, Folder) else MoveDocument
+        await self.run_strategy(principal, strategy.request_constructor(entry_id, parent_id=parent_id))

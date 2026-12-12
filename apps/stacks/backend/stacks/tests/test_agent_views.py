@@ -81,7 +81,7 @@ class DocumentViewTests(StacksTestCase):
         self.assertIn(open_id, place.text)
         self.assertIn('“30 days”', place.text)
         self.assertNotIn(done_id, place.text)
-        self.assertEqual(place.tools, ('update_document', 'comment'))
+        self.assertEqual(place.tools, ('update_document', 'comment', 'move_document', 'delete_document'))
 
     async def test_an_agent_patches_a_passage_it_quotes(self):
         alice, _, _, document_id = await self.handbook()

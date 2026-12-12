@@ -6,10 +6,11 @@ import {
 } from '@graphcore/react-kernel';
 
 import { DeleteDialog } from './Delete';
+import { MoveDialog } from './Move';
 import { StacksStrategies } from './generated/strategies';
 import { ShareDialog } from './Share';
 import {
-  Button, DOCUMENT, DocIcon, DotsIcon, ExternalIcon, IconButton, Menu, Problem, STACK, ShareIcon, StackIcon,
+  Button, DOCUMENT, DocIcon, DotsIcon, ExternalIcon, IconButton, Menu, MoveIcon, Problem, STACK, ShareIcon, StackIcon,
   TextInput, TrashIcon, XIcon, byName, errorText, nameOf, useOpenElsewhere, useStrategy, type StackEntity,
 } from './shared';
 
@@ -69,7 +70,7 @@ function Home() {
 }
 
 function Item({ entity }: { entity: StackEntity }) {
-  const [dialog, setDialog] = useState<'share' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'share' | 'delete' | 'move' | null>(null);
   const { label, openElsewhere } = useOpenElsewhere();
   const isStack = entity.entity_type_id === STACK;
   return (
@@ -85,9 +86,11 @@ function Item({ entity }: { entity: StackEntity }) {
       </Link>
       <IconButton label={`Share ${nameOf(entity)}`} onClick={() => setDialog('share')}><ShareIcon /></IconButton>
       <Menu label={`More for ${nameOf(entity)}`} icon={<DotsIcon />} items={[
+        ...(isStack ? [] : [{ label: 'Move to…', icon: <MoveIcon />, onSelect: () => setDialog('move') }]),
         { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entity.entity_id)) },
         { label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') },
       ]} />
+      {dialog === 'move' && <MoveDialog entry={entity} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog entityId={entity.entity_id} name={nameOf(entity)} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && (
         <DeleteDialog entityId={entity.entity_id} name={nameOf(entity)} onClose={() => setDialog(null)}

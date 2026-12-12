@@ -39,7 +39,8 @@ DIAGRAM_HINT = (
 EDITING_HINT = (
     "To read or change a document, open it by its id. A document's place has `update_document`, which changes "
     "the body by exact-text edits (each `old` quoted from the body, occurring once), and `comment`, which "
-    "starts a thread on a quoted passage."
+    "starts a thread on a quoted passage. `move_document` and `move_folder` re-parent into a stack or folder id "
+    "(this stack or another); `delete_document` and `delete_folder` delete for good."
 )
 
 
@@ -177,7 +178,11 @@ async def stack(ctx, s) -> list:
 
 async def folder_tools(ctx, folder) -> list:
     return [upload_tool(folder.entity_id), create_document, create_folder, *diagram_tools(folder.entity_id),
-            strategy_tool('RenameFolder', name='rename_folder', bind=folder.entity_id)]
+            strategy_tool('RenameFolder', name='rename_folder', bind=folder.entity_id),
+            strategy_tool('MoveFolder', name='move_folder', bind=folder.entity_id,
+                          description='Moves this folder, with everything in it, into `parent_id`: a stack or a folder id, in this stack or another'),
+            strategy_tool('DeleteEntity', name='delete_folder', bind=folder.entity_id,
+                          description='Deletes this folder with every folder, document and comment in it. It cannot be undone')]
 
 
 @agent_view('stacks.folder', default_for=[FOLDER], tools=folder_tools)
@@ -197,6 +202,10 @@ async def document_tools(ctx, doc) -> list:
     return [
         strategy_tool('UpdateDocument', name='update_document', bind=doc.entity_id),
         strategy_tool('CreateComment', name='comment', bind=doc.entity_id),
+        strategy_tool('MoveDocument', name='move_document', bind=doc.entity_id,
+                      description='Moves this document, with its comments, into `parent_id`: a stack or a folder id, in this stack or another'),
+        strategy_tool('DeleteEntity', name='delete_document', bind=doc.entity_id,
+                      description='Deletes this document and its comments. It cannot be undone'),
     ]
 
 

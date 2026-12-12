@@ -40,6 +40,12 @@ class Person(Actor):
     async def moves(self, entity: str, into: str) -> None:
         succeeded(await self.execute_one(strategy('ReparentChild', entity, parent_id=into)))
 
+    async def moves_into(self, entity: str, into: str, folder: bool = False) -> None:
+        succeeded(await self.execute_one(strategy('MoveFolder' if folder else 'MoveDocument', entity, parent_id=into)))
+
+    async def tries_to_move_folder(self, folder: str, into: str) -> dict:
+        return await self.attempts(strategy('MoveFolder', folder, parent_id=into))
+
     async def deletes(self, entity: str) -> None:
         succeeded(await self.execute_one(strategy('DeleteEntity', entity)))
 

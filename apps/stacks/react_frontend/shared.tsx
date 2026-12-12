@@ -229,6 +229,7 @@ export const DotsIcon = () => (
     <circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" />
   </svg>
 );
+export const MoveIcon = () => icon(<path d="M2 8h11M9.5 4.5 13 8l-3.5 3.5M2.5 3v10" />);
 export const ShareIcon = () => icon(<path d="M8 10V2.5M5 5.5l3-3 3 3M3.5 8v5.5h9V8" />);
 export const ExternalIcon = () => icon(<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v4H2.5V4h4" />);
 export const CommentIcon = () => icon(<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5Z" />);

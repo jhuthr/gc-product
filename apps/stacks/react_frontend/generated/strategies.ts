@@ -123,6 +123,21 @@ export const StacksStrategies = {
     };
   },
 
+  moveFolder(
+    targetEntityId: string | null,
+    params: {
+      parent_id: string;
+    },
+  ) {
+    return {
+      strategy_name: 'MoveFolder',
+      target_entity_id: targetEntityId,
+      param_config: {
+        parent_id: params.parent_id,
+      },
+    };
+  },
+
   updateDocument(
     targetEntityId: string | null,
     params: {
@@ -140,6 +155,21 @@ export const StacksStrategies = {
         body: params.body,
         edits: params.edits,
         base_version: params.base_version,
+      },
+    };
+  },
+
+  moveDocument(
+    targetEntityId: string | null,
+    params: {
+      parent_id: string;
+    },
+  ) {
+    return {
+      strategy_name: 'MoveDocument',
+      target_entity_id: targetEntityId,
+      param_config: {
+        parent_id: params.parent_id,
       },
     };
   },

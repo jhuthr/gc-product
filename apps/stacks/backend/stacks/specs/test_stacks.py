@@ -50,6 +50,53 @@ async def _(s: StacksDsl):
     assert await alice.documents_in(policies) == []
 
 
+@scenario('R2', 'A folder with its contents moves to another stack, and the old stack’s members lose it')
+async def _(s: StacksDsl):
+    alice, vera = s.as_('Alice'), s.as_('Vera')
+    handbook = await alice.creates_a_stack('Handbook')
+    private = await alice.creates_a_stack('Private')
+    await alice.shares(handbook, with_=vera, as_='viewer')
+    drafts = await alice.creates_a_folder('Drafts', inside=handbook)
+    memo = await alice.writes_a_document('Memo', inside=drafts)
+    assert await vera.can_read(memo)
+
+    await alice.moves_into(drafts, private, folder=True)
+
+    assert await alice.documents_in(drafts) == [memo]
+    assert await alice.can_read(memo)
+    assert not await vera.can_read(drafts)
+    assert not await vera.can_read(memo)
+
+
+@scenario('R2', 'A folder does not move into itself or one of its own folders')
+async def _(s: StacksDsl):
+    alice = s.as_('Alice')
+    handbook = await alice.creates_a_stack('Handbook')
+    outer = await alice.creates_a_folder('Outer', inside=handbook)
+    inner = await alice.creates_a_folder('Inner', inside=outer)
+
+    for target in (outer, inner):
+        assert (await alice.tries_to_move_folder(outer, into=target))['status'] != 'succeeded'
+
+
+@scenario('R2', 'An agent moves a document to another stack and deletes a folder with its contents')
+async def _(s: StacksDsl):
+    alice = s.as_('Alice')
+    handbook = await alice.creates_a_stack('Handbook')
+    private = await alice.creates_a_stack('Private')
+    memo = await alice.writes_a_document('Memo', inside=handbook)
+    scratch = await alice.creates_a_folder('Scratch', inside=handbook)
+    note = await alice.writes_a_document('Note', inside=scratch)
+
+    moved = await alice.agent_calls(memo, 'move_document', parent_id=private)
+    gone = await alice.agent_calls(scratch, 'delete_folder')
+
+    assert moved['ok'] and gone['ok']
+    assert memo in await alice.agent_opens(private)
+    assert not await alice.can_read(scratch)
+    assert not await alice.can_read(note)
+
+
 @scenario('R3', 'Sharing a stack shares what is added to it later')
 async def _(s: StacksDsl):
     alice, vera = s.as_('Alice'), s.as_('Vera')

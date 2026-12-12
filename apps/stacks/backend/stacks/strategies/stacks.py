@@ -229,3 +229,38 @@ class UpdateComment(_Targeted):
                 raise InvalidRequest("Only a thread is resolved; resolve the comment that starts it")
             comment.resolved = given['resolved']
         return self.strategy_request, self.entity
+
+
+class _Move(_Targeted):
+    """Moves a document or folder, with everything under it, into a stack or folder: the same stack or another."""
+    param_schema = params(
+        {"parent_id": {"type": "string", "minLength": 1, "description": "The stack or folder to move it into"}},
+        required=('parent_id',))
+
+    async def apply(self) -> tuple:
+        item, parent_id = self.entity, self.strategy_request.param_config['parent_id']
+        if parent_id != item.parent_id:
+            parent = await self.get_entity(parent_id)
+            if not isinstance(parent, (Stack, Folder)):
+                raise InvalidRequest("A document or folder moves into a stack or a folder")
+            if parent_id == item.entity_id or item.entity_id in (parent.ancestor_ids or ()):
+                raise InvalidRequest("A folder does not move into itself or into a folder inside it")
+            item.set_parent(parent_id)
+        self.strategy_request.ret_val['parent_id'] = item.parent_id
+        return self.strategy_request, self.entity
+
+
+@register_strategy(Document)
+class MoveDocument(_Move):
+    strategy_description = (
+        "Moves a document, with its comments, into another folder or the top of a stack: in this stack or another. "
+        "Whoever reaches the new stack reaches it; whoever reached it only through the old stack no longer does."
+    )
+
+
+@register_strategy(Folder)
+class MoveFolder(_Move):
+    strategy_description = (
+        "Moves a folder, with everything in it, into another folder or the top of a stack: in this stack or another. "
+        "A folder does not move into itself or into a folder inside it."
+    )

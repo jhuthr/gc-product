@@ -187,10 +187,13 @@ def configure(policy):
 - `Comment` closes its allowlist, so comments are created only by
   `CreateComment`, which sets the anchor; the generic `CreateEntity` cannot
   create one.
-- Stacks, folders and documents keep open allowlists. Their typed fields
-  cannot be written by generic strategies, so the kernel's `ReparentChild`,
+- Stacks and documents keep open allowlists. Their typed fields cannot be
+  written by generic strategies, so the kernel's `ReparentChild`,
   `DeleteEntity`, `CreateGrant` and `SetAttributes` apply at their default
   permissions, and other apps' strategies may act on them.
+- `Folder` closes its allowlist (creates, `RenameFolder`, `MoveFolder`,
+  `DeleteEntity`). A folder moves only with `MoveFolder`: the kernel's
+  `ReparentChild` would let it move into its own descendant.
 - `CreateStack` is on the deployment's allowlist because it runs without a
   target. Every member holds `Create` on the deployment.
 
@@ -207,9 +210,10 @@ def configure(policy):
 | `UpdateDocument` | Document | `title?`, `body?` or `edits?`, `base_version?` | `Write` | Sets the title; replaces or patches the body (see Editing a body) | `version` |
 | `CreateComment` | Document or Comment | `body`, `quote` (on a document), `start?`, `base_version?` | `Read` | On a document: a thread anchored to `quote`. On a comment: a reply in that comment's thread | `comment_id` |
 | `UpdateComment` | Comment | `body?`, `resolved?` | `Read`; `body` only by the author; `resolved` only on a thread | Sets the given fields | — |
-| `ReparentChild` (kernel) | Document or Folder | `parent_id` | `Write` on target, `Create` on new parent | Moves it | — |
+| `MoveDocument` | Document | `parent_id` | `Write` on target, `Create` on new parent | Moves it, with its comments, into a stack or folder, in this stack or another. Whoever reached it only through the old stack no longer does; direct grants stay | `parent_id` |
+| `MoveFolder` | Folder | `parent_id` | `Write` on target, `Create` on new parent | As `MoveDocument`, with everything in it; refused into itself or a folder inside it | `parent_id` |
 | `CreateGrant` (kernel) | Stack or Document | `subject_id`, `role_name` | `ManageAccess` | Grants the role to a person or group | `grant_entity_id` |
-| `DeleteEntity` (kernel) | Stack, Folder, Document or Comment | — | `Delete` | Deletes it and everything it contains | — |
+| `DeleteEntity` (kernel) | Stack, Folder, Document or Comment | — | `Delete` | Deletes it and everything it contains (agents: `delete_document`, `delete_folder`; the web asks first) | — |
 
 ### Editing a body
 

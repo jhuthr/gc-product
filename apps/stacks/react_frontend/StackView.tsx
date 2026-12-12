@@ -7,11 +7,12 @@ import {
 
 import { DeleteDialog } from './Delete';
 import { DocumentPane } from './DocumentView';
+import { MoveDialog, moveRequest } from './Move';
 import { StacksStrategies } from './generated/strategies';
 import { ShareDialog } from './Share';
 import {
   BackIcon, Button, ChevronIcon, DIAGRAM, DOCUMENT, DiagramIcon, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
-  PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
+  MoveIcon, PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
   useOpenElsewhere, useStrategy, type FolderEntity, type StackEntity,
   LABEL,
 } from './shared';
@@ -264,13 +265,20 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
   const entity = useEntity(entityId);
   const { select, toggle, create } = useTreeActions();
   const { label, openElsewhere } = useOpenElsewhere();
-  const [dialog, setDialog] = useState<'share' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'share' | 'delete' | 'move' | null>(null);
   const name = nameOf(entity);
+  const drop = useDrop(entityId);
   return (
+    <>
     <div
-      draggable onDragStart={(e) => e.dataTransfer.setData('text/x-stacks-entity', entityId)}
+      {...(isFolder ? drop.handlers : {})}
+      draggable onDragStart={(e) => {
+        e.dataTransfer.setData('text/x-stacks-entity', entityId);
+        e.dataTransfer.setData('text/x-stacks-type', entity?.entity_type_id ?? DOCUMENT);
+        e.dataTransfer.effectAllowed = 'move';
+      }}
       aria-selected={isSelected}
-      className={`group/row flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors ${isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
+      className={`group/row flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors ${drop.over && isFolder ? 'bg-accent/10 outline-1 outline-dashed outline-accent/50' : isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
       style={{ paddingLeft: depth * 16 + 4 }}
     >
       <button type="button" onClick={() => { if (isFolder) toggle(entityId); else select(entityId); }}
@@ -289,9 +297,11 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
         <IconButton label={`Delete ${name}`} onClick={() => setDialog('delete')} className="hover:text-bad"><TrashIcon /></IconButton>
         <Menu label={`More for ${name}`} icon={<DotsIcon />} items={[
           ...(isFolder ? [] : [{ label: 'Share', icon: <ShareIcon />, onSelect: () => setDialog('share') }]),
+          { label: 'Move to…', icon: <MoveIcon />, onSelect: () => setDialog('move') },
           { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entityId)) },
         ]} />
       </span>
+      {dialog === 'move' && entity && <MoveDialog entry={entity} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog entityId={entityId} name={name} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && (
         <DeleteDialog entityId={entityId} name={name} onClose={() => setDialog(null)}
@@ -299,6 +309,8 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
           what={isFolder ? 'the folder with everything in it' : 'the document and its comments'} />
       )}
     </div>
+    {isFolder && <Problem>{drop.error && errorText(drop.error)}</Problem>}
+    </>
   );
 }
 
@@ -333,21 +345,29 @@ function CreateRow({ parentId, kind, depth }: { parentId: string; kind: Kind; de
   );
 }
 
-/** Moving a document or folder: drop it onto a folder, or onto the stack. */
-function DropTarget({ into, children, className = '' }: { into: string; children: React.ReactNode; className?: string }) {
+/** What a drop onto `into` does: moves the dragged document, folder or diagram there, and says why when it can't. */
+function useDrop(into: string) {
   const [over, setOver] = useState(false);
   const { run, error } = useStrategy();
+  const handlers = {
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes('text/x-stacks-entity')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setOver(true); }
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault(); e.stopPropagation(); setOver(false);
+      const moved = e.dataTransfer.getData('text/x-stacks-entity');
+      if (moved && moved !== into) void run(moveRequest({ entity_id: moved, entity_type_id: e.dataTransfer.getData('text/x-stacks-type') }, into));
+    },
+  };
+  return { over, error, handlers };
+}
+
+/** Moving a document or folder: drop it onto a folder, or onto the stack. */
+function DropTarget({ into, children, className = '' }: { into: string; children: React.ReactNode; className?: string }) {
+  const { over, error, handlers } = useDrop(into);
   return (
-    <div
-      onDragOver={(e) => { if (e.dataTransfer.types.includes('text/x-stacks-entity')) { e.preventDefault(); e.stopPropagation(); setOver(true); } }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault(); e.stopPropagation(); setOver(false);
-        const moved = e.dataTransfer.getData('text/x-stacks-entity');
-        if (moved && moved !== into) void run(kernel.move(moved, into));
-      }}
-      className={`${className} rounded-control ${over ? 'bg-accent/8 outline-1 outline-dashed outline-accent/50' : ''}`}
-    >
+    <div {...handlers} className={`${className} rounded-control ${over ? 'bg-accent/8 outline-1 outline-dashed outline-accent/50' : ''}`}>
       {children}
       <Problem>{error && errorText(error)}</Problem>
     </div>
@@ -395,7 +415,7 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
         </form>
       ))}
       <Problem>{error && errorText(error)}</Problem>
-      <p className="text-sm text-muted">Choose a document on the left to read it, or use + to add one. Drag a document onto a folder to move it.</p>
+      <p className="text-sm text-muted">Choose a document on the left to read it, or use + to add one. Drag a document or folder onto a folder to move it, or use Move to… to send it to another stack.</p>
     </div>
   );
 }
