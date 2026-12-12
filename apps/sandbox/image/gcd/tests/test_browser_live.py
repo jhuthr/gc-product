@@ -71,6 +71,12 @@ PAGES = {
           const read = [...event.target.files].map(async (file) => file.name + '=' + await file.text());
           window.got = (await Promise.all(read)).join('|');
         }};</script>""",
+    "select": f"""<title>Select</title><body style="margin:0">
+        <select id=pick style="{BOX.format(20, 20, 200, 40)}">
+          <option>apple<option>banana<option disabled>cherry<optgroup label=Dried><option>date</optgroup></select>
+        <script>window.events = [];
+          for (const name of ['input', 'change'])
+            document.getElementById('pick').addEventListener(name, (e) => events.push(name + ':' + e.target.value));</script>""",
     "hover": f"""<title>Hover</title><body style="margin:0">
         <a id=link href='/two' style="{BOX.format(20, 20, 200, 40)}">a link</a>
         <p style="{BOX.format(20, 100, 400, 40)}">some words to select</p>
@@ -112,7 +118,7 @@ PAGES = {
 KEYS = {
     "Enter": ("Enter", 13), "Backspace": ("Backspace", 8), "Tab": ("Tab", 9), "Escape": ("Escape", 27),
     "ArrowLeft": ("ArrowLeft", 37), "ArrowRight": ("ArrowRight", 39), "Home": ("Home", 36), "End": ("End", 35),
-    "Shift": ("ShiftLeft", 16), "Control": ("ControlLeft", 17),
+    "Shift": ("ShiftLeft", 16), "Control": ("ControlLeft", 17), "ArrowDown": ("ArrowDown", 40), "F4": ("F4", 115),
 }
 ALT, CTRL, META, SHIFT = 1, 2, 4, 8
 
@@ -774,6 +780,70 @@ async def test_a_pages_file_field_is_given_files_from_the_viewers_computer(daemo
     await view.click(60, 40)
     assert (await view.wait_for(lambda m: wanted(m) and m["id"] == 3))["multiple"] is True
     assert await page.evaluate("window.got") == "a.txt=hello|b.csv=a,b\n1,2\n"
+    await view.close()
+
+
+async def test_a_drop_downs_list_is_drawn_by_the_window_and_chosen_from_there(daemon):
+    # Chromium draws a <select>'s list in a popup widget outside the page, which a screencast never holds.
+    view = await View.open(daemon, url=f"{daemon.site}/select")
+    await view.nav(f"{daemon.site}/select")
+    page = daemon.page()
+
+    def listed(m):
+        return m.get("type") == "select" and not m.get("closed")
+
+    await view.click(100, 40)
+    asked = await view.wait_for(listed)
+    assert asked == {
+        "type": "select", "id": 1, "x": 20, "y": 20, "width": 200, "height": 40, "selected": 0,
+        "options": [
+            {"label": "apple", "disabled": False, "group": ""}, {"label": "banana", "disabled": False, "group": ""},
+            {"label": "cherry", "disabled": True, "group": ""}, {"label": "date", "disabled": False, "group": "Dried"},
+        ],
+    }
+    await view.send(type="select", id=1, index=3)
+    await eventually_async(lambda: page.evaluate("document.getElementById('pick').value"), "date")
+    assert await page.evaluate("events") == ["input:date", "change:date"]    # as the browser's own list leaves them
+    assert (await view.wait_for(lambda m: m.get("type") == "select" and m.get("closed")))["id"] == 1
+
+    # A disabled option, an index that is none, and an answer to a list that is gone choose nothing.
+    view.messages.clear()
+    await view.click(100, 40)
+    await view.wait_for(lambda m: listed(m) and m["id"] == 2)
+    await view.send(type="select", id=2, index=2)
+    await view.send(type="select", id=2, index=1)                          # closed already: too late
+    await asyncio.sleep(0.3)
+    assert await page.evaluate("events.length") == 2
+
+    # Dismissed: the page keeps its value.
+    await view.click(100, 40)
+    await view.wait_for(lambda m: listed(m) and m["id"] == 3)
+    await view.send(type="select", id=3)
+    await view.wait_for(lambda m: m.get("type") == "select" and m.get("closed") and m["id"] == 3)
+    assert await page.evaluate("document.getElementById('pick').value") == "date"
+    await view.close()
+
+
+async def test_a_drop_down_opens_from_the_keyboard_as_it_does_in_a_browser(daemon):
+    view = await View.open(daemon, url=f"{daemon.site}/select")
+    await view.nav(f"{daemon.site}/select")
+    page = daemon.page()
+    await page.focus("#pick")
+
+    await view.key("ArrowDown")                                           # plain arrows change the value, no list
+    await eventually_async(lambda: page.evaluate("document.getElementById('pick').value"), "banana")
+    assert not [m for m in view.of("select")]
+
+    await view.key("ArrowDown", mods=ALT)                                   # Alt+Down opens the list
+    assert (await view.wait_for(lambda m: m.get("type") == "select" and not m.get("closed")))["selected"] == 1
+    await view.send(type="select", id=1)
+    view.messages.clear()
+    await view.key("F4")
+    await view.wait_for(lambda m: m.get("type") == "select" and not m.get("closed") and m["id"] == 2)
+    await view.send(type="select", id=2)
+    view.messages.clear()
+    await view.key(" ", "Space", 32)
+    await view.wait_for(lambda m: m.get("type") == "select" and not m.get("closed") and m["id"] == 3)
     await view.close()
 
 

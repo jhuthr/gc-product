@@ -703,6 +703,67 @@ describe('a right-click the page has no menu for', () => {
   });
 });
 
+describe('a drop-down of the page’s', () => {
+  const LIST = {
+    type: 'select', id: 3, x: 20, y: 20, width: 200, height: 40, selected: 0,
+    options: [
+      { label: 'apple', disabled: false, group: '' },
+      { label: 'banana', disabled: false, group: '' },
+      { label: 'cherry', disabled: true, group: '' },
+      { label: 'date', disabled: false, group: 'Dried' },
+    ],
+  };
+
+  it('is drawn over the page, and the option chosen goes back', async () => {
+    const socket = await openWindow();
+    await hear(socket, NAV);
+
+    await hear(socket, LIST);
+
+    const list = screen.getByRole('listbox');
+    expect(within(list).getAllByRole('option').map((each) => each.textContent)).toEqual(['apple', 'banana', 'cherry', 'date']);
+    expect(screen.getByRole('option', { name: 'apple' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: 'cherry' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('option', { name: 'cherry' }));       // a disabled one cannot be chosen
+    expect(socket.of('select')).toEqual([]);
+    fireEvent.click(screen.getByRole('option', { name: 'banana' }));
+    expect(socket.of('select')).toEqual([{ type: 'select', id: 3, index: 1 }]);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(pad());
+  });
+
+  it('is chosen from with the keyboard, skipping what is disabled', async () => {
+    const socket = await openWindow();
+    await hear(socket, LIST);
+    const list = screen.getByRole('listbox');
+
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });                           // past cherry
+    fireEvent.keyDown(list, { key: 'Enter' });
+
+    expect(socket.of('select')).toEqual([{ type: 'select', id: 3, index: 3 }]);
+  });
+
+  it('answers with no option when it is dismissed, and closes when the sandbox says so', async () => {
+    const socket = await openWindow();
+    await hear(socket, LIST);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    expect(socket.of('select')).toEqual([{ type: 'select', id: 3 }]);
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    socket.clear();
+    await hear(socket, { ...LIST, id: 4 });
+    fireEvent.pointerDown(pad());                                           // a press away from it
+    expect(socket.of('select')).toEqual([{ type: 'select', id: 4 }]);
+
+    socket.clear();
+    await hear(socket, { ...LIST, id: 5 });
+    await hear(socket, { type: 'select', id: 5, closed: true });            // the page went elsewhere
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(socket.of('select')).toEqual([]);
+  });
+});
+
 describe('a dialog of the page’s', () => {
   it('is asked in the window, and the answer sent back', async () => {
     const socket = await openWindow();

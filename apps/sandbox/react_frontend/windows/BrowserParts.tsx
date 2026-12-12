@@ -222,6 +222,124 @@ export function PageMenu({ at, items, onClose }: { at: { x: number; y: number };
   );
 }
 
+// --- a drop-down of the page's -----------------------------------------------------
+
+export interface PageSelectOption { label: string; disabled: boolean; group: string }
+
+export interface PageSelectState {
+  id: number;
+  /** The <select>'s box in the page's CSS px. */
+  x: number; y: number; width: number; height: number;
+  selected: number;
+  options: PageSelectOption[];
+}
+
+/**
+ * The list of a page's <select>. The browser draws it as a window of its own, outside the page, so it is not in
+ * the picture: it is drawn here, under the box (over it when there is no room), and what is chosen goes back to
+ * the page. `scale` is how many pixels of this place a CSS px of the page takes. Escape, Tab, or a press away
+ * from it close it, as they close a browser's own.
+ */
+export function PageSelect({ select, scale, onChoose }: { select: PageSelectState; scale: number; onChoose: (index: number | null) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [active, setActive] = useState(select.selected);
+  const choose = useRef(onChoose);
+  choose.current = onChoose;
+
+  useLayoutEffect(() => {
+    const list = root.current;
+    const within = list?.offsetParent as HTMLElement | null;
+    if (!list) return;
+    const room = { width: within?.clientWidth ?? window.innerWidth, height: within?.clientHeight ?? window.innerHeight };
+    const box = { left: select.x * scale, top: select.y * scale, width: select.width * scale, height: select.height * scale };
+    const width = Math.min(Math.max(box.width, list.scrollWidth), room.width - 8);
+    const below = room.height - (box.top + box.height) - 4;
+    const above = box.top - 4;
+    const flip = list.scrollHeight > below && above > below;
+    const height = Math.min(list.scrollHeight, Math.max(flip ? above : below, 80));
+    setPlace({
+      left: Math.max(4, Math.min(box.left, room.width - width - 4)),
+      top: flip ? Math.max(4, box.top - height) : box.top + box.height,
+      width, height,
+    });
+  }, [select, scale]);
+
+  useEffect(() => {
+    const done = () => choose.current(null);
+    const away = (event: Event) => { if (!root.current?.contains(event.target as Node)) done(); };
+    document.addEventListener('pointerdown', away, true);
+    window.addEventListener('resize', done);
+    window.addEventListener('blur', done);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('resize', done);
+      window.removeEventListener('blur', done);
+    };
+  }, []);
+
+  // The list takes the keyboard once it is where it will be (nothing hidden can be focused), as a browser's does.
+  const placed = place !== null;
+  useEffect(() => {
+    if (!placed) return;
+    root.current?.focus({ preventScroll: true });
+    root.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [placed]);
+
+  const move = (from: number, step: number) => {
+    for (let at = from + step; at >= 0 && at < select.options.length; at += step) if (!select.options[at].disabled) return at;
+    return from;
+  };
+  const go = (index: number) => {
+    setActive(index);
+    root.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  };
+  const keys = (event: React.KeyboardEvent) => {
+    const last = select.options.length;
+    let next: number | null = null;
+    switch (event.key) {
+      case 'ArrowDown': next = move(active, 1); break;
+      case 'ArrowUp': next = move(active, -1); break;
+      case 'Home': next = move(-1, 1); break;
+      case 'End': next = move(last, -1); break;
+      case 'Enter': case ' ':
+        event.preventDefault();
+        choose.current(select.options[active]?.disabled ? null : active);
+        return;
+      case 'Escape': case 'Tab':
+        event.preventDefault();
+        choose.current(null);
+        return;
+      default: return;
+    }
+    event.preventDefault();
+    if (next !== null && next !== active) go(next);
+  };
+
+  return (
+    <div ref={root} role="listbox" aria-label="Options" tabIndex={-1} onKeyDown={keys} onContextMenu={(event) => event.preventDefault()}
+      style={{
+        left: place?.left ?? select.x * scale, top: place?.top ?? (select.y + select.height) * scale,
+        minWidth: select.width * scale, width: place?.width, maxHeight: place?.height, visibility: place ? 'visible' : 'hidden',
+      }}
+      className="absolute z-30 overflow-y-auto rounded-window border border-line bg-surface p-1 text-sm shadow-lg outline-none">
+      {select.options.map((option, index) => (
+        <div key={index} role="none">
+          {option.group && option.group !== select.options[index - 1]?.group && (
+            <div role="presentation" className="px-2 pt-1 text-xs font-semibold text-muted">{option.group}</div>
+          )}
+          <div role="option" aria-selected={index === select.selected} aria-disabled={option.disabled || undefined} data-index={index}
+            onPointerEnter={() => { if (!option.disabled) setActive(index); }}
+            onClick={() => { if (!option.disabled) choose.current(index); }}
+            className={`flex min-h-7 items-center whitespace-nowrap rounded-control px-2 ${option.group ? 'pl-4' : ''} ${option.disabled ? 'text-muted opacity-60' : 'cursor-default text-fg'} ${index === active && !option.disabled ? 'bg-surface-2' : ''} ${index === select.selected ? 'font-semibold' : ''}`}>
+            {option.label || '\u00a0'}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // --- a word about something that happened ------------------------------------------
 
 /** `busy` is something still going on: it stays until what comes of it is said. */

@@ -18,8 +18,8 @@ import { useSandbox, useSocketLink, useTitle } from '../hooks';
 import { nameOf, phaseOf, tabLabel, tabsOf, typedAddress, windowOrigin, type BrowserTabs, type SandboxEntity } from '../model';
 import { BackIcon, ForwardIcon, IconButton, ReloadIcon, Spin, XIcon, copyText } from '../ui';
 import {
-  AgentBar, AgentPointer, LoadingBar, PageDialog, PageFileAsk, PageMenu, PageNote, agentStateOf, hostOf,
-  type AgentState, type PageDialogState, type PageFileState, type PageMenuItem, type PageNoteState,
+  AgentBar, AgentPointer, LoadingBar, PageDialog, PageFileAsk, PageMenu, PageNote, PageSelect, agentStateOf, hostOf,
+  type AgentState, type PageDialogState, type PageFileState, type PageMenuItem, type PageNoteState, type PageSelectState,
 } from './BrowserParts';
 import { CTRL, INPUT_KEYS, MODIFIERS, keyAnswer, modsOf, pageKeys, type KeyLike, type KeyMessage, type WindowAction } from './keys';
 import type { SocketLink } from './link';
@@ -205,6 +205,8 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
   const [size, setSize] = useState<PageSize | null>(null);
   const [dialog, setDialog] = useState<PageDialogState | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; link: string; selection: boolean; editable: boolean } | null>(null);
+  /** A drop-down of the page was pressed: its list is drawn here, over the page. */
+  const [listed, setListed] = useState<PageSelectState | null>(null);
   const [note, setNote] = useState<PageNoteState | null>(null);
   /** Whether the page shows that it has the keyboard: when it got it from the keyboard. */
   const [ring, setRing] = useState(false);
@@ -450,6 +452,13 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
             else setNote({ tone: 'bad', text: `${sent.label} couldn’t be given to the page.` });
             break;
           }
+          case 'select':
+            if (message.closed) setListed((now) => (now && now.id === message.id ? null : now));
+            else {
+              setMenu(null);
+              setListed(message as unknown as PageSelectState);
+            }
+            break;
           case 'menu': {
             // The page has no menu of its own for the right-click just made here: this is the browser's.
             const click = rightClick.current;
@@ -851,6 +860,15 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
     }
   };
 
+  /** How many pixels of this window a CSS px of the page takes: the picture keeps its shape, from its corner. */
+  const shownScale = () => {
+    const box = canvas.current?.getBoundingClientRect();
+    const around = area.current;
+    if (!box?.width || !around || !around.getBoundingClientRect().width) return 1;
+    const screen = Math.min(box.width / page.current.width, box.height / page.current.height) || 1;
+    return screen * (around.offsetWidth / around.getBoundingClientRect().width);
+  };
+
   // --- the menu of a right-click ---------------------------------------------------------
 
   const menuItems = (): PageMenuItem[] => {
@@ -978,6 +996,14 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
             className="absolute inset-0 z-10 cursor-default touch-none shadow-[inset_0_0_0_2px_var(--color-info)]" />
         )}
         <AgentPointer ref={mark} />
+        {listed && live && !dialog && (
+          <PageSelect key={listed.id} select={listed} scale={shownScale()}
+            onChoose={(index) => {
+              send({ type: 'select', id: listed.id, ...(index === null ? {} : { index }) });
+              setListed(null);
+              focusPad();
+            }} />
+        )}
         {menu && <PageMenu at={menu} items={menuItems()} onClose={() => { setMenu(null); focusPad(); }} />}
         {note && <PageNote note={note} raised={live && agent !== 'none'} onClose={() => setNote(null)} />}
         {asked && live && !dialog && (

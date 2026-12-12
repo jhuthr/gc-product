@@ -193,10 +193,10 @@ FOLLOW_EVERY = float(os.environ.get("BROWSER_FOLLOW_EVERY", "1"))
 # release (the client's own housekeeping).
 ACTIVITY_TYPES = frozenset({
     "navigate", "back", "forward", "reload", "stop", "mouse", "wheel", "key", "text", "insert", "compose",
-    "copy", "cut", "dialog", "files", "tab_open", "tab_switch", "tab_close",
+    "copy", "cut", "dialog", "files", "select", "tab_open", "tab_switch", "tab_close",
 })
 # Input a page stopped at a dialog cannot take: Chromium would hold each until the dialog is answered.
-_PAGE_INPUT = frozenset({"mouse", "wheel", "key", "text", "insert", "compose", "copy", "cut", "release"})
+_PAGE_INPUT = frozenset({"mouse", "wheel", "key", "text", "insert", "compose", "copy", "cut", "release", "select"})
 # Nor does the window show another tab meanwhile: the dialog is the shown page's, and holds the window's input.
 _AWAY = frozenset({"tab_open", "tab_switch"})
 # Chromium as root in a container. Playwright adds its own defaults
@@ -266,6 +266,54 @@ PAGE_SCRIPT = """(() => {
     try { if (field && field.selectionStart !== field.selectionEnd) selection = true; } catch (_) {}
     report('menu', { link: link ? String(link.href) : '', selection, editable });
   });
+  // A drop-down <select>'s list is a popup widget of the browser, drawn outside the page and so missing from
+  // a screencast. Its opening is taken over: the page says what the list holds and where, the window draws it
+  // (as a picker of its own), and what is chosen comes back through __gcdPickSelect as the browser would
+  // have set it. Opened as the browser opens it: a left press, Alt+Up/Down, F4, Space.
+  let asked = null;
+  const dropdown = (el) => el instanceof HTMLSelectElement && !el.multiple && !(el.size > 1) && !el.disabled;
+  const ask = (el) => {
+    const id = (asked ? asked.id : 0) + 1;
+    asked = { id, el };
+    const box = el.getBoundingClientRect();
+    const options = [];
+    for (const option of el.options) {
+      const group = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement : null;
+      options.push({
+        label: option.label || option.text, disabled: option.disabled || !!(group && group.disabled),
+        group: group ? group.label : '',
+      });
+    }
+    report('select', { id, x: box.left, y: box.top, width: box.width, height: box.height, selected: el.selectedIndex, options });
+  };
+  addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || event.defaultPrevented || !dropdown(event.target)) return;
+    event.preventDefault();
+    event.target.focus();
+    ask(event.target);
+  }, true);
+  addEventListener('keydown', (event) => {
+    const el = document.activeElement;
+    if (event.defaultPrevented || !dropdown(el)) return;
+    const alt = event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp');
+    if (!(alt || event.key === 'F4' || (event.key === ' ' && !event.ctrlKey && !event.metaKey))) return;
+    event.preventDefault();
+    ask(el);
+  }, true);
+  Object.defineProperty(globalThis, '__gcdPickSelect', { value: (id, index) => {
+    const el = asked && asked.id === id ? asked.el : null;
+    asked = null;
+    if (!el || !el.isConnected || !dropdown(el)) return false;
+    el.focus();
+    const option = el.options[index];
+    if (!option || option.disabled || (option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled)) return false;
+    if (el.selectedIndex !== index) {
+      el.selectedIndex = index;
+      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return true;
+  } });
 })()""" % _BINDING
 CURSORS = frozenset({
     "default", "none", "context-menu", "help", "pointer", "progress", "wait", "cell", "crosshair", "text",
@@ -274,6 +322,8 @@ CURSORS = frozenset({
     "se-resize", "sw-resize", "ew-resize", "ns-resize", "nesw-resize", "nwse-resize", "zoom-in", "zoom-out",
 })
 MAX_DIALOG_TEXT = 4000
+MAX_OPTIONS = 2000   # what a drop-down's list may hold when it is sent to a window
+MAX_OPTION = 300     # and how much of an option's label
 MAX_LINK = 8192
 
 
@@ -503,6 +553,20 @@ class _Chooser:
         self.payload = payload
 
 
+class _Select:
+    """A page's drop-down list, open (its <select> was pressed), until a viewer chooses or it closes."""
+
+    __slots__ = ("number", "script_id", "page", "frame", "payload", "count")
+
+    def __init__(self, number: int, script_id: int, page, frame, payload: str, count: int):
+        self.number = number
+        self.script_id = script_id
+        self.page = page
+        self.frame = frame
+        self.payload = payload
+        self.count = count
+
+
 class _Upload:
     """A viewer's answer on its way: the files' names and sizes were said, their bytes follow, in order."""
 
@@ -609,6 +673,8 @@ class BrowserSession:
         self._dialogs = 0
         self.chooser: "_Chooser | None" = None
         self._choosers = 0
+        self.select: "_Select | None" = None   # a drop-down the viewers were asked to choose from
+        self._selects = 0
         # --- input held down, so a client that vanishes mid-press cannot leave it stuck ---
         self.pressed_keys: "set[str]" = set()    # through Playwright's keyboard
         self.raw_keys: "dict[str, dict]" = {}    # through CDP, by code
@@ -683,6 +749,7 @@ class BrowserSession:
         if state == "driving":
             # What a person held down is let go, and a file the page asked them for is the agent's to give.
             self.close_chooser()
+            self.close_select()
             if self.raw_keys or self.pressed_keys or self.pressed_buttons or self.composing:
                 asyncio.ensure_future(self.release_inputs())
 
@@ -705,6 +772,8 @@ class BrowserSession:
             client.say(self.dialog.payload)
         if self.chooser is not None and client.version >= 2:
             client.say(self.chooser.payload)
+        if self.select is not None and client.version >= 2:
+            client.say(self.select.payload)
         if self.agent_state() != self.agent_said:
             self.publish_agent()  # to this client too
         elif self.agent_said != "none" and client.version >= 2:
@@ -1059,6 +1128,7 @@ class BrowserSession:
                     self.popups[popup] = None
             self.close_dialog(page)
             self.close_chooser(page)
+            self.close_select(page)
             if not self.pages:
                 return True
             if shown:
@@ -1121,6 +1191,7 @@ class BrowserSession:
     async def _display(self) -> None:
         """The shown page changed (the cast lock is held)."""
         self.set_cursor("default")
+        self.close_select()
         if self.mode == "economy":
             self.mode = "live"
         self._recent.clear()
@@ -1335,6 +1406,66 @@ class BrowserSession:
                 await held.dialog.accept()
         except Exception:
             pass  # an agent answered it first, or its page is gone
+
+    # --- a drop-down of the page's ---------------------------------------------------
+
+    async def open_select(self, page, frame, value: dict) -> None:
+        """The shown page's <select> was pressed. Its list is drawn by Chromium outside the page, where a
+        screencast does not reach: the viewers are given its options and where it is, and draw it themselves."""
+        try:
+            options = [
+                {"label": str(each.get("label", ""))[:MAX_OPTION], "disabled": bool(each.get("disabled")),
+                 "group": str(each.get("group") or "")[:MAX_OPTION]}
+                for each in value["options"][:MAX_OPTIONS]
+            ]
+            rect = {key: max(float(value[key]), 0.0) if key in ("width", "height") else float(value[key])
+                    for key in ("x", "y", "width", "height")}
+            selected = int(value["selected"])
+            script_id = int(value["id"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return
+        if frame is not page.main_frame:
+            # A frame's own coordinates start at its own corner: the page's start at the page's.
+            try:
+                owner = await asyncio.wait_for(frame.frame_element(), _PAGE_TIMEOUT)
+                box = await asyncio.wait_for(owner.bounding_box(), _PAGE_TIMEOUT)
+            except Exception:
+                box = None
+            if box is None:
+                return
+            rect["x"] += box["x"]
+            rect["y"] += box["y"]
+        if self.shown is not page or self.agent_state() == "driving":
+            return
+        self.close_select()
+        self._selects += 1
+        payload = json.dumps({"type": "select", "id": self._selects, **rect, "selected": selected, "options": options})
+        self.select = _Select(self._selects, script_id, page, frame, payload, len(options))
+        for client in self.clients:
+            if client.version >= 2:
+                client.say(payload)
+
+    def close_select(self, page=None) -> None:
+        """Its list is no longer open (chosen from, opened again, or its page went): say so."""
+        held = self.select
+        if held is None or (page is not None and held.page is not page):
+            return
+        self.select = None
+        self.broadcast(json.dumps({"type": "select", "id": held.number, "closed": True}))
+
+    async def choose_select(self, msg: dict) -> None:
+        """A viewer's answer: the option it chose, or none (it dismissed the list)."""
+        held = self.select
+        if held is None or held.number != msg.get("id"):
+            return
+        self.close_select()
+        index = msg.get("index")
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < held.count:
+            return  # dismissed: the page keeps its value
+        try:
+            await asyncio.wait_for(held.frame.evaluate("([id, index]) => __gcdPickSelect(id, index)", [held.script_id, index]), _PAGE_TIMEOUT)
+        except Exception as exc:
+            _log(f"select answer error: {exc}")
 
     # --- a file for the page -------------------------------------------------------
 
@@ -2110,6 +2241,7 @@ class BrowserManager:
         if not main_frame or session is None:
             return
         if session.page is page:
+            session.close_select(page)  # a list open over a page that has gone elsewhere
             session.nav_changed()
         else:
             asyncio.ensure_future(session.refresh_tab(page))  # a tab behind: its title and address
@@ -2143,6 +2275,10 @@ class BrowserManager:
                 "selection": bool(value.get("selection")),
                 "editable": bool(value.get("editable")),
             }))
+        elif kind == "select" and isinstance(value, dict):
+            # Only for a viewer that can answer, and not for an agent's click: its page is its own.
+            if any(c.version >= 2 for c in session.clients):
+                asyncio.ensure_future(session.open_select(page, source.get("frame") or page.main_frame, value))
 
     def _on_dialog(self, page, dialog) -> None:
         session = self.session_for_page(page)
@@ -2431,6 +2567,8 @@ async def _dispatch(session: BrowserSession, raw, client=None) -> None:
             })
         elif t == "release":
             await session.release_inputs()
+        elif t == "select":
+            await session.choose_select(msg)
         elif t == "key":
             await _key(session, msg)
         elif t == "insert":
