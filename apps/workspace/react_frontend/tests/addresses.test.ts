@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressOn, backendOf, canonicalAddress, webUrlOf } from '../addresses';
+import { addressOn, backendOf, canonicalAddress, stateOf, webUrlOf } from '../addresses';
 
 const deployments = [
   { backend_id: 'z9xs2xn2a7', handle: 'gc', web_url: 'https://gc.test', home: true, available: true },
@@ -38,5 +38,27 @@ describe('the frame edge', () => {
     expect(canonicalAddress('gc://z9xs2xn2a7/abcdefghjkmn', home)).toBe('gc://z9xs2xn2a7/abcdefghjkmn');
     // Before the catalog has named this deployment, a bare path is compared as it is.
     expect(canonicalAddress('/tracks/', null)).toBe('/tracks');
+  });
+
+  it('takes one entity page for one place however it is reached, whatever state its query holds', () => {
+    const home = 'z9xs2xn2a7';
+    const id = 'gc://z9xs2xn2a7/abcdefghjkmn';
+    // What the sandbox's create flow opens, what a framed page reports, and what a list link opens.
+    expect(canonicalAddress('/e/z9xs2xn2a7/abcdefghjkmn', home)).toBe(id);
+    expect(canonicalAddress('/c/z9xs2xn2a7/e/z9xs2xn2a7/abcdefghjkmn?w=terminal', home)).toBe(id);
+    expect(canonicalAddress('/e/z9xs2xn2a7/abcdefghjkmn?w=editor#top', home)).toBe(id);
+  });
+
+  it('keeps the query of a place the query names, and of an entity on another deployment', () => {
+    const home = 'z9xs2xn2a7';
+    expect(canonicalAddress('/sandbox/z9xs2xn2a7/abcdefghjkmn/preview?port=3000', home))
+      .not.toBe(canonicalAddress('/sandbox/z9xs2xn2a7/abcdefghjkmn/preview?port=5173', home));
+    expect(canonicalAddress('/c/m0ck000001/e/z9xs2xn2a7/abcdefghjkmn?w=a', home))
+      .not.toBe(canonicalAddress('/c/m0ck000001/e/z9xs2xn2a7/abcdefghjkmn?w=b', home));
+  });
+
+  it('reads the state an address carries', () => {
+    expect(stateOf('/c/z9xs2xn2a7/e/z9xs2xn2a7/abcdefghjkmn?w=terminal')).toBe('?w=terminal');
+    expect(stateOf('gc://z9xs2xn2a7/abcdefghjkmn')).toBe('');
   });
 });

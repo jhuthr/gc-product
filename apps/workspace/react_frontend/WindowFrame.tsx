@@ -43,6 +43,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const iframe = useRef<HTMLIFrameElement>(null);
   const stored = useRef(path);
   stored.current = path;
+  const storedTitle = useRef(win?.title ?? '');
+  storedTitle.current = win?.title ?? '';
   const reported = useRef<string | null>(null);
   // The window's own recordings not yet answered; the server's replies to the earlier ones are stale.
   const recording = useRef(0);
@@ -113,7 +115,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
-        if (now === stored.current) {
+        // The same place under a new title (a sandbox's name, once it has loaded) is still worth recording.
+        if (now === stored.current && (!title || title === storedTitle.current)) {
           recording.current -= 1;
           return;
         }

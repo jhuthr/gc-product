@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { Node, ReactFlowInstance, Viewport } from '@xyflow/react';
 import { StrategyRequests } from '@graphcore/react-kernel';
 
-import { canonicalAddress } from './addresses';
+import { canonicalAddress, stateOf } from './addresses';
 import { CanvasState } from './canvasState';
 import { WorkspaceStrategies } from './generated/strategies';
 import {
@@ -228,6 +228,13 @@ export function createController({ workspaceId, flow, state, live, container, ru
   const open = async (address: string, title?: string, originId?: string): Promise<string> => {
     const existing = windowAt(address);
     if (existing) {
+      // A query on the address is the page's own state (`?w=terminal`: which tab shows): the window is not
+      // another one for it, but it follows. The frame is told through the window's recorded address.
+      const asked = stateOf(address);
+      const shown = placed.find((w) => w.id === existing);
+      if (asked && shown && stateOf(shown.address) !== asked) {
+        run(WorkspaceStrategies.navigateWindow(existing, { address })).catch(() => undefined);
+      }
       enterFocus(existing);
       return existing;
     }
