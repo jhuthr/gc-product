@@ -58,7 +58,13 @@ Block: [docs/APP_STYLING.md](docs/APP_STYLING.md), with its tokens in
 (`.agents/skills/gc-app-styling/`, `.claude/skills/gc-app-styling/`). It is
 the checklist: tokens only, graphite primary buttons, the app's hue as its
 accent, `LABEL` for group and section labels, both themes at 4.5:1 contrast,
-and how a new app claims its hue so gc's title bar and dock wear it.
+how a new app claims its hue so gc's title bar and dock wear it, and how
+every screen works on a phone (Phones and tablets in the doc: mobile first,
+no sideways page scroll, drawers and bottom sheets for side panels, 44px tap
+targets, 16px inputs, `dvh` and safe-area insets, no hover-only actions).
+Before a pull request that changes a view, screenshot every changed view at
+390×844 and 768×1024 with Playwright and put the screenshots in the pull
+request.
 `apps/workspace/react_frontend/tests/styling.test.ts` fails when the doc,
 `theme.css`, the hue assignments or the skill's two copies disagree.
 

@@ -68,6 +68,8 @@ Reserved for meaning: done, needs attention, failed, informational. Never use a 
 | Padding inside a window | 14px | `p-3.5` |
 | Gap between groups | 12px | `gap-3` |
 
+These are the sizes from `md:` (768px) up. On a phone, rows, buttons and inputs are 44px tall (`h-11`) and inputs `text-base`; see Phones and tablets.
+
 ## Rules inside an app
 
 - **The app's hue is its accent.** Set it once on the app's root element: `.stacks-app { --color-accent: var(--color-app-ember); --color-on-accent: var(--color-on-app); }`. Then use `accent` and `on-accent` like any token.
@@ -77,6 +79,20 @@ Reserved for meaning: done, needs attention, failed, informational. Never use a 
 - **Category badges may use the hues.** Where an app's own data has kinds a person tells apart at a glance (Tracks' work item types), a small badge may take one of the six app hues as a tint. Nothing larger does, and the hue never carries status.
 - **Text on a tint.** A pill of colored text on a tint of the same color (`bg-warn/13 text-warn`) falls short of 4.5:1 on the canvas. Pull the text toward the foreground: `color-mix(in srgb, <color> 70%, var(--color-fg))`, as `.tracks-tint-*` does in `apps/tracks/react_frontend/style.css`.
 - **Design both themes.** Every screen must work in light and dark. Using only the tokens above gets you most of the way there.
+
+## Phones and tablets
+
+Every app and gc's own workspace work on a phone from their first version. Design at a 390px-wide phone and a 768px tablet; the framework's rules are `graphcore docs distro/frontend` (Phones and tablets), and in gc they look like this:
+
+- **Mobile first.** Unprefixed classes are the phone layout; `md:` (768px) and `lg:` (1024px) add the wider ones. Never undo a desktop layout with `max-width` overrides.
+- **No horizontal page scroll** at 390px. A table or board scrolls inside its own container (`overflow-x-auto` on a `min-w-0` wrapper) or reflows: a list's rows become cards, a board shows one column per screen.
+- **Panes stack; side panels become drawers.** Below `md`, a sidebar (a tree or list to choose from) becomes a drawer from the leading edge, and a side panel (an item's details, its comments) a bottom sheet. Both are `bg-surface` with a `border-line` edge and `rounded-window` on their open corners, open from a button in the app's header, and close on a tap outside or on choosing something. Two-pane views show one pane at a time, with a back button in the header.
+- **Tap targets at least 44px** below `md`: `h-11` rows, buttons and inputs, `size-11` icon buttons, then `md:h-8.5` and `md:h-7.5` for the desktop density above.
+- **Inputs at 16px** below `md` (`text-base md:text-sm`), or iOS zooms the page when one takes focus.
+- **Full height from the dynamic viewport.** Full-height layouts are `h-dvh`, never `h-screen` or `100vh`. Bars and buttons fixed to an edge pad by `env(safe-area-inset-*)`, such as `pb-[env(safe-area-inset-bottom)]` on the dock.
+- **Nothing only on hover.** A row action that appears on hover is always visible below `md`, or in the row's menu; a tooltip's content is reachable by a tap.
+
+Before a pull request, screenshot every view it changes at 390×844 and 768×1024, light and dark, with Playwright (as `tracks.screens.spec.ts` does), and put the screenshots in the pull request.
 
 ## App hues
 

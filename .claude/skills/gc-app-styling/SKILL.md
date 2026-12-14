@@ -1,6 +1,6 @@
 ---
 name: gc-app-styling
-description: gc's visual standard (Block) for every app in apps/ and for the workspace shell. Use before building a new app's frontend, adding or restyling any screen, choosing colors, fonts, spacing or corner radii, adding buttons, tabs, lists or section headings, claiming an app hue, or touching react_frontend/src/theme.css or apps/workspace chrome.
+description: gc's visual standard (Block) for every app in apps/ and for the workspace shell, on desktop and phone. Use before building a new app's frontend, adding or restyling any screen, making a screen work on phones, choosing colors, fonts, spacing or corner radii, adding buttons, tabs, lists or section headings, claiming an app hue, or touching react_frontend/src/theme.css or apps/workspace chrome.
 ---
 
 # gc app styling (Block)
@@ -42,11 +42,19 @@ and this skill disagree, the doc wins: fix this skill in the same change.
    `tracking-[0.06em]`. Tracks exports it from `ui.tsx` and Stacks from `shared.tsx`; a new
    app defines the same constant. Labels are for structure: never use them for sentences
    or form-field labels.
-7. **Density:** rows are `h-8.5`–`h-9.5`, buttons and inputs `h-7.5`, padding inside a
-   window `p-3.5`–`p-4`, and gaps between groups `gap-3`.
+7. **Density:** from `md:` up, rows are `h-8.5`–`h-9.5`, buttons and inputs `h-7.5`, padding
+   inside a window `p-3.5`–`p-4`, and gaps between groups `gap-3`.
 8. **Both themes and contrast:** check light and dark. Text must reach 4.5:1 on whatever is
    behind it, the canvas included. For colored text on a tint, mix it toward `fg`
    (see `.tracks-tint-*` in `apps/tracks/react_frontend/style.css`).
+9. **Phones first** (Phones and tablets in the doc). Unprefixed classes are the 390px phone
+   layout; `md:` (768px) and `lg:` add the wider ones, never `max-width` overrides.
+   - No horizontal page scroll: wide tables and boards scroll in their own container or reflow.
+   - Below `md`, multi-pane views stack or show one pane at a time; sidebars become drawers
+     and side panels bottom sheets, opened from the app's header.
+   - Tap targets at least 44px (`h-11`, `size-11`); inputs `text-base md:text-sm`.
+   - Full height is `h-dvh`, never `h-screen`; edge-fixed bars pad by `env(safe-area-inset-*)`.
+   - Hover-only actions get a tap equivalent: visible below `md`, or in a menu.
 
 ## A new app
 
@@ -68,6 +76,8 @@ and this skill disagree, the doc wins: fix this skill in the same change.
   `react_frontend/`. It scans every Tracks view for accessibility in light and dark.
   To refresh `docs/screenshots/tracks`, add `TRACKS_SCREENSHOTS=1` in front of the command.
 - A new app with several views should get a screens spec of its own in the same shape.
+- Before a pull request, screenshot every changed view at 390×844 and 768×1024 with
+  Playwright and put the screenshots in the pull request.
 
 ## Changing the standard
 
