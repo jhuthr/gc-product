@@ -17,7 +17,7 @@ import { ShareDialog } from './Share';
 import {
   BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, DocIcon, IconButton, Problem, STACK, ShareIcon, errorText,
   kernel, nameOf, useStrategy, type CommentEntity, type DocumentEntity,
-  LABEL,
+  LABEL, Sheet, TOUCH, useNarrow,
 } from './shared';
 
 type Mode = 'preview' | 'edit';
@@ -43,11 +43,12 @@ function DocumentPage({ entityId }: { entityId?: string | null }) {
   if (placedIn && !gone) return <div className="stacks-app text-fg"><DocumentPane entityId={doc.entity_id} /></div>;
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
-      <div className="flex items-center gap-2 px-6 pt-4">
+      <div className="flex items-center gap-2 px-2 pt-safe-or-2 sm:px-6 sm:pt-4">
         <IconButton label="Back" onClick={() => navigate(doc?.parent_id ? entityPath(doc.parent_id) : '/stacks')}><BackIcon /></IconButton>
         {!gone && <Path entityId={doc.parent_id ?? null} />}
         <span className="flex-1" />
-        <UserMenu />
+        {/* The account is on the stacks' list; on a phone the path keeps the room. */}
+        <span className="hidden sm:contents"><UserMenu /></span>
       </div>
       {gone
         ? <p className="p-6 text-sm text-muted">This document was deleted, or it isn’t shared with you.</p>
@@ -78,6 +79,10 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [composing, setComposing] = useState<Quote | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  // Below `md` the threads are in a sheet over the document, opened from the bar or by tapping a passage.
+  const narrow = useNarrow();
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  useEffect(() => { if (narrow && active) setThreadsOpen(true); }, [narrow, active]);
   const threadIds = useEntityQuery({ typeIds: [COMMENT], parentId: entityId, all: true, suspend: true }).ids;
   const threads = useEntities(threadIds) as CommentEntity[];
   const prose = useRef<HTMLDivElement>(null);
@@ -114,7 +119,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   };
 
   return (
-    <article className="@container flex w-full flex-col gap-5 px-6 py-6 @3xl:px-8">
+    <article className="@container flex w-full flex-col gap-5 px-3 pb-safe-or-6 pt-4 sm:px-6 sm:py-6 @3xl:px-8">
       <div className="flex flex-wrap items-center gap-3">
         <Title doc={doc} />
         <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
@@ -126,10 +131,16 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         )}
         <span className="flex-1" />
         <span className="font-mono text-[11px] text-muted tabular-nums">Version {doc.version}</span>
+        {narrow && (
+          <Button onClick={() => setThreadsOpen(true)} aria-label={`Comments, ${shown.length}`}>
+            <CommentIcon />
+            <span className="rounded-full bg-surface-2 px-1.5 text-xs tabular-nums">{shown.length}</span>
+          </Button>
+        )}
         {resolvedCount > 0 && (
           <button type="button" aria-pressed={state.showResolved} onClick={() => void update({ showResolved: !state.showResolved })}
             title={state.showResolved ? 'Hide resolved threads' : 'Show resolved threads'}
-            className={`flex h-7.5 items-center gap-1.5 rounded-control border px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${state.showResolved ? 'border-accent/40 bg-accent/10 text-fg' : 'border-line bg-surface text-muted hover:text-fg'}`}>
+            className={`flex h-7.5 items-center gap-1.5 rounded-control border px-2.5 text-sm transition-colors touch:min-h-tap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${state.showResolved ? 'border-accent/40 bg-accent/10 text-fg' : 'border-line bg-surface text-muted hover:text-fg'}`}>
             <CheckIcon />Resolved
             <span className={`rounded-full px-1.5 text-xs tabular-nums ${state.showResolved ? 'bg-accent text-on-accent' : 'bg-surface-2'}`}>{resolvedCount}</span>
           </button>
@@ -138,7 +149,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
           {(['preview', 'edit'] as Mode[]).map((mode) => (
             <button key={mode} type="button" role="tab" aria-selected={state.mode === mode}
               onClick={() => { setPending(null); void update({ mode }); }}
-              className={`h-6.5 rounded-[4px] px-3 text-sm transition-colors ${state.mode === mode ? 'bg-accent text-on-accent font-medium' : 'text-muted hover:text-fg'}`}>
+              className={`h-6.5 rounded-[4px] px-3 text-sm transition-colors touch:h-9.5 ${state.mode === mode ? 'bg-accent text-on-accent font-medium' : 'text-muted hover:text-fg'}`}>
               {mode === 'preview' ? 'Read' : 'Edit'}
             </button>
           ))}
@@ -149,12 +160,22 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         {state.mode === 'edit'
           ? <Editor doc={doc} onSelect={setPending} />
           : <Reading proseRef={prose} doc={doc} threads={shown} active={active} setActive={setActive} composing={composing} onSelect={setPending} />}
-        <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
-          closeComposer={() => setComposing(null)} positioned={state.mode === 'preview'} />
+        {!narrow && (
+          <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
+            closeComposer={() => setComposing(null)} positioned={state.mode === 'preview'} />
+        )}
       </div>
+      {narrow && (threadsOpen || composing) && (
+        <Sheet label="Comments" onClose={() => { setThreadsOpen(false); setComposing(null); setActive(null); }}>
+          <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
+            closeComposer={() => setComposing(null)} positioned={false} />
+        </Sheet>
+      )}
       {pending && (
-        <div role="toolbar" aria-label="Selection" style={{ left: pending.x, top: pending.y }}
-          className="stacks-app fixed z-40 flex -translate-y-full items-center pb-1.5">
+        // With a mouse the toolbar sits over the selection; on a touch screen the system's own menu is there,
+        // so it docks at the bottom of the screen instead.
+        <div role="toolbar" aria-label="Selection" style={TOUCH.matches ? undefined : { left: pending.x, top: pending.y }}
+          className={`stacks-app fixed z-40 flex items-center ${TOUCH.matches ? 'inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] justify-center [&_button]:min-h-tap [&>div]:h-tap' : '-translate-y-full pb-1.5'}`}>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={startComment} disabled={!!pending.blocked}
             className="flex h-7.5 items-center gap-1.5 rounded-control bg-accent px-2.5 text-sm font-medium text-on-accent shadow-lg disabled:cursor-default disabled:bg-fg disabled:text-on-fg disabled:opacity-90">
             <CommentIcon />{pending.blocked ?? 'Comment'}
@@ -233,6 +254,16 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
   const plugins = useMemo(() => [rehypeThreadMarks(ids)], [ids]);
   const embedParagraph = useMemo(() => paragraph(doc.entity_id), [doc.entity_id]);
 
+  // A touch screen selects with a long press and handles, with no mouseup: follow the selection as it settles.
+  const settle = useRef(() => {});
+  useEffect(() => {
+    if (!TOUCH.matches) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const changed = () => { clearTimeout(timer); timer = setTimeout(() => settle.current(), 350); };
+    document.addEventListener('selectionchange', changed);
+    return () => { clearTimeout(timer); document.removeEventListener('selectionchange', changed); };
+  }, []);
+
   const selected = () => {
     const selection = window.getSelection();
     const text = selection?.toString() ?? '';
@@ -251,6 +282,7 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
     onSelect({ quote: text, start: codePointOffset(doc.body, at), ...place });
   };
 
+  settle.current = selected;
   return (
     <div
       ref={ref}
@@ -260,7 +292,7 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
         const mark = (e.target as HTMLElement).closest('mark[data-threads]') as HTMLElement | null;
         setActive(mark ? mark.dataset.threads!.split(' ').find((id) => id !== COMPOSING) ?? null : null);
       }}
-      className="stacks-prose min-h-48 min-w-0 rounded-window border border-line bg-surface px-8 py-7 shadow-xs"
+      className="stacks-prose min-h-48 min-w-0 rounded-window border border-line bg-surface px-4 py-5 shadow-xs sm:px-8 sm:py-7"
     >
       {doc.body.trim() ? (
         <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins}
@@ -337,13 +369,13 @@ export function Editor({ doc, onSelect }: { doc: DocumentEntity; onSelect: (pend
             onChange={(e) => { edit({ body: e.target.value }); onSelect(null); }}
             onMouseUp={() => selected()}
             onKeyUp={(e) => e.shiftKey && selected()}
-            className="min-h-[65vh] w-full resize-y rounded-window border border-line bg-surface px-8 py-7 font-mono text-sm leading-6 text-fg shadow-xs focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+            className="min-h-[65dvh] w-full resize-y rounded-window border border-line bg-surface px-4 py-5 font-mono sm:px-8 sm:py-7 text-sm leading-6 text-fg shadow-xs focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
           />
         </div>
         {merging && (
           <div className="flex flex-col gap-1">
             <span className={`${LABEL} text-muted`}>Saved by someone else (version {doc.version})</span>
-            <pre className="min-h-[65vh] overflow-auto whitespace-pre-wrap rounded-window border border-line bg-surface-2 px-8 py-7 font-mono text-sm leading-6">{doc.body}</pre>
+            <pre className="min-h-[65dvh] overflow-auto whitespace-pre-wrap rounded-window border border-line bg-surface-2 px-4 py-5 sm:px-8 sm:py-7 font-mono text-sm leading-6">{doc.body}</pre>
           </div>
         )}
       </div>
@@ -522,7 +554,7 @@ function ThreadCard({ thread, active, onFocus, detached = false }: { thread: Com
       <form onSubmit={send} onClick={(e) => e.stopPropagation()} className="flex gap-1.5">
         <label htmlFor={`reply-${thread.entity_id}`} className="sr-only">Reply</label>
         <input id={`reply-${thread.entity_id}`} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Reply"
-          className="h-7.5 min-w-0 flex-1 rounded-control border border-line bg-surface px-2 text-sm focus:border-accent focus:outline-none" />
+          className="h-7.5 min-w-0 flex-1 rounded-control border border-line bg-surface px-2 text-sm focus:border-accent focus:outline-none touch:min-h-tap" />
         {reply.trim() && <Button kind="primary" type="submit" disabled={busy}>Reply</Button>}
       </form>
       <Problem>{error && errorText(error)}</Problem>
@@ -540,7 +572,7 @@ function CommentBody({ comment, reply = false }: { comment: CommentEntity; reply
       <div className="flex items-center gap-2">
         <Author id={comment.owner} />
         <span className="flex-1" />
-        <span className="flex gap-2 opacity-0 transition-opacity group-hover/comment:opacity-100 group-focus-within/comment:opacity-100">
+        <span className="flex gap-2 opacity-0 transition-opacity group-hover/comment:opacity-100 group-focus-within/comment:opacity-100 touch:opacity-100 [&>button]:touch:min-h-tap [&>button]:touch:px-2">
           {mine && draft === null && (
             <button type="button" className="text-xs text-muted hover:text-fg" onClick={(e) => { e.stopPropagation(); setDraft(comment.body); }}>Edit</button>
           )}

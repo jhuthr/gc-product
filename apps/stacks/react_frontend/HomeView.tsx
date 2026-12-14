@@ -29,22 +29,21 @@ function Home() {
 
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
-      <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
-        <div className="flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-window bg-accent text-on-accent"><StackIcon /></span>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="text-xl font-bold tracking-tight">Stacks</h1>
-            <p className="text-sm text-muted">Documents in folders, shared with your team and discussed in comments.</p>
-          </div>
-          <UserMenu />
-        </div>
+      <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-safe-or-8 pt-safe-or-5 sm:px-6 sm:py-8">
+        {/* On a phone the description runs under the whole row, so the title and the account keep their room. */}
+        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0">
+          <span className="flex size-9 items-center justify-center rounded-window bg-accent text-on-accent sm:row-span-2"><StackIcon /></span>
+          <h1 className="text-xl font-bold tracking-tight">Stacks</h1>
+          <div className="min-w-0 sm:col-start-3 sm:row-span-2 sm:row-start-1"><UserMenu /></div>
+          <p className="col-span-3 text-sm text-muted sm:col-span-1 sm:col-start-2">Documents in folders, shared with your team and discussed in comments.</p>
+        </header>
         <NewStack />
         <div role="tablist" aria-label="Stacks" className="flex gap-1 border-b border-line">
           {(['mine', 'shared'] as Section[]).map((section) => {
             const on = state.section === section;
             return (
               <button key={section} role="tab" type="button" aria-selected={on} onClick={() => void update({ section })}
-                className={`-mb-px flex items-center gap-2 border-b-2 px-3 pb-2.5 text-sm font-medium transition-colors ${on ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`}>
+                className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 pb-2.5 text-sm font-medium transition-colors touch:min-h-tap ${on ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`}>
                 {section === 'mine' ? 'My stacks' : 'Shared with me'}
                 <span className={`rounded-full px-1.5 text-xs tabular-nums ${on ? 'bg-accent/12 text-accent' : 'bg-surface-2 text-muted'}`}>
                   {section === 'mine' ? mine.length : shared.length}
@@ -113,12 +112,12 @@ function NewStack() {
     <form onSubmit={create} className="flex flex-col gap-2">
       <div className="flex gap-2">
         <label htmlFor="new-stack-name" className="sr-only">New stack name</label>
-        <div className="relative flex flex-1">
+        <div className="relative flex min-w-0 flex-1">
           <TextInput id="new-stack-name" value={name} onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && setName('')}
             placeholder="Name a new stack, such as Team handbook" className="h-9 flex-1 pr-9" />
           {name && (
-            <IconButton label="Clear" onClick={() => setName('')} className="absolute right-1 top-1"><XIcon /></IconButton>
+            <IconButton label="Clear" onClick={() => setName('')} className="absolute right-1 top-1/2 -translate-y-1/2"><XIcon /></IconButton>
           )}
         </div>
         <Button kind="primary" type="submit" disabled={busy || !name.trim()} className="h-9">Create stack</Button>

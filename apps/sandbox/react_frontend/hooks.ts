@@ -334,3 +334,21 @@ export function useReadiness(sandbox: SandboxEntity, phase: Phase): ReadyState &
   const state = useSyncExternalStore(check ? check.subscribe : never, check ? check.getState : () => CHECKING);
   return { ...state, ready: ready || (!origin && phase === 'running'), retry: () => setTries((was) => was + 1) };
 }
+
+/**
+ * A phone, a narrow window, or a touch screen narrower than a laptop's (a tablet held upright): the sandbox's
+ * page shows one window at a time, filling the screen, with the dock as a bar along the bottom instead of
+ * windows to move and size. The same rule as gc's workspace uses for its one-window mode.
+ */
+export function useCompact(query = '(max-width: 767px), (max-width: 1023px) and (pointer: coarse)'): boolean {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia(query);
+    const change = () => setCompact(media.matches);
+    change();
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, [query]);
+  return compact;
+}

@@ -153,7 +153,7 @@ export function MoveDialog({ items, projectId, onClose, onMoved }: {
     const results = await Promise.all(todo.map((item) => act(TracksStrategies.moveWorkItem(item.entity_id, { parent_id: target }))));
     if (results.every(Boolean)) { onClose(); onMoved?.(); }
   };
-  const row = 'flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left text-sm outline-none hover:bg-surface-2 focus-visible:bg-surface-2';
+  const row = 'flex h-8 touch:h-tap w-full min-w-0 items-center gap-2 rounded-control px-2 text-left text-sm outline-none hover:bg-surface-2 focus-visible:bg-surface-2';
   return (
     <Modal title={items.length === 1 ? `Move “${items[0].title}”` : `Move ${items.length} items`} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button>

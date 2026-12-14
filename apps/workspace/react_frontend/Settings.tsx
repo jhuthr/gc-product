@@ -36,8 +36,8 @@ const SECTIONS: Array<{ group: string; items: Array<{ id: Section; label: string
 
 const card = 'divide-y divide-fg/6 overflow-hidden rounded-[8px] border border-fg/10';
 const row = 'flex h-11 items-center gap-3 px-3';
-const iconButton = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-fg/8 hover:text-fg disabled:pointer-events-none disabled:opacity-25';
-const button = 'flex h-7.5 shrink-0 items-center gap-1.5 rounded-control border border-fg/12 bg-raised px-2.5 text-[13px] font-medium text-fg hover:bg-fg/5';
+const iconButton = 'flex h-7 w-7 shrink-0 touch:size-tap items-center justify-center rounded-control text-muted hover:bg-fg/8 hover:text-fg disabled:pointer-events-none disabled:opacity-25';
+const button = 'flex h-7.5 shrink-0 touch:min-h-tap items-center gap-1.5 rounded-control border border-fg/12 bg-raised px-2.5 text-[13px] font-medium text-fg hover:bg-fg/5';
 const chip = 'shrink-0 rounded-full border border-fg/12 px-1.5 text-[11px] leading-[18px] text-muted';
 const heading = 'text-xs font-medium text-muted';
 
@@ -288,23 +288,24 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
   const shown = SECTIONS.flatMap((g) => g.items).find((s) => s.id === section)!;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center md:p-4">
       <div aria-hidden data-testid="settings-scrim" onClick={onClose} className="gc-scrim absolute inset-0" />
       <div ref={dialog} role="dialog" aria-modal="true" aria-label="Workspace settings" data-testid="settings" tabIndex={-1}
-        className="gc-dialog relative flex h-[540px] max-h-full w-[760px] max-w-full overflow-hidden rounded-window bg-raised text-sm text-fg outline-none">
-        <nav aria-label="Settings sections" className="flex w-[208px] shrink-0 flex-col gap-5 border-r border-fg/8 bg-surface-2 p-3">
-          <div className="flex items-center gap-2 px-2 pt-1.5">
+        className="gc-dialog relative flex h-full w-full flex-col overflow-hidden bg-raised pt-safe text-sm text-fg outline-none md:h-[540px] md:max-h-full md:w-[760px] md:max-w-full md:flex-row md:rounded-window md:pt-0">
+        {/* On a phone the dialog fills the screen and its sections are a row of tabs that scrolls sideways. */}
+        <nav aria-label="Settings sections" className="scrollbar-none flex shrink-0 gap-1 overflow-x-auto border-b border-fg/8 bg-surface-2 p-2 md:w-[208px] md:flex-col md:gap-5 md:overflow-visible md:border-b-0 md:border-r md:p-3">
+          <div className="hidden items-center gap-2 px-2 pt-1.5 md:flex">
             <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-fg text-[11px] font-semibold text-on-fg">{(workspace.name || 'W').charAt(0).toUpperCase()}</span>
             <span className="min-w-0 truncate font-semibold tracking-tight">{workspace.name || 'Workspace'}</span>
           </div>
           {SECTIONS.map(({ group, items }) => (
-            <div key={group} className="space-y-0.5">
-              <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted">{group}</p>
+            <div key={group} className="flex gap-1 md:block md:space-y-0.5">
+              <p className="hidden px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted md:block">{group}</p>
               {items.map((s) => (
                 <button key={s.id} type="button" aria-current={section === s.id ? 'page' : undefined} onClick={() => setSection(s.id)}
-                  className={`flex h-8 w-full items-center gap-2.5 rounded-control px-2 text-[13px] ${section === s.id ? 'bg-fg/8 font-medium text-fg' : 'text-muted hover:bg-fg/5 hover:text-fg'}`}>
+                  className={`flex h-tap shrink-0 items-center gap-2 whitespace-nowrap rounded-control px-3 text-[13px] md:h-8 md:w-full md:gap-2.5 md:px-2 ${section === s.id ? 'bg-fg/8 font-medium text-fg' : 'text-muted hover:bg-fg/5 hover:text-fg'}`}>
                   {s.icon}
-                  <span className="flex-1 text-left">{s.label}</span>
+                  <span className="text-left md:flex-1">{s.label}</span>
                   {s.id === 'connections' && down && <span title="A connection did not answer" className="h-1.5 w-1.5 rounded-full bg-bad" />}
                 </button>
               ))}
@@ -313,14 +314,14 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-start gap-3 px-6 pb-4 pt-5">
+          <div className="flex items-start gap-3 px-4 pb-4 pt-4 md:px-6 md:pt-5">
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-semibold tracking-tight">{shown.label}</h2>
               <p className="mt-0.5 text-[13px] text-muted">{shown.about}</p>
             </div>
-            <button type="button" aria-label="Close settings" title="Close (esc)" onClick={onClose} className={`${iconButton} -mr-2 -mt-1`}><CloseIcon /></button>
+            <button type="button" aria-label="Close settings" title="Close (esc)" onClick={onClose} className={`${iconButton} -mr-2 -mt-1 touch:-mt-2.5`}><CloseIcon /></button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+          <div className="scroll-contained min-h-0 flex-1 overflow-y-auto px-4 pb-safe-or-6 md:px-6 md:pb-6">
             {problem && <p role="alert" className="mb-3 rounded-control bg-bad/13 px-2.5 py-1.5 text-[13px] text-bad">{problem}</p>}
             {section === 'apps' && <Apps workspace={workspace} update={update} />}
             {section === 'shortcuts' && <Shortcuts workspace={workspace} update={update} />}

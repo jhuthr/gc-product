@@ -52,37 +52,38 @@ function DiagramPage({ diagram }: { diagram: DiagramEntity }) {
   };
   return (
     <div className="diagrams-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
-      <div className="flex items-center gap-2 px-6 pt-4">
+      <div className="flex items-center gap-1 px-2 pt-safe-or-2 sm:gap-2 sm:px-6 sm:pt-4">
         <IconButton label="Back" onClick={() => navigate(diagram.parent_id ? entityPath(diagram.parent_id) : '/diagrams')}>
           <path d="M10 3 5 8l5 5" />
         </IconButton>
         {title === null ? (
           <button type="button" onClick={() => setTitle(diagram.title)} title="Rename"
-            className="rounded-control px-1 text-xl font-semibold tracking-tight hover:bg-surface-2">{diagram.title}</button>
+            className="min-w-0 truncate rounded-control px-1 text-lg font-semibold tracking-tight hover:bg-surface-2 sm:text-xl">{diagram.title}</button>
         ) : (
           <input autoFocus aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={save}
             onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setTitle(null); }}
-            className="rounded-control border border-accent bg-surface px-2 py-0.5 text-xl font-semibold focus:outline-none" />
+            className="min-w-0 flex-1 rounded-control border border-accent bg-surface px-2 py-0.5 text-xl font-semibold focus:outline-none sm:flex-none" />
         )}
         <IconButton label="Share this diagram" onClick={() => setSharing(!sharing)}>
           <path d="M8 10V2.5M5 5.5l3-3 3 3M3.5 8v5.5h9V8" />
         </IconButton>
         <span className="flex-1" />
-        <span className="text-xs text-muted tabular-nums">Version {diagram.version}</span>
-        <UserMenu />
+        <span className="hidden text-xs text-muted tabular-nums sm:inline">Version {diagram.version}</span>
+        {/* The account is on the diagrams' list; on a phone the title keeps the room. */}
+        <span className="hidden sm:contents"><UserMenu /></span>
       </div>
-      {error && <p role="alert" className="mx-6 mt-2 rounded-control bg-bad/10 px-3 py-1.5 text-sm text-bad">{error.message}</p>}
+      {error && <p role="alert" className="mx-3 mt-2 sm:mx-6 rounded-control bg-bad/10 px-3 py-1.5 text-sm text-bad">{error.message}</p>}
       {sharing && (
-        <div className="mx-6 mt-3 rounded-window border border-line bg-surface p-3">
+        <div className="mx-3 mt-3 rounded-window border border-line bg-surface p-3 sm:mx-6">
           <AccessPanel entityId={diagram.entity_id} sendStrategyRequest={sendStrategyRequest} />
         </div>
       )}
-      <main className="flex flex-col gap-4 px-6 py-5">
-        <div className="rounded-window border border-line bg-surface p-6 shadow-xs">
+      <main className="flex flex-col gap-4 px-3 pb-safe-or-5 pt-4 sm:px-6 sm:py-5">
+        <div className="rounded-window border border-line bg-surface p-3 shadow-xs sm:p-6">
           <MermaidDiagram source={diagram.source} />
         </div>
         <details className="rounded-window border border-line bg-surface">
-          <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium">Source</summary>
+          <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium touch:py-3.5">Source</summary>
           <pre className="overflow-x-auto border-t border-line px-4 py-3 font-mono text-xs leading-5">{diagram.source}</pre>
         </details>
         <p className="text-xs text-muted">
@@ -98,7 +99,7 @@ function CopyId({ id }: { id: string }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
-    <button type="button" title="Copy" className="rounded-control bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-fg hover:bg-accent/10"
+    <button type="button" title="Copy" className="break-all rounded-control bg-surface-2 px-1.5 py-0.5 text-left font-mono text-[11px] text-fg hover:bg-accent/10 touch:py-2"
       onClick={() => {
         void navigator.clipboard?.writeText(id).then(() => {
           setCopied(true);
@@ -113,7 +114,7 @@ function CopyId({ id }: { id: string }) {
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick}
-      className="inline-flex size-7 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
+      className="inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted touch:size-tap hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
     </button>
   );

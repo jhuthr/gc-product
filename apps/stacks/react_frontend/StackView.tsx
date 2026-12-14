@@ -11,10 +11,10 @@ import { MoveDialog, moveRequest } from './Move';
 import { StacksStrategies } from './generated/strategies';
 import { ShareDialog } from './Share';
 import {
-  BackIcon, Button, ChevronIcon, DIAGRAM, DOCUMENT, DiagramIcon, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
+  BackIcon, Button, ChevronIcon, ContentsIcon, DIAGRAM, DOCUMENT, DiagramIcon, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
   MoveIcon, PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
   useOpenElsewhere, useStrategy, type FolderEntity, type StackEntity,
-  LABEL,
+  LABEL, TOUCH, useNarrow,
 } from './shared';
 
 type Kind = 'folder' | 'document';
@@ -66,6 +66,9 @@ function Collection({ entityId }: { entityId?: string | null }) {
   const root = useEntity(entityId, { suspend: true }) as StackEntity | FolderEntity | null;
   const [state, update] = useViewState<{ expanded: string[]; selected: string | null }>({ expanded: [], selected: null });
   const [creating, setCreating] = useState<Creating | null>(null);
+  // Below `md` one pane shows at a time: the tree until something is chosen, then the reader, with the tree in a drawer.
+  const narrow = useNarrow();
+  const [drawer, setDrawer] = useState(false);
   const latest = useRef({ state, update, rootId: entityId });
   latest.current = { state, update, rootId: entityId };
   const actions = useMemo<TreeActions>(() => ({
@@ -73,7 +76,10 @@ function Collection({ entityId }: { entityId?: string | null }) {
       const { state: now, update: save } = latest.current;
       void save({ expanded: now.expanded.includes(id) ? now.expanded.filter((x) => x !== id) : [...now.expanded, id] });
     },
-    select: (selected) => void latest.current.update({ selected }),
+    select: (selected) => {
+      setDrawer(false);
+      void latest.current.update({ selected });
+    },
     create: (next) => {
       const { state: now, update: save, rootId } = latest.current;
       setCreating(next);
@@ -88,6 +94,7 @@ function Collection({ entityId }: { entityId?: string | null }) {
   );
   const scroller = useRef<HTMLDivElement>(null);
   const [watch] = useState(() => watcher(() => scroller.current));
+  const reading = state.selected !== null;
   if (!root || root.deleted || root.forbidden) {
     return <p className="stacks-app p-6 text-sm text-muted">This stack was deleted, or it isn’t shared with you.</p>;
   }
@@ -97,9 +104,11 @@ function Collection({ entityId }: { entityId?: string | null }) {
     <StateContext.Provider value={tree}>
     <WatchContext.Provider value={watch}>
       <div className="stacks-app flex h-full flex-col bg-canvas text-fg md:flex-row">
-        <aside aria-label="Stack contents"
-          className="flex max-h-[50vh] shrink-0 flex-col border-b border-line bg-surface md:max-h-none md:w-80 md:border-b-0 md:border-r">
-          <SidebarHeading root={root} />
+        {narrow && reading && drawer && <div aria-hidden className="gc-overlay-scrim z-40" onClick={() => setDrawer(false)} />}
+        <aside aria-label="Stack contents" className={!narrow
+          ? 'flex w-80 shrink-0 flex-col border-r border-line bg-surface'
+          : !reading ? 'flex min-h-0 flex-1 flex-col bg-surface pt-safe' : drawer ? 'gc-drawer z-50' : 'hidden'}>
+          <SidebarHeading root={root} onDismiss={narrow && reading ? () => setDrawer(false) : undefined} />
           <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
             <DropTarget into={root.entity_id} className="min-h-full">
               <Loading fallback={<SkeletonList rows={5} />}>
@@ -109,7 +118,16 @@ function Collection({ entityId }: { entityId?: string | null }) {
           </div>
           <div className="hidden border-t border-line px-3 py-2 md:block"><UserMenu placement="above" /></div>
         </aside>
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${narrow && !reading ? 'hidden' : ''}`}>
+          {narrow && reading && (
+            <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-surface px-2 pb-1 pt-safe-or-1">
+              <IconButton label="Show contents" aria-expanded={drawer} onClick={() => setDrawer(true)}><ContentsIcon /></IconButton>
+              <button type="button" onClick={() => setDrawer(true)} className="min-h-tap min-w-0 flex-1 truncate rounded-control px-1 text-left text-sm font-semibold tracking-tight">
+                {nameOf(root)}
+              </button>
+              <IconButton label="Close document" onClick={() => actions.select(null)}><XIcon /></IconButton>
+            </div>
+          )}
           <Loading fallback={<div className="p-8"><SkeletonLines count={10} /></div>}>
             <Reader root={root} />
           </Loading>
@@ -121,7 +139,7 @@ function Collection({ entityId }: { entityId?: string | null }) {
   );
 }
 
-function SidebarHeading({ root }: { root: StackEntity | FolderEntity }) {
+function SidebarHeading({ root, onDismiss }: { root: StackEntity | FolderEntity; onDismiss?: () => void }) {
   const isStack = root.entity_type_id === STACK;
   const navigate = useNavigate();
   const { create } = useTreeActions();
@@ -156,6 +174,7 @@ function SidebarHeading({ root }: { root: StackEntity | FolderEntity }) {
           { label: 'New document', icon: <DocIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'document' }) },
           { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'folder' }) },
         ]} />
+        {onDismiss && <IconButton label="Hide contents" onClick={onDismiss}><XIcon /></IconButton>}
       </div>
       {isStack && <Description stack={root as StackEntity} />}
       <Problem>{error && errorText(error)}</Problem>
@@ -253,7 +272,7 @@ const TreeRow = memo(function TreeRow({ name, kind, ...row }: RowProps & { name:
   useEffect(() => (seen || !watch || !placeholder.current ? undefined : watch(placeholder.current, () => setSeen(true))), [seen, watch]);
   if (seen || row.isSelected) return <Row {...row} />;
   return (
-    <div ref={placeholder} className="flex h-8.5 items-center gap-1.5 pl-1 pr-1 text-sm text-fg" style={{ paddingLeft: row.depth * 16 + 8 }}>
+    <div ref={placeholder} className="flex h-8.5 items-center gap-1.5 pl-1 pr-1 text-sm text-fg touch:h-tap" style={{ paddingLeft: row.depth * 16 + 8 }}>
       <span className="flex w-3.5 justify-center text-muted">{row.isFolder && <ChevronIcon open={row.open} />}</span>
       <span className="text-muted">{rowIcon(kind, row.isFolder, row.open)}</span>
       <span className="truncate">{name}</span>
@@ -278,7 +297,7 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
         e.dataTransfer.effectAllowed = 'move';
       }}
       aria-selected={isSelected}
-      className={`group/row flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors ${drop.over && isFolder ? 'bg-accent/10 outline-1 outline-dashed outline-accent/50' : isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
+      className={`group/row flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors touch:h-tap ${drop.over && isFolder ? 'bg-accent/10 outline-1 outline-dashed outline-accent/50' : isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
       style={{ paddingLeft: depth * 16 + 4 }}
     >
       <button type="button" onClick={() => { if (isFolder) toggle(entityId); else select(entityId); }}
@@ -287,18 +306,21 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
         <span className={isSelected ? 'text-accent' : 'text-muted'}>{rowIcon(entity?.entity_type_id, isFolder, open)}</span>
         <span className="truncate">{name}</span>
       </button>
-      <span className={`flex items-center transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100'}`}>
+      {/* With a mouse the row's actions show on hover; on a touch screen there is no hover, so they always show. */}
+      <span className={`flex items-center transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 touch:opacity-100'}`}>
         {isFolder && (
           <Menu label={`New in ${name}`} icon={<PlusIcon />} items={[
             { label: 'New document', icon: <DocIcon />, onSelect: () => create({ inside: entityId, kind: 'document' }) },
             { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: entityId, kind: 'folder' }) },
           ]} />
         )}
-        <IconButton label={`Delete ${name}`} onClick={() => setDialog('delete')} className="hover:text-bad"><TrashIcon /></IconButton>
+        {/* On a touch screen Delete moves into the menu, so the row keeps room for its name. */}
+        <IconButton label={`Delete ${name}`} onClick={() => setDialog('delete')} className="hover:text-bad touch:hidden"><TrashIcon /></IconButton>
         <Menu label={`More for ${name}`} icon={<DotsIcon />} items={[
           ...(isFolder ? [] : [{ label: 'Share', icon: <ShareIcon />, onSelect: () => setDialog('share') }]),
           { label: 'Move to…', icon: <MoveIcon />, onSelect: () => setDialog('move') },
           { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entityId)) },
+          ...(TOUCH.matches ? [{ label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') }] : []),
         ]} />
       </span>
       {dialog === 'move' && entity && <MoveDialog entry={entity} onClose={() => setDialog(null)} />}
@@ -332,7 +354,7 @@ function CreateRow({ parentId, kind, depth }: { parentId: string; kind: Kind; de
   };
   return (
     <li className="flex flex-col gap-1">
-      <form onSubmit={submit} className="flex h-8.5 items-center gap-1 pr-1" style={{ paddingLeft: depth * 16 + 24 }}>
+      <form onSubmit={submit} className="flex h-8.5 items-center gap-1 pr-1 touch:h-tap" style={{ paddingLeft: depth * 16 + 24 }}>
         <span className="text-accent">{kind === 'folder' ? <FolderIcon /> : <DocIcon />}</span>
         <label htmlFor="new-tree-item" className="sr-only">{kind === 'folder' ? 'Folder name' : 'Document title'}</label>
         <TextInput id="new-tree-item" autoFocus value={name} onChange={(e) => setName(e.target.value)} className="h-7 flex-1"
@@ -382,7 +404,7 @@ function Reader({ root }: { root: StackEntity | FolderEntity }) {
     return <DocumentPane entityId={entity.entity_id} />;
   }
   if (entity && entity.entity_type_id === DIAGRAM && !entity.deleted && !entity.forbidden) {
-    return <div className="px-6 py-6 lg:px-8"><EntityView entityId={entity.entity_id} context={[root.entity_id]} inline /></div>;
+    return <div className="px-4 py-5 sm:px-6 sm:py-6 lg:px-8"><EntityView entityId={entity.entity_id} context={[root.entity_id]} inline /></div>;
   }
   return <Overview root={root} />;
 }
@@ -393,7 +415,7 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
   const [draft, setDraft] = useState<string | null>(null);
   const { run, busy, error } = useStrategy();
   return (
-    <div className="flex max-w-3xl flex-col gap-4 px-8 py-10">
+    <div className="flex max-w-3xl flex-col gap-4 px-4 py-6 sm:px-8 sm:py-10">
       <h1 className="text-2xl font-bold tracking-tight">{nameOf(root)}</h1>
       {isStack && (draft === null ? (
         <div className="flex flex-col items-start gap-2">
@@ -422,7 +444,7 @@ function Overview({ root }: { root: StackEntity | FolderEntity }) {
 
 const fallback = (
   <div className="flex h-full">
-    <div className="w-80 border-r border-line p-3"><SkeletonList rows={8} /></div>
+    <div className="hidden w-80 border-r border-line p-3 md:block"><SkeletonList rows={8} /></div>
     <div className="flex-1 p-8"><SkeletonLines count={10} /></div>
   </div>
 );

@@ -20,7 +20,8 @@ import { StatusMark } from './data';
 type Zone = 'before' | 'inside' | 'after';
 interface Drop { id: string; zone: Zone }
 
-const ROW = 36;
+// Taller on a touch screen, so a row and its controls take a finger.
+const ROW = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 44 : 36;
 // Where a top-level row's expander starts, and how far each level sits in from the one above.
 const LEAD = 34;
 const STEP = 20;
@@ -330,11 +331,11 @@ function Row({ row, vocabulary, projectId, open, canToggle, selected, tabbable, 
         <span aria-hidden className={`pointer-events-none absolute right-0 z-10 h-0.5 bg-accent ${drop === 'before' ? '-top-px' : '-bottom-px'}`} style={{ left: LEAD + depth * STEP }} />
       )}
       <button type="button" ref={drag.setNodeRef} {...drag.listeners} tabIndex={-1} aria-label={`Drag ${item.title}`} title="Drag to reorder or nest"
-        className="absolute inset-y-0 left-0 flex w-4 cursor-grab touch-none items-center justify-center text-muted opacity-0 outline-none group-hover/row:opacity-100 max-sm:hidden">
+        className="absolute inset-y-0 left-0 flex w-4 cursor-grab touch-none items-center justify-center text-muted opacity-0 outline-none group-hover/row:opacity-100 touch:opacity-100 max-sm:hidden">
         <GripIcon />
       </button>
       <input type="checkbox" checked={selected} onChange={onSelect} tabIndex={-1} aria-label={`Select ${item.title}`}
-        className={`size-3.5 shrink-0 accent-(--color-accent) ${selected ? '' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 max-sm:opacity-100'}`} />
+        className={`size-3.5 shrink-0 accent-(--color-accent) ${selected ? '' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 touch:opacity-100 max-sm:opacity-100'}`} />
       {depth > 0 && <span style={{ width: depth * STEP - 6 }} className="shrink-0" aria-hidden />}
       {childCount ? (
         <button type="button" tabIndex={-1} onClick={onToggle} disabled={!canToggle} aria-label={open ? `Collapse ${item.title}` : `Expand ${item.title}`}

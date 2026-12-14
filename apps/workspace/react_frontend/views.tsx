@@ -15,6 +15,7 @@ import {
 import { Canvas } from './Canvas';
 import { AssistantPanel } from './AssistantPanel';
 import { Dock } from './Dock';
+import { MobileShell, useMobileShell } from './MobileShell';
 import { SettingsIcon } from './icons';
 import { Settings } from './Settings';
 import { WorkspaceStrategies } from './generated/strategies';
@@ -60,7 +61,7 @@ export const HomeView = defineView('home', WorkspaceHome);
 export const WorkspaceHomeView = defineView('workspace.home', WorkspaceHome, { label: 'Workspaces' });
 
 /** The workspace's name; clicked, it becomes a field that renames it on Enter or when it loses focus. */
-function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; settings: React.ReactNode }) {
+function WorkspaceName({ workspace, settings, inline = false }: { workspace: WorkspaceEntity; settings?: React.ReactNode; inline?: boolean }) {
   const run = useRun();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(workspace.name);
@@ -81,8 +82,8 @@ function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; se
     </span>
   );
   return (
-    <div data-workspace={workspace.entity_id} className="absolute left-3 top-3 z-10">
-      <div className="gc-float flex h-9 items-center rounded-[8px] p-1 text-sm text-fg">
+    <div data-workspace={workspace.entity_id} className={inline ? 'relative min-w-0' : 'absolute left-3 top-3 z-10'}>
+      <div className={inline ? 'flex h-tap min-w-0 items-center text-sm text-fg' : 'gc-float flex h-9 items-center rounded-[8px] p-1 text-sm text-fg'}>
         {editing ? (
           <span className="flex h-7 items-center gap-2 pl-1">
             {monogram}
@@ -92,17 +93,21 @@ function WorkspaceName({ workspace, settings }: { workspace: WorkspaceEntity; se
                 if (e.key === 'Enter') e.currentTarget.blur();
                 if (e.key === 'Escape') { setName(workspace.name); setEditing(false); }
               }}
-              className="h-7 w-52 rounded-control bg-fg/6 px-2 font-semibold tracking-tight outline-none ring-2 ring-fg/20" />
+              className={`${inline ? 'h-9 w-full min-w-0' : 'h-7 w-52'} rounded-control bg-fg/6 px-2 font-semibold tracking-tight outline-none ring-2 ring-fg/20`} />
           </span>
         ) : (
           <button type="button" data-testid="workspace-name" title="Rename" onClick={() => setEditing(true)}
-            className="flex h-7 max-w-72 items-center gap-2 rounded-control pl-1 pr-2 font-semibold tracking-tight hover:bg-fg/6">
+            className={`flex ${inline ? 'h-tap max-w-full' : 'h-7 max-w-72'} items-center gap-2 rounded-control pl-1 pr-2 font-semibold tracking-tight hover:bg-fg/6`}>
             {monogram}
             <span className="truncate">{workspace.name || 'Workspace'}</span>
           </button>
         )}
-        <span aria-hidden className="mx-1 h-4 w-px bg-fg/10" />
-        {settings}
+        {settings && (
+          <>
+            <span aria-hidden className="mx-1 h-4 w-px bg-fg/10" />
+            {settings}
+          </>
+        )}
       </div>
       {problem && <p role="alert" className="gc-float absolute left-0 top-full mt-1.5 whitespace-nowrap rounded-control px-2.5 py-1.5 text-xs text-bad">{problem}</p>}
     </div>
@@ -133,9 +138,26 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const onPanelWidth = useCallback((panelWidth: number) => void updatePlace({ panelWidth }), [updatePlace]);
   const [settings, setSettings] = useState(false);
   const toggleSettings = useCallback(() => setSettings((open) => !open), []);
+  const mobile = useMobileShell();
 
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (!entityId || !workspace) return <Notice>Loading the workspace…</Notice>;
+  if (mobile) {
+    return (
+      <ShellProvider>
+        <TokenSource>
+          <MobileShell
+            key={entityId}
+            workspace={workspace}
+            name={<WorkspaceName workspace={workspace} inline />}
+            settings={settings && <Settings workspace={workspace} onClose={toggleSettings} />}
+            assistant={<EntityView entityKey="workspace.assistant" context={[entityId]} />}
+            onSettings={toggleSettings}
+          />
+        </TokenSource>
+      </ShellProvider>
+    );
+  }
   return (
     <ShellProvider>
       <TokenSource>

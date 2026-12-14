@@ -1,0 +1,118 @@
+/* gc's shared layout primitives for small and touch screens, beside the
+   Block tokens in theme.css. Imported once from index.css, so every app and
+   gc's own shell compile against the same names.
+
+   Mobile first: a view is laid out for a phone, and `sm:` (640px), `md:`
+   (768px) and `lg:` (1024px) add the wider layout. Desktop keeps its dense
+   sizes; a touch screen grows controls with the `touch:` variant. */
+
+@theme {
+  /* The smallest thing a finger hits: `h-tap`, `min-h-tap`, `size-tap`, `min-w-tap`. */
+  --spacing-tap: 2.75rem;
+  /* A bottom sheet's rounded top. */
+  --radius-sheet: 12px;
+}
+
+/* A touch screen (a phone or a tablet): `touch:h-tap`, `touch:text-base`. */
+@custom-variant touch (@media (pointer: coarse));
+/* A screen with a mouse: `fine:opacity-0` for an affordance that shows on hover there and always on touch. */
+@custom-variant fine (@media (pointer: fine));
+
+/* The safe-area insets of a phone with a notch or a home indicator (needs
+   `viewport-fit=cover`, set in index.html). Each is zero elsewhere. */
+@utility pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+@utility pl-safe { padding-left: env(safe-area-inset-left, 0px); }
+@utility pr-safe { padding-right: env(safe-area-inset-right, 0px); }
+@utility px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+/* At least `n` spacing units, or the inset when that is larger: `pb-safe-or-3`. */
+@utility pb-safe-or-* { padding-bottom: max(--spacing(--value(number)), env(safe-area-inset-bottom, 0px)); }
+@utility pt-safe-or-* { padding-top: max(--spacing(--value(number)), env(safe-area-inset-top, 0px)); }
+
+/* A full-height view is the height of the screen that shows, not of the
+   screen behind a phone's address bar. The framework's page shell uses
+   `h-screen`; this makes that the dynamic viewport too. Desktop is unchanged:
+   there the two are the same. */
+@utility h-screen { height: 100dvh; }
+@utility min-h-screen { min-height: 100dvh; }
+
+/* iOS zooms into a field whose text is under 16px when it takes focus. On a
+   touch screen every field is 16px; unlayered, this wins over `text-sm`. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  select,
+  textarea,
+  [contenteditable='true'] {
+    font-size: 16px;
+  }
+}
+
+/* A scroller that keeps its scroll to itself: a board, a sheet, a drawer. */
+@utility scroll-contained {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* A row that scrolls sideways without showing a bar: tabs, a dock, chips. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* Panels that cover part of a phone's screen. Give each a z-index and put
+   `gc-overlay-scrim` behind it; a tap on the scrim closes it. Inside an app,
+   they take the app's surface and tokens. */
+@layer components {
+  .gc-overlay-scrim {
+    position: fixed;
+    inset: 0;
+    background: color-mix(in srgb, var(--color-fg) 32%, transparent);
+  }
+
+  /* A panel that rises from the bottom: comments, a picker, a short form. */
+  .gc-sheet {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    max-height: 85dvh;
+    overflow: hidden;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    background: var(--color-surface);
+    box-shadow: 0 0 0 1px var(--color-line), 0 -16px 40px -16px color-mix(in srgb, var(--color-fg) 45%, transparent);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  /* A panel that slides in from the leading edge: a tree, a list of places. */
+  .gc-drawer {
+    position: fixed;
+    inset-block: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    width: min(20rem, 85vw);
+    overflow: hidden;
+    background: var(--color-surface);
+    box-shadow: 0 0 0 1px var(--color-line), 16px 0 40px -16px color-mix(in srgb, var(--color-fg) 45%, transparent);
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+
+  /* The grip at the top of a sheet. */
+  .gc-sheet-grip {
+    align-self: center;
+    flex: none;
+    width: 2.25rem;
+    height: 0.25rem;
+    margin-block: 0.5rem 0.25rem;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--color-fg) 20%, transparent);
+  }
+}

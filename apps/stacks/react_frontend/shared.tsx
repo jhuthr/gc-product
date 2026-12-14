@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { StrategyError, useStrategy, webPath, useHost, type Entity } from '@graphcore/react-kernel';
 
 /** A group or section label: the technical voice, for structure only (docs/APP_STYLING.md, Type). */
@@ -63,7 +64,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 export function Button({ kind = 'secondary', className = '', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind }) {
   return (
     <button type="button" {...props}
-      className={`inline-flex h-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`} />
+      className={`inline-flex h-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-medium touch:min-h-tap transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`} />
   );
 }
 
@@ -71,7 +72,7 @@ export function Button({ kind = 'secondary', className = '', ...props }: React.B
 export function IconButton({ label, className = '', children, ref, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <button ref={ref} type="button" aria-label={label} title={label} {...props}
-      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-45 ${FOCUS} ${className}`}>
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted touch:min-h-tap touch:min-w-tap transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-45 ${FOCUS} ${className}`}>
       {children}
     </button>
   );
@@ -80,13 +81,56 @@ export function IconButton({ label, className = '', children, ref, ...props }: R
 export function TextInput({ className = '', ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input {...props}
-      className={`h-7.5 min-w-0 rounded-control border border-line bg-surface px-2.5 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 ${className}`} />
+      className={`h-7.5 min-w-0 rounded-control border border-line bg-surface px-2.5 text-sm text-fg touch:min-h-tap placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 ${className}`} />
   );
 }
 
 export function Problem({ children }: { children: ReactNode }) {
   if (!children) return null;
   return <p role="alert" className="rounded-control bg-bad/10 px-2.5 py-1.5 text-sm text-bad">{children}</p>;
+}
+
+// --- touch -----------------------------------------------------------------
+
+/** A touch screen: its controls are tap-sized and hover-only affordances always show (`touch:` in layout.css). */
+export const TOUCH: { matches: boolean } = typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+  ? { matches: false } : window.matchMedia('(pointer: coarse)');
+
+/** Below `md`: Stacks shows one pane at a time, with the tree in a drawer and comments in a sheet. */
+export function useNarrow(query = '(max-width: 767px)'): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia(query);
+    const change = () => setNarrow(media.matches);
+    change();
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, [query]);
+  return narrow;
+}
+
+/** A sheet that rises from the bottom of a phone's screen over a scrim (layout.css); Escape or the scrim closes it. */
+export function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [onClose]);
+  return createPortal(
+    <div className="stacks-app text-fg">
+      <div aria-hidden className="gc-overlay-scrim z-40" onClick={onClose} />
+      <section role="dialog" aria-label={label} className="gc-sheet z-50">
+        <span aria-hidden className="gc-sheet-grip" />
+        <div className="flex items-center gap-2 px-4 pb-2">
+          <h2 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{label}</h2>
+          <IconButton label={`Close ${label.toLowerCase()}`} onClick={onClose}><XIcon /></IconButton>
+        </div>
+        <div className="scroll-contained min-h-0 flex-1 overflow-y-auto px-4 pb-4">{children}</div>
+      </section>
+    </div>,
+    document.body,
+  );
 }
 
 // --- menus and dialogs -----------------------------------------------------
@@ -108,7 +152,7 @@ export function Menu({ label, icon, items, align = 'end', className = '' }: {
   const open = at !== null;
   const place = () => {
     const box = button.current!.getBoundingClientRect();
-    const upward = window.innerHeight - box.bottom < 48 + items.length * 36;
+    const upward = window.innerHeight - box.bottom < 48 + items.length * (TOUCH.matches ? 44 : 36);
     setAt({
       position: 'fixed',
       ...(upward ? { bottom: window.innerHeight - box.top + 4 } : { top: box.bottom + 4 }),
@@ -150,7 +194,7 @@ export function Menu({ label, icon, items, align = 'end', className = '' }: {
           className="z-50 min-w-44 rounded-window border border-line bg-surface p-1 shadow-lg">
           {items.map((item) => (
             <button key={item.label} type="button" role="menuitem" onClick={() => { setAt(null); item.onSelect(); }}
-              className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none focus:bg-surface-2 hover:bg-surface-2 ${item.danger ? 'text-bad' : 'text-fg'}`}>
+              className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none touch:h-tap focus:bg-surface-2 hover:bg-surface-2 ${item.danger ? 'text-bad' : 'text-fg'}`}>
               <span className="text-muted">{item.icon}</span>{item.label}
             </button>
           ))}
@@ -199,7 +243,7 @@ export function Modal({ title, onClose, children, width = 'max-w-lg' }: { title:
         <h2 id={id} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>
         <IconButton label="Close" onClick={onClose}><XIcon /></IconButton>
       </div>
-      <div className="max-h-[70vh] overflow-y-auto p-4">{children}</div>
+      <div className="max-h-[70dvh] overflow-y-auto p-4">{children}</div>
     </dialog>
   );
 }
@@ -233,4 +277,5 @@ export const MoveIcon = () => icon(<path d="M2 8h11M9.5 4.5 13 8l-3.5 3.5M2.5 3v
 export const ShareIcon = () => icon(<path d="M8 10V2.5M5 5.5l3-3 3 3M3.5 8v5.5h9V8" />);
 export const ExternalIcon = () => icon(<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v4H2.5V4h4" />);
 export const CommentIcon = () => icon(<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5Z" />);
+export const ContentsIcon = () => icon(<path d="M2.5 4h11M2.5 8h11M2.5 12h7" />);
 export const CheckIcon = () => icon(<path d="m3 8.5 3 3 7-7" />);

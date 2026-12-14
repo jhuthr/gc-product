@@ -24,7 +24,7 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind
 export function Button({ kind = 'secondary', busy = false, className = '', children, disabled, ref, ...props }: ButtonProps) {
   return (
     <button ref={ref} type="button" {...props} disabled={disabled || busy} aria-busy={busy || undefined}
-      className={`inline-flex h-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`}>
+      className={`inline-flex h-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-sm font-medium transition-colors touch:min-h-tap disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`}>
       {busy && <Spin />}
       {children}
     </button>
@@ -35,7 +35,7 @@ export function Button({ kind = 'secondary', busy = false, className = '', child
 export function IconButton({ label, className = '', children, ref, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <button ref={ref} type="button" aria-label={label} title={label} {...props}
-      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${className}`}>
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors touch:min-h-tap touch:min-w-tap hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${className}`}>
       {children}
     </button>
   );
@@ -83,7 +83,7 @@ export async function copyText(text: string): Promise<boolean> {
 const INPUT = 'min-w-0 rounded-control border border-line bg-surface px-2.5 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60 aria-invalid:border-bad';
 
 export function TextInput({ className = '', ref, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
-  return <input ref={ref} {...props} className={`h-7.5 ${INPUT} ${className}`} />;
+  return <input ref={ref} {...props} className={`h-7.5 touch:min-h-tap ${INPUT} ${className}`} />;
 }
 
 /** A box for text of several lines, such as a script. */
@@ -348,7 +348,7 @@ export function Menu({ label, icon, trigger, title, items, align = 'end', classN
       ) : (
         <button ref={button} type="button" aria-label={label} title={title} aria-haspopup="menu" aria-expanded={open}
           aria-controls={open ? id : undefined} onClick={() => (open ? setAt(null) : (place(), onOpen?.()))}
-          className={`inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-xs outline-none hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent ${open ? 'bg-surface-2 text-fg' : 'text-muted'}`}>
+          className={`inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-xs outline-none touch:min-h-tap hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent ${open ? 'bg-surface-2 text-fg' : 'text-muted'}`}>
           {icon && <span className="shrink-0">{icon}</span>}
           <span className="min-w-0 truncate">{trigger}</span>
           <ChevronIcon open />
@@ -365,7 +365,7 @@ export function Menu({ label, icon, trigger, title, items, align = 'end', classN
               role={item.toggle ? 'menuitemcheckbox' : item.checked === undefined ? 'menuitem' : 'menuitemradio'}
               aria-checked={item.checked} disabled={item.disabled}
               onClick={() => { if (!item.toggle) { setAt(null); button.current?.focus(); } item.onSelect?.(); }}
-              className={`flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-45 ${item.danger ? 'text-bad' : 'text-fg'}`}>
+              className={`flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left text-sm outline-none touch:min-h-tap hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-45 ${item.danger ? 'text-bad' : 'text-fg'}`}>
               {item.toggle ? null : item.checked !== undefined
                 ? <span className={`shrink-0 ${item.checked ? 'text-accent' : 'invisible'}`}><CheckIcon /></span>
                 : <span className={item.danger ? '' : 'text-muted'}>{item.icon}</span>}
@@ -443,12 +443,12 @@ export function Modal({ title, onClose, children, width = 'max-w-lg' }: { title:
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}
       {...backdrop}
-      className={`sandbox-app mx-auto mb-auto mt-[min(12vh,6rem)] w-[calc(100%-2rem)] ${width} rounded-window border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30`}>
+      className={`sandbox-app mx-auto mb-auto mt-[max(1rem,min(12vh,6rem),env(safe-area-inset-top))] w-[calc(100%-2rem)] ${width} rounded-window border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30`}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <h2 id={id} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>
         <IconButton label="Close" onClick={onClose}><XIcon /></IconButton>
       </div>
-      <div className="max-h-[75vh] overflow-y-auto p-4">{children}</div>
+      <div className="max-h-[75dvh] overflow-y-auto p-4">{children}</div>
     </dialog>
   );
 }

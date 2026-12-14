@@ -10,7 +10,7 @@ import {
   CreateDialog, DeleteDialog, EnvironmentDialog, SHARING_AN_ENVIRONMENT, SHARING_A_SANDBOX, SecretDialog, ShareDialog, type Offer,
 } from './dialogs';
 import { SandboxStrategies } from './generated/strategies';
-import { errorText, useNow, useStrategy, useOptions, useTitle } from './hooks';
+import { errorText, useCompact, useNow, useStrategy, useOptions, useTitle } from './hooks';
 import {
   ENVIRONMENT, PHASE_LABEL, PHASE_TONE, SANDBOX, SECRET, environmentLine, environmentName, expiresSoon, expiryLine, nameOf,
   phaseOf, summaryLine, type EnvironmentEntity, type SandboxEntity, type SecretEntity,
@@ -179,17 +179,23 @@ function Row({ sandbox, now }: { sandbox: SandboxEntity; now: number }) {
   const name = nameOf(sandbox);
   const on = phase === 'running' || phase === 'starting';
   const soon = expiresSoon(sandbox, now);
+  const phone = useCompact('(max-width: 639px)');
+  const pill = <Pill tone={PHASE_TONE[phase]} working={phase === 'starting' || phase === 'stopping'}>{PHASE_LABEL[phase]}</Pill>;
   return (
     <li className="flex flex-col border-b border-line-soft last:border-b-0 hover:bg-surface-2/60">
       <div className="flex items-center gap-1 pr-2">
-        <OpenLink to={entityPath(sandbox.entity_id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 outline-none focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+        <OpenLink to={entityPath(sandbox.entity_id)} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3 pr-1 outline-none sm:px-4 focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent/10 text-accent"><SandboxIcon /></span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold">{name}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm font-semibold">{name}</span>
+              {/* On a phone the status sits beside the name, so the line under it keeps the width. */}
+              {phone && <span className="shrink-0">{pill}</span>}
+            </span>
             {/* On a phone the line wraps rather than hide when the sandbox stops or loses its state. */}
             <span className={`text-xs sm:truncate ${soon ? 'text-warn' : 'text-muted'}`}>{summaryLine(sandbox, now)}</span>
           </span>
-          <Pill tone={PHASE_TONE[phase]} working={phase === 'starting' || phase === 'stopping'}>{PHASE_LABEL[phase]}</Pill>
+          {!phone && pill}
         </OpenLink>
         {phase !== 'gone' && (
           <IconButton label={on ? `Stop ${name}` : `Start ${name}`} disabled={busy}

@@ -37,7 +37,7 @@ export function Button({ kind = 'secondary', size = 'md', className = '', ...pro
   React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind; size?: 'sm' | 'md' }) {
   return (
     <button type="button" {...props}
-      className={`inline-flex ${size === 'sm' ? 'h-6.5 px-2 text-xs' : 'h-7.5 px-3 text-sm'} items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`} />
+      className={`inline-flex ${size === 'sm' ? 'h-6.5 px-2 text-xs' : 'h-7.5 px-3 text-sm'} touch:min-h-tap items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${KIND[kind]} ${className}`} />
   );
 }
 
@@ -46,7 +46,7 @@ export function IconButton({ label, className = '', children, ref, ...props }:
   React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <button ref={ref} type="button" aria-label={label} title={label} {...props}
-      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-45 ${FOCUS} ${className}`}>
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors touch:min-h-tap touch:min-w-tap hover:bg-surface-2 hover:text-fg disabled:opacity-45 ${FOCUS} ${className}`}>
       {children}
     </button>
   );
@@ -55,7 +55,7 @@ export function IconButton({ label, className = '', children, ref, ...props }:
 const FIELD = 'min-w-0 rounded-control border border-line bg-surface text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60';
 
 export function TextInput({ className = '', ref, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
-  return <input ref={ref} {...props} className={`h-7.5 px-2.5 ${FIELD} ${className}`} />;
+  return <input ref={ref} {...props} className={`h-7.5 px-2.5 touch:min-h-tap ${FIELD} ${className}`} />;
 }
 
 /** A text area that grows with what is typed, up to `maxRows`. */
@@ -211,7 +211,7 @@ export function Menu({ label, icon, items, heading, align = 'end', className = '
           {items.map((item) => (
             <button key={item.label} type="button" role="menuitem" disabled={item.disabled}
               onClick={() => { close(); button.current?.focus(); item.onSelect(); }}
-              className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-45 ${item.danger ? 'text-bad' : 'text-fg'}`}>
+              className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none touch:h-tap hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-45 ${item.danger ? 'text-bad' : 'text-fg'}`}>
               <span className={item.danger ? 'text-bad' : 'text-muted'}>{item.icon}</span>{item.label}
             </button>
           ))}
@@ -259,7 +259,7 @@ export function Picker<V extends string = string>({
         aria-label={chosen.length ? `${label}: ${chosen.map((option) => option.label).join(', ')}` : label} aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => (open ? close() : setAt(placeBy(button.current!, options.length + (searching ? 1 : 0), align, true)))}
-        className={`flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-control border border-line bg-surface px-2 text-left text-sm text-fg transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-surface ${FOCUS}`}>
+        className={`flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-control border border-line bg-surface px-2 text-left text-sm text-fg transition-colors touch:min-h-tap hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-surface ${FOCUS}`}>
         <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
           {render ? render(chosen) : chosen.length
             ? (multiple && chosen.length > 1 ? `${chosen.length} chosen` : <>{chosen[0].icon}<span className="truncate">{chosen[0].label}</span></>)
@@ -273,7 +273,7 @@ export function Picker<V extends string = string>({
           {searching && (
             <div className="border-b border-line-soft p-1">
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter" aria-label={`Filter ${label.toLowerCase()}`}
-                className="h-7 w-full rounded-control bg-surface-2 px-2 text-sm text-fg outline-none placeholder:text-muted" />
+                className="h-7 w-full rounded-control bg-surface-2 px-2 text-sm text-fg outline-none placeholder:text-muted touch:h-tap" />
             </div>
           )}
           <div id={id} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined} className="overflow-y-auto p-1">
@@ -282,7 +282,7 @@ export function Picker<V extends string = string>({
               return (
                 <button key={option.value} type="button" role="option" aria-selected={on}
                   onClick={() => { onChange(option.value); if (!multiple) { close(); button.current?.focus(); } }}
-                  className="flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm text-fg outline-none hover:bg-surface-2 focus:bg-surface-2">
+                  className="flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm text-fg outline-none touch:h-tap hover:bg-surface-2 focus:bg-surface-2">
                   {option.icon && <span aria-hidden className="flex shrink-0">{option.icon}</span>}
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   {option.hint && <span className="text-xs text-muted">{option.hint}</span>}
@@ -321,7 +321,7 @@ function useBackdropDismiss(onClose: () => void) {
 }
 
 /** A modal dialog: Escape or the X closes it, focus stays inside while it is open and returns after. */
-export function Modal({ title, onClose, children, width = 'max-w-lg', footer, actions, bodyClassName = 'max-h-[70vh] overflow-y-auto p-4' }: {
+export function Modal({ title, onClose, children, width = 'max-w-lg', footer, actions, bodyClassName = 'max-h-[70dvh] overflow-y-auto p-4' }: {
   title: string; onClose: () => void; children: ReactNode; width?: string; footer?: ReactNode;
   /** Controls beside the X, such as opening what the dialog shows on its own. */
   actions?: ReactNode; bodyClassName?: string;
@@ -354,8 +354,8 @@ export interface Tab<V extends string = string> { value: V; label: string; count
 
 const TAB = {
   // The underline is drawn inside the tab, so the row is exactly as tall as its tabs and never scrolls up and down.
-  underline: { tab: 'px-2.5 pb-2 pt-1.5', on: 'font-semibold text-fg shadow-[inset_0_-3px_0_var(--color-accent)]', off: 'text-muted hover:text-fg' },
-  pill: { tab: 'h-7.5 rounded-control px-2.5', on: 'bg-surface-2 text-fg', off: 'text-muted hover:bg-surface-2/60 hover:text-fg' },
+  underline: { tab: 'px-2.5 pb-2 pt-1.5 touch:min-h-tap', on: 'font-semibold text-fg shadow-[inset_0_-3px_0_var(--color-accent)]', off: 'text-muted hover:text-fg' },
+  pill: { tab: 'h-7.5 rounded-control px-2.5 touch:min-h-tap', on: 'bg-surface-2 text-fg', off: 'text-muted hover:bg-surface-2/60 hover:text-fg' },
 };
 
 /**

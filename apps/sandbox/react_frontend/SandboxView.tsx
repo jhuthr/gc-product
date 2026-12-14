@@ -10,7 +10,7 @@ import {
 
 import { DeleteDialog, SHARING_A_SANDBOX, SettingsDialog, ShareDialog } from './dialogs';
 import { SandboxStrategies } from './generated/strategies';
-import { errorText, useNow, useReadiness, useRunWatch, useSandbox, useStrategy, useOptions, useTitle } from './hooks';
+import { errorText, useCompact, useNow, useReadiness, useRunWatch, useSandbox, useStrategy, useOptions, useTitle } from './hooks';
 import { AgentsPane } from './windows/AgentsView';
 import { BrowserPane } from './windows/BrowserView';
 import { EditorPane } from './windows/FrameViews';
@@ -24,8 +24,8 @@ import {
   type WindowKind,
 } from './model';
 import {
-  AgentsIcon, AlertIcon, BackIcon, BrowserIcon, Button, CheckIcon, CopyButton, Dot, DotsIcon, EditorIcon, ExternalIcon, GearIcon, LABEL, Menu,
-  Notice, Pill, PlayIcon, PreviewIcon, Problem, SandboxIcon, ShareIcon, Spin, Stage, StopIcon, Switch, TerminalIcon, TextInput, TrashIcon,
+  AgentsIcon, AlertIcon, BackIcon, BrowserIcon, Button, CheckIcon, CopyButton, Dot, DotsIcon, EditorIcon, ExternalIcon, GearIcon, IconButton, LABEL, Menu,
+  Notice, Pill, PlayIcon, PreviewIcon, Problem, SandboxIcon, ShareIcon, Spin, Stage, StopIcon, Switch, TerminalIcon, TextInput, TrashIcon, XIcon,
 } from './ui';
 
 /** How many runs are listed before the rest are asked for. */
@@ -230,13 +230,18 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
   };
   const zoom = (item: DockItem) => setZoomed((was) => (was.includes(item) ? was.filter((each) => each !== item) : [...was, item]));
   const shown = stack.filter((each) => !minimized.includes(each));
+  // On a phone every window fills the desktop and the dock is a bar under it: no window to move, size or minimize.
+  const compact = useCompact();
+  const dock = !parked && (
+    <Dock front={front} open={stack} hide={!compact && !!front && zoomed.includes(front)} compact={compact}
+      onChoose={(item) => { entering.current = item; choose(item); }} />
+  );
 
   return (
     <div className="sandbox-app sandbox-desktop relative flex h-full flex-col overflow-hidden text-fg">
       <MenuBar sandbox={sandbox} phase={phase} front={view === 'stopped' ? 'settings' : parked ? null : front} />
       {/* Ahead of the windows for the keyboard, as it is how a window is reached; it sits at the bottom. */}
-      {!parked && <Dock front={front} open={stack} hide={!!front && zoomed.includes(front)}
-        onChoose={(item) => { entering.current = item; choose(item); }} />}
+      {!compact && dock}
       <main ref={desk} aria-label="Desktop" className="relative min-h-0 flex-1">
         {view === 'stopped' && (
           <div className="absolute inset-0 z-40 bg-surface">
@@ -265,8 +270,8 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
         )}
         {/* Until it is running and answering, none of its windows is on the page: where each was is kept. */}
         {!parked && stack.map((each) => (
-          <Window key={each} sandbox={sandbox} item={each} front={each === front} hidden={minimized.includes(each)}
-            zoomed={zoomed.includes(each)} layer={shown.indexOf(each) + 1} area={area}
+          <Window key={each} sandbox={sandbox} item={each} front={each === front} hidden={minimized.includes(each) || (compact && each !== front)}
+            zoomed={compact || zoomed.includes(each)} compact={compact} layer={shown.indexOf(each) + 1} area={area}
             edges={edges[each] ?? STILL} onPlace={(to) => setEdges((was) => ({ ...was, [each]: to }))}
             onFocus={() => { if (each !== front) choose(each); }}
             onClose={() => close(each)} onMinimize={() => minimize(each)} onZoom={() => zoom(each)}>
@@ -276,6 +281,7 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
           </Window>
         ))}
       </main>
+      {compact && dock}
     </div>
   );
 }
@@ -284,9 +290,10 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
 function MenuBar({ sandbox, phase, front }: { sandbox: SandboxEntity; phase: Phase; front: DockItem | null }) {
   const now = useNow(15_000);
   return (
-    <header aria-label="Menu bar" className="sandbox-float relative z-40 flex h-8 shrink-0 items-center gap-1 px-1.5 text-[13px]">
+    <header aria-label="Menu bar" className="sandbox-float relative z-40 shrink-0 px-safe pt-safe text-[13px]">
+      <div className="flex h-8 items-center gap-1 px-1.5 touch:h-11">
       <OpenLink to="/sandbox" aria-label="All sandboxes" title="All sandboxes"
-        className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-control text-muted outline-none hover:bg-fg/8 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
+        className="inline-flex size-6.5 touch:size-tap shrink-0 items-center justify-center rounded-control text-muted outline-none hover:bg-fg/8 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
         <BackIcon />
       </OpenLink>
       <h1 className="flex min-w-0 items-center gap-1.5 px-1.5 text-[13px] font-semibold">
@@ -301,7 +308,9 @@ function MenuBar({ sandbox, phase, front }: { sandbox: SandboxEntity; phase: Pha
       <time dateTime={new Date(now).toISOString()} className="hidden shrink-0 px-1.5 font-mono text-[11px] tabular-nums text-muted sm:inline">
         {new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
       </time>
-      <UserMenu />
+      {/* The account is on the sandboxes' list; on a phone the sandbox's name keeps the room. */}
+      <span className="hidden sm:contents"><UserMenu /></span>
+      </div>
     </header>
   );
 }
@@ -311,8 +320,8 @@ function MenuBar({ sandbox, phase, front }: { sandbox: SandboxEntity; phase: Pha
  * start, over its content, and edges and corners to size it by. Windows open one step apart, so the ones
  * behind show their title bars; a click on one that is behind brings it to the front.
  */
-function Window({ sandbox, item, front, hidden, zoomed, layer, area, edges, onPlace, onFocus, onClose, onMinimize, onZoom, children }: {
-  sandbox: SandboxEntity; item: DockItem; front: boolean; hidden: boolean; zoomed: boolean; layer: number; area: Area | null; edges: Edges;
+function Window({ sandbox, item, front, hidden, zoomed, compact = false, layer, area, edges, onPlace, onFocus, onClose, onMinimize, onZoom, children }: {
+  sandbox: SandboxEntity; item: DockItem; front: boolean; hidden: boolean; zoomed: boolean; compact?: boolean; layer: number; area: Area | null; edges: Edges;
   onPlace: (to: Edges) => void; onFocus: () => void; onClose: () => void; onMinimize: () => void; onZoom: () => void;
   children: ReactNode;
 }) {
@@ -356,6 +365,15 @@ function Window({ sandbox, item, front, hidden, zoomed, layer, area, edges, onPl
       onPointerDownCapture={(event) => { if (!(event.target as HTMLElement).closest('[data-lights]')) onFocus(); }}
       className={`sandbox-window absolute bg-surface outline-none ${zoomed ? '' : 'rounded-window'}`}>
       <div className={`flex h-full flex-col overflow-hidden ${zoomed ? '' : 'rounded-window'}`}>
+      {compact ? (
+        <div className="flex h-11 shrink-0 select-none items-center gap-1 border-b border-line bg-surface-2 pl-3 pr-1">
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{label}</span>
+          {item !== 'settings' && (
+            <IconButton label="Open in a new window" onClick={() => void open(windowPath(sandbox.entity_id, kindOf(item)))}><ExternalIcon /></IconButton>
+          )}
+          <IconButton label={`Close ${label}`} onClick={onClose}><XIcon /></IconButton>
+        </div>
+      ) : (
       <div className={`flex h-8 shrink-0 cursor-default select-none items-center gap-2 border-b border-line px-3 ${front ? 'bg-surface-2' : 'bg-surface'}`}
         onDoubleClick={(event) => { if (!(event.target as HTMLElement).closest('button')) onZoom(); }}
         {...grip('move')}>
@@ -382,6 +400,7 @@ function Window({ sandbox, item, front, hidden, zoomed, layer, area, edges, onPl
           </button>
         )}
       </div>
+      )}
       <div className="relative min-h-0 flex-1">
         {children}
         {/* A frame takes the pointer for itself: over a window behind, this catches the click that brings it forward. */}
@@ -396,9 +415,24 @@ function Window({ sandbox, item, front, hidden, zoomed, layer, area, edges, onPl
 }
 
 /** At the bottom: a tile for each window, a dot under the open ones. It slides away under a window that fills the screen, and comes back at the bottom edge. */
-function Dock({ front, open, hide, onChoose }: {
-  front: DockItem | null; open: DockItem[]; hide: boolean; onChoose: (item: DockItem) => void;
+function Dock({ front, open, hide, compact = false, onChoose }: {
+  front: DockItem | null; open: DockItem[]; hide: boolean; compact?: boolean; onChoose: (item: DockItem) => void;
 }) {
+  if (compact) {
+    // On a phone: a bar of tabs along the bottom, each named, the one in front marked.
+    return (
+      <nav aria-label="Dock" className="sandbox-float relative z-40 flex shrink-0 justify-around px-safe pb-safe pt-1">
+        {DOCK.map((each) => (
+          <button key={each.item} type="button" aria-label={each.label} aria-current={each.item === front ? 'true' : undefined}
+            onClick={() => onChoose(each.item)}
+            className={`flex min-h-tap min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[10px] px-1 pb-1 pt-1 text-[11px] font-medium outline-none focus-visible:outline-2 focus-visible:outline-accent ${each.item === front ? 'text-fg' : 'text-muted'}`}>
+            <span className={`sandbox-tile flex size-8 items-center justify-center rounded-[8px] [&_svg]:size-4.5 ${each.tile} ${each.item === front ? 'ring-2 ring-accent' : ''}`}>{each.icon}</span>
+            <span className="max-w-full truncate">{each.label}</span>
+          </button>
+        ))}
+      </nav>
+    );
+  }
   return (
     <div className="sandbox-dock pointer-events-none absolute inset-x-0 bottom-0 z-40 h-2" data-hide={hide ? '' : undefined}>
       <nav aria-label="Dock" className="sandbox-float pointer-events-auto absolute inset-x-0 bottom-2 mx-auto flex w-fit items-end gap-1.5 rounded-[14px] px-2 pb-1.5 pt-2">

@@ -12,7 +12,7 @@ import {
 } from './model';
 import { Button, ChevronIcon, Field, Modal, Notice, Problem, Spin, TextArea, TextInput } from './ui';
 
-const SELECT = 'h-7.5 min-w-0 rounded-control border border-line bg-surface px-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20';
+const SELECT = 'h-7.5 touch:min-h-tap min-w-0 rounded-control border border-line bg-surface px-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20';
 
 /** What `useOptions` gives: what can be made here, or why that could not be read. */
 export interface Offer { options: Options | null; problem: string | null; refused?: boolean; reload: () => void }
@@ -459,7 +459,7 @@ export function SecretDialog({ offer, replacing, onClose }: { offer: Offer; repl
           <Field label="Provider" hint="Where the sandboxes that use it run.">
             {(field) => (
               <select {...field} value={provider} onChange={(e) => setProvider(e.target.value)}
-                className="h-7.5 rounded-control border border-line bg-surface px-2 text-sm text-fg focus:border-accent focus:outline-none">
+                className="h-7.5 rounded-control border border-line bg-surface px-2 text-sm text-fg focus:border-accent focus:outline-none touch:min-h-tap">
                 <option value="">The default ({providers[0]})</option>
                 {providers.map((each) => <option key={each} value={each}>{each}</option>)}
               </select>

@@ -37,10 +37,10 @@ export function PageHeader({ back, title, tabs, children, inboxCount }: {
   back?: { to: string; label: string } | null; title: ReactNode; tabs?: ReactNode; children?: ReactNode; inboxCount?: number;
 }) {
   return (
-    <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-3 py-1.5">
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-3 pb-1.5 pt-safe-or-1.5">
       {back ? (
         <OpenLink to={back.to} aria-label={back.label} title={back.label}
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-control text-muted touch:size-tap hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
           <BackIcon />
         </OpenLink>
       ) : (
@@ -50,7 +50,7 @@ export function PageHeader({ back, title, tabs, children, inboxCount }: {
       {tabs && <><span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />{tabs}<span className="flex-1" /></>}
       {children}
       <OpenLink to="/tracks/inbox" title="Review inbox" aria-label={inboxCount ? `Inbox, ${inboxCount} waiting for your review` : 'Inbox'}
-        className="relative inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-control px-2 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        className="relative inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-control px-2 text-sm touch:min-h-tap font-medium text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
         <InboxIcon /><span className="hidden sm:inline">Inbox</span>
         {!!inboxCount && <span aria-hidden data-count={inboxCount} className="tracks-count rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-on-accent" />}
       </OpenLink>
