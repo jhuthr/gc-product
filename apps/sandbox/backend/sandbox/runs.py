@@ -48,8 +48,14 @@ class MachineStatus:
 
     @property
     def held(self) -> bool:
-        """Whether an agent run, or a coding agent's turn, is in progress."""
-        return self.agents_working > 0 or any(run.hold and not run.ended for run in self.runs.values())
+        """Whether a held run, or a coding agent's turn, is in progress, counting every held run."""
+        return self.held_except(frozenset())
+
+    def held_except(self, released: frozenset[str]) -> bool:
+        """Whether a coding agent's turn, or a held run whose hold is not in `released` (machine run ids), is in
+        progress."""
+        return self.agents_working > 0 or any(
+            run.hold and not run.ended and run_id not in released for run_id, run in self.runs.items())
 
 
 def start_command(run_id: str, command: str, *, cwd: Optional[str] = None, hold: bool = False,

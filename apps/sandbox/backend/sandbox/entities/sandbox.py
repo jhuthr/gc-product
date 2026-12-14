@@ -4,7 +4,7 @@ from typing import ClassVar, Optional
 
 from graphcore.public.entities import Entity, register_entity
 
-from sandbox import addresses
+from sandbox import addresses, conf
 
 
 class DesiredState(StrEnum):
@@ -77,19 +77,34 @@ class Sandbox(Entity):
 
 @register_entity()
 class Run(Entity):
-    """One command run in a sandbox. `exit_code` and `ended_at` are observed."""
+    """One command run in a sandbox. `exit_code` and `ended_at` are observed. A held run (`hold`) keeps its
+    sandbox on for at most `SANDBOX_HOLD_MAX_SECONDS` from its start; `hold_released_at` is when the reconciler
+    released that hold, after which the run goes on without keeping the sandbox on."""
     display_field: ClassVar[str] = 'command'
     write_once_fields: ClassVar[tuple[str, ...]] = ('sandbox_id', 'request_id')
 
     command: str = ''
     cwd: Optional[str] = None
     hold: bool = False
+    # Recorded once, by the reconciler; never cleared, so a released hold is not applied again.
+    hold_released_at: Optional[datetime] = None
     request_id: Optional[str] = None
     # The run's sandbox, beside `parent_id`, so the store keeps one run per request id.
     sandbox_id: Optional[str] = None
     started_at: Optional[datetime] = None
     exit_code: Optional[int] = None
     ended_at: Optional[datetime] = None
+
+    @property
+    def holding(self) -> bool:
+        """Whether its hold is in effect, as far as its entity says: held, going, and not released."""
+        return self.hold and self.ended_at is None and self.hold_released_at is None
+
+    def to_client(self) -> dict:
+        data = super().to_client()
+        # How long a hold lasts here, so a view can say so without knowing the deployment's settings.
+        data['hold_max_seconds'] = int(conf.hold_max().total_seconds())
+        return data
 
 
 @register_entity()

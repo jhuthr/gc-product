@@ -309,13 +309,25 @@ describe('what a run’s page says of it', () => {
     expect(document.title).toBe('npm run build · api-server');
   });
 
-  it('says an agent run keeps the sandbox on while it is going', async () => {
-    kernel.put(sandbox(), run({ hold: true }));
+  it('says a held run keeps the sandbox on while it is going, for the deployment’s maximum at most', async () => {
+    kernel.put(sandbox(), run({ hold: true, hold_max_seconds: 1800 }));
     kernel.answer('ReadLog', log('working\n'));
 
     await page();
 
-    expect(screen.getByText('Agent run: the sandbox stays on until it ends')).toBeTruthy();
+    expect(screen.getByText('Held run: the sandbox stays on until it ends, for 30 min at most')).toBeTruthy();
+  });
+
+  it('says a released hold no longer keeps the sandbox on, while the command goes on', async () => {
+    const started = new Date(Date.now() - 40 * 60_000).toISOString();
+    const released = new Date(Date.parse(started) + 30 * 60_000).toISOString();
+    kernel.put(sandbox(), run({ hold: true, started_at: started, hold_released_at: released }));
+    kernel.answer('ReadLog', log('working\n'));
+
+    await page();
+
+    expect(screen.getByText('Held run: released after 30 min; the command is still running but no longer keeps the sandbox on'))
+      .toBeTruthy();
   });
 
   it('says how a run ended isn’t known when it has no exit code', async () => {

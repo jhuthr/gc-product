@@ -10,4 +10,5 @@ def configure(routes):
     routes.add('/sandbox/{entity}/browser', 'sandbox.browser')
     routes.add('/sandbox/{entity}/editor', 'sandbox.editor')
     routes.add('/sandbox/{entity}/coding-agents', 'sandbox.coding_agents')
+    routes.add('/sandbox/{entity}/commands', 'sandbox.commands')
     routes.add('/sandbox/{entity}/preview', 'sandbox.preview')

@@ -700,8 +700,9 @@ class PlaceTests(CodingAgentsCase):
 
         place = await self.open_place(ana, sandbox_id)
 
-        self.assertEqual(place.tools, ('start', 'stop', 'run', 'update_sandbox', 'delete'))
+        self.assertEqual(place.tools, ('start', 'stop', 'update_sandbox', 'delete'))
         self.assertEqual(place.text.count('coding-agents'), 1)
+        self.assertIn(f"- Coding agents (recommended): `/sandbox/{sandbox_id}/coding-agents`", place.text)
         for tool in ('list_sessions', 'start_session', 'read_session', 'interrupt', 'send('):
             self.assertNotIn(tool, place.text)
 

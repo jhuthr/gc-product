@@ -28,13 +28,24 @@ async def running_machine(strategy: Strategy, provider: SandboxProvider, sandbox
     return outcome.machine
 
 
+def hold_description() -> str:
+    limit = conf.span_text(conf.hold_max().total_seconds())
+    return (
+        "true makes it a held run: for a finite job that must not be cut off by the idle stop, never for a server "
+        f"or another long-running operation. It keeps the sandbox on while it runs, for {limit} at most (the "
+        "configured maximum); then the hold is released and the command carries on without keeping the sandbox on"
+    )
+
+
 @register_strategy(Sandbox)
 class RunCommand(Strategy):
     strategy_description = (
-        "Runs a command in a running sandbox, in a login shell with the owner's secrets. Waits for it and returns "
-        "its exit code and the end of its output, or leaves it running in the background"
+        "Runs one command in a running sandbox, in a login shell with the owner's secrets: for quick checks, such "
+        "as a status, a log or a file. Setup, installs, builds, servers and code changes go to a coding agent. "
+        "Waits for it and returns its exit code and the end of its output, or with wait: false returns at once and "
+        "leaves it going"
     )
-    param_schema = params({
+    _PARAMS = {
         "command": {"type": "string", "minLength": 1, "maxLength": 32768, "description": "A shell command"},
         "cwd": {"type": "string", "minLength": 1, "maxLength": 1024,
                 "description": "The directory to run it in; /workspace when omitted"},
@@ -48,15 +59,19 @@ class RunCommand(Strategy):
             "type": "integer", "minimum": 1, "maximum": conf.RUN_WAIT_MAX,
             "description": "Seconds to wait when waiting, 600 at most and by default. The run carries on after it",
         },
-        "hold": {
-            "type": "boolean",
-            "description": "true marks an agent run: the sandbox stays on for as long as it runs",
-        },
         "request_id": {
             "type": "string", "minLength": 1, "maxLength": 128,
             "description": "Makes a retry safe: a second request with the same id returns the run the first started",
         },
-    }, required=('command',))
+    }
+
+    @classmethod
+    def get_request_schema(cls) -> dict:
+        # The hold's description names the configured maximum, which a test or a deployment may change.
+        given = dict(cls._PARAMS)
+        request_id = given.pop('request_id')
+        return params({**given, "hold": {"type": "boolean", "description": hold_description()},
+                       "request_id": request_id}, required=('command',))
 
     async def apply(self) -> tuple:
         given = self.strategy_request.param_config
@@ -136,6 +151,26 @@ class RunCommand(Strategy):
     @classmethod
     def request_constructor(cls, target_entity_id: str, **fields) -> StrategyRequestPayload:
         return cls._build_request(target_entity_id=target_entity_id, param_config=fields)
+
+
+@register_strategy(Run)
+class ReleaseHold(Strategy):
+    strategy_description = (
+        "Releases a held run's hold once it has kept its sandbox on for SANDBOX_HOLD_MAX_SECONDS since the run "
+        "started: the command carries on, and the sandbox stops when it is idle. Run by the reconciler; takes "
+        "nothing from its caller, and does nothing to a run whose hold is not due"
+    )
+    param_schema = params({})
+
+    async def apply(self) -> tuple:
+        run, now = self.entity, conf.now()
+        if run.holding and run.started_at is not None and now - run.started_at >= conf.hold_max():
+            run.hold_released_at = now
+        return self.strategy_request, self.entity
+
+    @classmethod
+    def request_constructor(cls, target_entity_id: str) -> StrategyRequestPayload:
+        return cls._build_request(target_entity_id=target_entity_id, param_config={})
 
 
 @register_strategy(Run)

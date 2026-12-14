@@ -20,6 +20,7 @@ from sandbox.providers import registry
 from sandbox.providers.port import Found, Inventory, Machine, ProviderError, SandboxProvider
 from sandbox.reconciler import idle, sweep
 from sandbox.reconciler.plan import plan, status_of
+from sandbox.strategies.commands import ReleaseHold
 from sandbox.strategies.sandboxes import Heartbeat, Observe, Stop
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class PassResult:
     stopped: list[str] = field(default_factory=list)
     runs_observed: list[str] = field(default_factory=list)
     runs_killed: list[str] = field(default_factory=list)
+    holds_released: list[str] = field(default_factory=list)
     unreachable: list[str] = field(default_factory=list)
     swept: dict[str, sweep.Swept] = field(default_factory=dict)
 
@@ -142,7 +144,12 @@ async def _visit(sandbox: Sandbox, found: Found, open_runs: list[Run], result: P
         return
     status = await runs.status(provider, found.machine)
     await _runs(sandbox, provider, found.machine, status, open_runs, result)
-    decision = idle.decide(sandbox, status, conf.now())
+    now = conf.now()
+    for run in idle.holds_to_release(open_runs, status, now):
+        # Recorded so it is shown, and never applied again; the decision below counts it as released either way.
+        if await run_as(sandbox.owner, ReleaseHold.request_constructor(run.entity_id)):
+            result.holds_released.append(run.entity_id)
+    decision = idle.decide(sandbox, status, now, idle.released(open_runs, status, now))
     if decision.heartbeat:
         result.heartbeats.append(sandbox.entity_id)
         await run_as(sandbox.owner, Heartbeat.request_constructor(sandbox.entity_id))

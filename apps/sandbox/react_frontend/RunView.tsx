@@ -8,7 +8,7 @@ import { DeleteDialog } from './dialogs';
 import { SandboxStrategies } from './generated/strategies';
 import { errorText, useNow, useRunWatch, useStrategy, useTitle } from './hooks';
 import {
-  PHASE_LABEL, RUN_TONE, ago, firstLine, isScript, nameOf, phaseOf, plainLog, runLabel, runState, runTook, type RunEntity,
+  PHASE_LABEL, RUN_TONE, ago, firstLine, holdLine, isScript, nameOf, phaseOf, plainLog, runLabel, runState, runTook, type RunEntity,
   type SandboxEntity,
 } from './model';
 import { BackIcon, Button, CopyButton, DotsIcon, LABEL, Menu, Pill, Problem, Spin, Stage, TrashIcon } from './ui';
@@ -139,7 +139,7 @@ function Page({ run, sandbox }: { run: RunEntity; sandbox: SandboxEntity | null 
             {run.cwd && <span className="font-mono text-xs">in {run.cwd}</span>}
             {isSetup
               ? <span>Its environment’s setup script{state === 'running' ? ': the sandbox stays on until it ends' : ''}</span>
-              : run.hold && <span>Agent run{state === 'running' ? ': the sandbox stays on until it ends' : ''}</span>}
+              : run.hold && <span>{holdLine(run)}</span>}
           </div>
           {isSetup ? (
             // A setup run is its environment's script, of however many lines: it is always shown, open.

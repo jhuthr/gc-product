@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ago, boundsProblem, deskView, duration, environmentLine, environmentName, expiresSoon, expiryLine, firstLine, holds, idleLine, isScript,
+  ago, boundsProblem, deskView, duration, environmentLine, environmentName, expiresSoon, expiryLine, firstLine, holdLimit, holdLine, holds, idleLine, isScript,
   minutes, nameOf, newestFirst, nextShell, parseHosts, parsePorts, phaseOf, placeOfLabel, plainLog, routeIdOf, runLabel, runState,
   runTook, safeNext, secretNameProblem, startFailed, secretValueProblem, setupFailure, shellsShown, setupSize, setupState, sizeLine, summaryLine, tabLabel, tabsOf, typedAddress,
   typedPath, windowOrigin, windowPath, type RunEntity, type SandboxEntity,
@@ -85,8 +85,8 @@ describe('stopping by itself', () => {
     expect(idleLine(sandbox({ last_active_at: iso(11) }), NOW, false)).toBe('Stops soon unless it is used');
   });
 
-  it('says an agent run keeps it on, whatever the clock says', () => {
-    expect(idleLine(sandbox({ last_active_at: iso(45) }), NOW, true)).toBe('Stays on while an agent run is going');
+  it('says a held run keeps it on, whatever the clock says', () => {
+    expect(idleLine(sandbox({ last_active_at: iso(45) }), NOW, true)).toBe('Stays on while a held run is going');
   });
 
   it('says only the rule when it has no time to count from', () => {
@@ -94,9 +94,24 @@ describe('stopping by itself', () => {
       .toBe('Stops after 1 h 30 min without use');
   });
 
-  it('holds only for an agent run that has not ended', () => {
+  it('holds only for a held run that has not ended and whose hold was not released', () => {
     expect(holds([run({ hold: true })])).toBe(true);
     expect(holds([run({ hold: true, ended_at: iso(1) }), run()])).toBe(false);
+    expect(holds([run({ hold: true, hold_released_at: iso(1) })])).toBe(false);
+  });
+
+  it('says how long a hold lasts, and once released, after how long and that the command goes on', () => {
+    const started = iso(31);
+    expect(holdLine(run())).toBeNull();
+    expect(holdLine(run({ hold: true, hold_max_seconds: 1800 }))).toBe('Held run: the sandbox stays on until it ends, for 30 min at most');
+    expect(holdLine(run({ hold: true }))).toBe('Held run: the sandbox stays on until it ends');
+    expect(holdLine(run({ hold: true, started_at: started, hold_released_at: iso(1) })))
+      .toBe('Held run: released after 30 min; the command is still running but no longer keeps the sandbox on');
+    expect(holdLine(run({ hold: true, started_at: started, hold_released_at: iso(1), ended_at: iso(0) })))
+      .toBe('Held run: released after 30 min');
+    expect(holdLine(run({ hold: true, ended_at: iso(0) }))).toBe('Held run');
+    expect(holdLimit({ hold_max_seconds: 5 })).toBe('5 s');
+    expect(holdLimit({ hold_max_seconds: 2700 })).toBe('45 min');
   });
 });
 

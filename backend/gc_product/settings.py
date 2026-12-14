@@ -295,6 +295,9 @@ SANDBOX_SIZES = {
     'standard': {'vcpu': 4, 'memory_gib': 4, 'disk_gib': 20},
     'large': {'vcpu': 4, 'memory_gib': 8, 'disk_gib': 40},
 }
+# The longest a held run (`hold: true`) keeps its sandbox on, in seconds from the run's start (default 30
+# minutes). Then the hold is released: the command carries on, and the sandbox stops when it is idle.
+SANDBOX_HOLD_MAX_SECONDS = int(os.environ.get('SANDBOX_HOLD_MAX_SECONDS', '').strip() or 1800)
 # The preview proxy's own domain (`manage.py sandbox_proxy`): every window and
 # preview link of a sandbox is a host on it.
 SANDBOX_PREVIEW_DOMAIN = os.environ.get('SANDBOX_PREVIEW_DOMAIN', 'sbx.localhost:8144' if DEBUG else '')

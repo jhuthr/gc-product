@@ -1,5 +1,5 @@
 """What an agent reads and does over MCP: each place's text and tools, and
-the agent-run example through the tools alone."""
+the held-run example through the tools alone."""
 import asyncio
 
 from django.test import override_settings
@@ -11,7 +11,13 @@ from sandbox.strategies import CreateSandbox
 from sandbox.tests.support import SandboxTestCase
 
 HOME = '/sandbox'
-LIVE_TOOLS = ('start', 'stop', 'run', 'update_sandbox', 'delete')
+LIVE_TOOLS = ('start', 'stop', 'update_sandbox', 'delete')
+LEAD = (
+    "Work inside a sandbox (setup, installs, builds, servers, code changes) is done by a coding agent: hand it the "
+    "task, wait for its reply, and review what it did."
+)
+# Names that belong to one deployment or one person, never to text every agent reads.
+SPECIFIC = ('monorepo', 'gc-product', 'Kai', 'Andrew')
 TOKEN = 'ghp_never-shown-anywhere'
 
 
@@ -26,8 +32,14 @@ class HomeTests(SandboxTestCase):
         self.assertIn('None yet. Create one with `create_sandbox`', place.text)
         self.assertIn('`sandbox.creator` role', place.text)
         self.assertIn('`CLAUDE_CODE_OAUTH_TOKEN` for `api.anthropic.com`', place.text)
-        self.assertIn("For coding work, hand the task to a coding agent in the sandbox", place.text)
+        self.assertTrue(place.text.split('\n\n', 1)[1].startswith(LEAD), place.text[:600])
         self.assertIn('`/sandbox/<sandbox id>/coding-agents`', place.text)
+        self.assertIn('`/sandbox/<sandbox id>/commands`, runs a single command yourself, for quick checks only',
+                      place.text)
+        self.assertLess(place.text.index('/coding-agents'), place.text.index('/commands'))
+        self.assertNotIn('run commands in', place.text)
+        for word in SPECIFIC:
+            self.assertNotIn(word, place.text)
         self.assertEqual(place.tools, ('create_sandbox', 'create_environment', 'set_secret', 'list_options'))
 
     async def test_home_lists_my_sandboxes_with_what_each_is_doing(self):
@@ -107,15 +119,12 @@ class SandboxPlaceTests(SandboxTestCase):
         place = await self.open_place(ana, sandbox_id)
 
         self.assertIn('State: running', place.text)
-        self.assertIn('It stops by itself after 20 minutes without use', place.text)
+        self.assertIn('Stops after 20 minutes unused', place.text)
         self.assertIn('Image: standard\nSize: standard (4 vCPU, 4 GB memory, 20 GB disk)', place.text)
         self.assertIn(f"- 3000: http://p3000-{local_id}.sbx.localhost:8144/", place.text)
-        self.assertIn('`wait: false`, and `hold: true`', place.text)
-        self.assertIn('wait in the background so you stay free to talk', place.text)
+        self.assertNotIn('`hold: true` to keep the sandbox on until it ends', place.text)
+        self.assertIn("a coding agent's turn, or a held run (`hold: true`, 30 minutes at most), keeps it on", place.text)
         self.assertNotIn('start_task', place.text)
-        self.assertIn(
-            f"Coding agents (Claude Code, Codex) work here: open `/sandbox/{sandbox_id}/coding-agents` to hand one "
-            "a task.", place.text)
         self.assertIn('## Runs\nNone yet.', place.text)
         self.assertNotIn('MCP', place.text)
         self.assertNotIn("egress certificate", place.text)
@@ -227,15 +236,16 @@ class SandboxPlaceTests(SandboxTestCase):
                 self.assertIn('use stop instead', listed)
                 self.assertNotIn('Daytona', listed)
 
-    async def test_its_page_says_how_to_pause_it_and_how_to_delete_it_for_good(self):
+    async def test_its_tools_say_how_to_pause_it_and_how_to_delete_it_for_good(self):
         ana = await self.creator()
         sandbox_id = await self.create_sandbox(ana)
 
         place = await self.open_place(ana, sandbox_id)
 
-        self.assertIn('## Stopping and deleting\n`stop` pauses it', place.text)
-        self.assertIn('`delete` removes it for good: the sandbox and its runs at once, and its machine and saved '
-                      'disk at the provider within about 30 seconds', place.text)
+        # Said once, by the tools themselves, not again in the page's text.
+        self.assertIn('- stop(idle_since?: str) — Wants the sandbox stopped: its machine is saved as it is', place.text)
+        self.assertIn('- delete() — Deletes the sandbox and its runs, for good.', place.text)
+        self.assertNotIn('## Stopping and deleting', place.text)
         self.assertNotIn('Daytona', place.text)
 
     async def test_deleting_a_running_sandbox_with_its_tool_removes_it_its_runs_and_then_its_machine(self):
@@ -287,7 +297,7 @@ class SandboxPlaceTests(SandboxTestCase):
         self.assertIn('http://localhost:8931/mcp', place.text)
         self.assertEqual(place.tools, ())
 
-    async def test_its_terminal_and_editor_windows_point_an_agent_at_run(self):
+    async def test_its_terminal_and_editor_windows_point_an_agent_at_its_two_places(self):
         ana = await self.creator()
         sandbox_id = await self.create_sandbox(ana, name='Web app')
 
@@ -297,24 +307,31 @@ class SandboxPlaceTests(SandboxTestCase):
 
                 self.assertIn(f"This is Web app's {kind} window, for a person", place.text)
                 self.assertIn(f"Its sandbox: Web app · sandbox.Sandbox · {sandbox_id}", place.text)
-                self.assertIn('use `run` here or at the sandbox', place.text)
-                self.assertIn(f"coding agents place: `/sandbox/{sandbox_id}/coding-agents`", place.text)
-                self.assertEqual(place.tools, ('run',))
+                self.assertIn(LEAD, place.text)
+                self.assertIn(f"- Coding agents (recommended): `/sandbox/{sandbox_id}/coding-agents`", place.text)
+                self.assertIn(f"- Commands, for quick checks only (a status, a log, a file): `/sandbox/{sandbox_id}/commands`",
+                              place.text)
+                self.assertEqual(place.tools, ())
 
     async def test_the_note_on_containers_shows_only_when_the_owner_has_a_secret(self):
         ana = await self.creator()
         sandbox_id = await self.create_sandbox(ana)
         before = await self.open_place(ana, sandbox_id)
 
-        await self.set_secret(ana)
-        after = await self.open_place(ana, sandbox_id)
+        places = (sandbox_id, f'/sandbox/{sandbox_id}/commands', f'/sandbox/{sandbox_id}/coding-agents')
+        before = [await self.open_place(ana, at) for at in places]
 
-        self.assertNotIn('egress certificate', before.text)
-        self.assertIn("Containers here don't trust the egress certificate", after.text)
-        # Passed in from the environment when a container runs or builds: the certificate can change.
-        self.assertIn('-v "$SSL_CERT_FILE":/etc/ssl/certs/ca-certificates.crt:ro', after.text)
-        self.assertIn('--secret id=ca,src="$SSL_CERT_FILE"', after.text)
-        self.assertNotIn('gc-platform-ca-0.crt', after.text)
+        await self.set_secret(ana)
+
+        for at, unsaid in zip(places, before):
+            with self.subTest(at=at):
+                after = await self.open_place(ana, at)
+                self.assertNotIn('egress certificate', unsaid.text)
+                self.assertIn("Containers here don't trust the egress certificate", after.text)
+                # Passed in from the environment when a container runs or builds: the certificate can change.
+                self.assertIn('-v "$SSL_CERT_FILE":/etc/ssl/certs/ca-certificates.crt:ro', after.text)
+                self.assertIn('--secret id=ca,src="$SSL_CERT_FILE"', after.text)
+                self.assertNotIn('gc-platform-ca-0.crt', after.text)
 
     async def test_it_lists_runs_in_progress_and_the_runs_that_ended(self):
         ana = await self.creator()
@@ -327,7 +344,8 @@ class SandboxPlaceTests(SandboxTestCase):
         place = await self.open_place(ana, sandbox_id)
 
         runs_part = place.text.split('## Runs\n')[1]
-        self.assertTrue(runs_part.startswith(f"- {agent} — running (agent run)\n- {tests} — exit 1\n"), runs_part)
+        self.assertTrue(runs_part.startswith(f"- {agent} — running (held run)\n- {tests} — exit 1\n"), runs_part)
+        self.assertIn(f"Kept on by: held run {agent}", place.text)
         self.assertIn("Open a run for its command and output.", runs_part)
         self.assertNotIn('pytest', place.text)
         self.assertNotIn('claude -p', place.text)
@@ -369,13 +387,144 @@ class SandboxPlaceTests(SandboxTestCase):
 
         self.assertIn('State: stopped', (await self.open_place(vera, sandbox_id)).text)
         await self.call_tool(vera, sandbox_id, 'start')
-        for tool, params in (('run', {'command': 'ls'}), ('stop', {}), ('update_sandbox', {'name': 'Hers'})):
+        for at, tool, params in ((f'/sandbox/{sandbox_id}/commands', 'run', {'command': 'ls'}),
+                                 (sandbox_id, 'stop', {}), (sandbox_id, 'update_sandbox', {'name': 'Hers'})):
             with self.assertRaises(AgentError, msg=tool) as refused:
-                await self.call_tool(vera, sandbox_id, tool, params)
+                await self.call_tool(vera, at, tool, params)
             self.assertEqual(refused.exception.code, 'Refused', tool)
 
         self.assertEqual(len(self.machines(sandbox_id)), 1)
         self.assertEqual(await self.runs_of(sandbox_id), [])
+
+
+class WorkingPlacesTests(SandboxTestCase):
+    """The sandbox page leads with how work happens and points at two places: its coding agents (recommended) and
+    its commands, for quick checks. Neither's tools are on the page."""
+
+    async def test_the_sandbox_page_leads_with_coding_agents_and_lists_its_two_places_one_line_each(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana, name='Web app')
+
+        place = await self.open_place(ana, sandbox_id)
+
+        body = place.text.split('\n\n', 1)[1]
+        self.assertTrue(body.startswith(
+            f"{LEAD}\nOpen a place for its tools:\n"
+            f"- Coding agents (recommended): `/sandbox/{sandbox_id}/coding-agents`\n"
+            f"- Commands, for quick checks only (a status, a log, a file): `/sandbox/{sandbox_id}/commands`\n"),
+            body[:800])
+        self.assertEqual(place.text.count('/coding-agents`'), 1)
+        self.assertEqual(place.text.count('/commands`'), 1)
+        for word in SPECIFIC:
+            self.assertNotIn(word, place.text)
+
+    async def test_the_sandbox_page_lists_no_command_or_coding_agent_tool(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+
+        place = await self.open_place(ana, sandbox_id)
+
+        self.assertEqual(place.tools, LIVE_TOOLS)
+        tools = place.text.split('## Tools\n')[1]
+        for tool in ('run(', 'read_log(', 'start_session(', 'send(', 'wait('):
+            self.assertNotIn(f"- {tool}", tools)
+
+    async def test_run_by_its_tool_name_is_unknown_at_the_sandbox(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+
+        with self.assertRaises(AgentError) as unknown:
+            await self.call_tool(ana, sandbox_id, 'run', {'command': 'npm install'})
+
+        self.assertEqual(unknown.exception.code, 'UnknownTool')
+        self.assertEqual(await self.runs_of(sandbox_id), [])
+
+    async def test_the_strategy_by_its_own_name_is_still_reachable_at_the_sandbox_as_unlisted(self):
+        # GraphCore's rule (graphcore docs distro/agent-views): a view curates what an agent is shown, not what
+        # it may do; any strategy of the place's entity runs, by its strategy name, with `listed: false`. Policy
+        # decides, and policy is per entity type, the same at the sandbox and at its commands place.
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+
+        for name in ('RunCommand', 'run_command'):
+            with self.subTest(name=name):
+                ran = await self.call_tool(ana, sandbox_id, name, {'command': 'true'})
+                self.assertIs(ran['listed'], False)
+
+    async def test_the_commands_place_is_for_quick_checks_and_lists_run_and_read_log(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana, name='Web app')
+        self.cloud.script('make release', exit_code=None)
+        held = (await self.run_command(ana, sandbox_id, 'make release', wait=False, hold=True))['run_id']
+
+        place = await self.open_place(ana, f'/sandbox/{sandbox_id}/commands')
+
+        self.assertEqual(place.tools, ('run', 'read_log'))
+        self.assertTrue(place.text.split('\n\n', 1)[1].startswith(
+            "This place is for quick checks only: a status, a log, a file. Setting the sandbox up, installing, "
+            "building, running servers and changing code are not done here: they are a coding agent's work, at "
+            f"`/sandbox/{sandbox_id}/coding-agents`: hand it the task, wait for its reply, and review what it did."))
+        self.assertIn(f"Its sandbox: Web app · sandbox.Sandbox · {sandbox_id}", place.text)
+        self.assertNotIn('For anything long', place.text)
+        self.assertIn('`hold: true` makes a held run: for a finite job that must not be cut off by the idle stop, '
+                      'never for a server or another long-running operation. It keeps the sandbox on while it runs, '
+                      'for 30 minutes at most (the configured maximum)', place.text)
+        self.assertIn(f"- {held} — running (held run)", place.text)
+        run_line = next(line for line in place.text.splitlines() if line.startswith('- run('))
+        self.assertIn('for a quick check', run_line)
+        for word in SPECIFIC:
+            self.assertNotIn(word, place.text)
+
+    async def test_the_run_tools_hold_says_what_it_is_for_and_its_configured_maximum_in_minutes(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+
+        with override_settings(SANDBOX_HOLD_MAX_SECONDS=2700):
+            place = await self.open_place(ana, f'/sandbox/{sandbox_id}/commands')
+
+        self.assertIn('for 45 minutes at most (the configured maximum)', place.text)
+        self.assertNotIn('agent run', place.text)
+
+    async def test_the_commands_place_of_a_gone_sandbox_offers_nothing(self):
+        ana = await self.creator()
+        gone = await self.create_sandbox(ana, keep_saved_for=3)
+        await self.stop(ana, gone)
+        self.advance(days=3, seconds=1)
+        await self.run_pass()
+
+        place = await self.open_place(ana, f'/sandbox/{gone}/commands')
+
+        self.assertEqual(place.tools, ())
+        self.assertIn('Its sandbox is gone', place.text)
+
+    async def test_a_released_hold_is_shown_at_the_run_the_sandbox_and_the_commands_place(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+        self.cloud.script('make release', exit_code=None)
+        run_id = (await self.run_command(ana, sandbox_id, 'make release', wait=False, hold=True))['run_id']
+        for _ in range(30):
+            self.advance(minutes=1)
+            await self.run_pass()
+
+        run = await self.open_place(ana, run_id)
+        sandbox = await self.open_place(ana, sandbox_id)
+        commands = await self.open_place(ana, f'/sandbox/{sandbox_id}/commands')
+
+        released = ("held run: released after 30 minutes; the command is still running but no longer keeps the "
+                    "sandbox on")
+        self.assertIn(f"State: running since 2027-01-04 12:00 UTC. It is a {released}.", run.text)
+        self.assertIn(f"Run {run_id}: {released}.", sandbox.text)
+        self.assertNotIn('Kept on by', sandbox.text)
+        self.assertIn(f"- {run_id} — running (held run, hold released)", sandbox.text)
+        self.assertIn(f"- {run_id} — running (held run, hold released)", commands.text)
+
+    async def test_the_coding_agents_place_points_back_at_the_commands_place_for_quick_checks(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+
+        place = await self.open_place(ana, f'/sandbox/{sandbox_id}/coding-agents')
+
+        self.assertIn(f"its commands place, `/sandbox/{sandbox_id}/commands`, runs a single command", place.text)
 
 
 class RunPlaceTests(SandboxTestCase):
@@ -411,25 +560,27 @@ class RunPlaceTests(SandboxTestCase):
         self.assertEqual(len(whole['result']['log'].splitlines()), 200)
         self.assertEqual(last['result'], {'log': 'step 299\nstep 300\n', 'cut': False, 'ended': True, 'exit_code': 0})
 
-    async def test_the_agent_run_example_through_the_tools_alone(self):
+    async def test_the_held_run_example_through_the_tools_alone(self):
         ana, sandbox_id = await self.arrange()
-        self.cloud.script('claude -p', exit_code=None, output='{"type":"system"}\n')
+        self.cloud.script('make release', exit_code=None, output='building\n')
 
-        started = await self.call_tool(ana, sandbox_id, 'run', {
-            'command': "claude -p 'fix the failing tests' --output-format stream-json", 'wait': False, 'hold': True,
+        started = await self.call_tool(ana, f'/sandbox/{sandbox_id}/commands', 'run', {
+            'command': "make release", 'wait': False, 'hold': True,
         })
         run_id = started['result']['run_id']
         self.assertIs(started['result']['ended'], False)
-        self.assertIn('It is an agent run: the sandbox stays on until it ends', (await self.open_place(ana, run_id)).text)
-        for _ in range(3):
+        self.assertIn('It is a held run: the sandbox stays on until it ends, for 30 minutes at most from its start',
+                      (await self.open_place(ana, run_id)).text)
+        # Within the hold's 30 minutes: the sandbox stays on with no window open.
+        for _ in range(2):
             self.advance(minutes=10)
             await self.run_pass()
         self.assertEqual((await self.call_tool(ana, run_id, 'read_log'))['result']['ended'], False)
-        self.cloud.finish_run(self.key(sandbox_id), runs.machine_run_id(run_id), exit_code=0, output='{"type":"result"}\n')
+        self.cloud.finish_run(self.key(sandbox_id), runs.machine_run_id(run_id), exit_code=0, output='released\n')
         await self.run_pass()
 
-        log = await self.call_tool(ana, run_id, 'read_log')
-        self.assertEqual((log['result']['log'], log['result']['exit_code']), ('{"type":"result"}\n', 0))
+        log = await self.call_tool(ana, f'/sandbox/{sandbox_id}/commands', 'read_log', {'target': run_id})
+        self.assertEqual((log['result']['log'], log['result']['exit_code']), ('released\n', 0))
         self.assertIn('with exit code 0', (await self.open_place(ana, run_id)).text)
         self.assertEqual(len(self.machines(sandbox_id)), 1)
 

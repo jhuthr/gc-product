@@ -16,10 +16,10 @@ Technical design: `SANDBOX_TDD.md`.
 | Stopped | The sandbox is frozen exactly as it was left, including running apps. It costs only storage. |
 | Start | Bring a stopped sandbox back, as it was, in a few seconds. |
 | Stop | Freeze a sandbox. Its owner or an editor can stop it; an idle one stops by itself. |
-| Idle | Nobody has used a sandbox for a while (10 minutes) and no agent run is in progress. |
+| Idle | Nobody has used a sandbox for a while (10 minutes), no coding agent is working in it, and no held run is keeping it on. |
 | Run | One command run in a sandbox. Every run is recorded. |
 | Coding agent | An agent harness working inside a sandbox: it runs commands, starts apps, runs tests and delivers the result. Claude Code first; Codex or others later. |
-| Agent run | A run of a coding agent. The sandbox stays running for as long as it lasts. |
+| Held run | A command marked to keep the sandbox on until it ends, for 30 minutes at most: for a job that must finish, not for a server. Work in a sandbox is a coding agent's, and the sandbox stays on for as long as a coding agent is working. |
 | Window | A view into a sandbox: terminal, browser, code editor, or a preview of a running app. It works on its own page or inside a workspace. |
 | Preview link | A stable link to an app running in a sandbox. |
 
@@ -49,7 +49,7 @@ creates them. The task-based flow below is the first use.
 |---|---|
 | Owner | Storing their secrets once per provider; using sandboxes through windows; starting, stopping or deleting them. |
 | Coding agent | Doing the coding work in a sandbox. |
-| Calling app or agent | Creating sandboxes for its work, starting agent runs in them, and deleting them when its work says so (for example, a task app when a task closes). |
+| Calling app or agent | Creating sandboxes for its work, handing tasks to coding agents in them, and deleting them when its work says so (for example, a task app when a task closes). |
 | Collaborator | Anyone the owner shares a sandbox with. A viewer opens its preview links; an editor also opens terminals, the browser and the editor, and runs commands. |
 | Deployment admin | Connecting provider accounts, choosing the templates available, and choosing who may create sandboxes. Being a member of the deployment is not enough, because sandboxes cost money. |
 
@@ -65,7 +65,7 @@ creates them. The task-based flow below is the first use.
 
 **Agent does the work.**
 1. A calling app (say, a task app) creates a sandbox for the owner and starts
-   an agent run in it with instructions.
+   a coding agent in it on a task, with instructions.
 2. The coding agent works: clones the repo, runs the app and tests, and
    delivers the result (a PR, a branch, a report).
 3. The sandbox stays running for the whole run, however long it takes.
@@ -75,7 +75,7 @@ creates them. The task-based flow below is the first use.
 1. The owner opens a window on the sandbox (browser, terminal, editor or
    preview link), on its own page or in a workspace.
 2. The sandbox starts in seconds with the app still running.
-3. The owner clicks through, runs commands, or starts another agent run.
+3. The owner clicks through, runs commands, or hands a coding agent another task.
 4. When the owner leaves, the sandbox stops by itself. They can also stop it
    themselves.
 
@@ -88,7 +88,7 @@ timeouts only catch what the signals miss:
 
 | Moment | Primary signal | Safety net |
 |---|---|---|
-| Agent run ends | The agent process exits | Stops after 10 idle minutes |
+| Coding agent finishes | Its turn ends | Stops after 10 idle minutes |
 | Owner leaves | None is reliable (a closed tab sends nothing) | Stops after 10 minutes with no use |
 | Work is done | The calling app deletes the sandbox | A sandbox stopped for 14 days loses its saved state |
 | Something is orphaned (a crash, a lost signal) | — | A periodic check deletes what no sandbox owns |

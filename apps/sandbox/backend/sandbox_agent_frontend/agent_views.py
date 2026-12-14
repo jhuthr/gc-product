@@ -1,9 +1,11 @@
 """Sandbox's agent views (docs/SANDBOX_TDD.md, Agent views). An agent creates
-sandboxes and environments and stores secrets at `/sandbox`, starts, stops and
-runs commands at a sandbox, works with the sandbox's coding agents at its
-coding agents place (docs/SANDBOX_CODING_AGENTS_TDD.md), reads a run's output
-at the run, and reads and changes an environment's setup script at the
-environment. A sandbox's windows are for people; their views say where an
+sandboxes and environments and stores secrets at `/sandbox`, and starts, stops
+and deletes a sandbox at its page. The work inside a sandbox is a coding
+agent's, at the sandbox's coding agents place (docs/SANDBOX_CODING_AGENTS_TDD.md);
+a command of its own, for a quick check, is at the sandbox's commands place.
+The sandbox page points at the two and lists neither's tools. An agent reads a
+run's output at the run, and reads and changes an environment's setup script
+at the environment. A sandbox's windows are for people; their views say where an
 agent does the same. No page lists a sandbox's sessions: they are in its
 machine, and a page is rendered from entities alone."""
 from datetime import datetime, timedelta
@@ -18,16 +20,21 @@ SANDBOX, RUN, SECRET, ENVIRONMENT = 'sandbox.Sandbox', 'sandbox.Run', 'sandbox.S
 WINDOWS = ('terminal', 'browser', 'editor')
 RUNS_SHOWN = 10
 
-ABOUT = (
-    "A sandbox is a Linux machine with Docker that you start, stop and run commands in. Stopped, it keeps its disk "
-    "and its processes as they were and costs no compute. Left unused, it stops by itself. Open a sandbox to run "
-    "commands in it. When you no longer need one, delete it at its page: that is permanent."
+# How work happens in a sandbox: the first thing the Sandboxes home and every sandbox page say.
+WORK_LEAD = (
+    "Work inside a sandbox (setup, installs, builds, servers, code changes) is done by a coding agent: hand it the "
+    "task, wait for its reply, and review what it did."
 )
-CODING_ABOUT = (
-    "You can run commands in a sandbox yourself, which is fine for small things. For coding work, hand the task to "
-    "a coding agent in the sandbox (Claude Code, Codex) at the sandbox's coding agents place, "
-    "`/sandbox/<sandbox id>/coding-agents`, and talk to it there over as many turns as it takes. It signs in with its "
-    "owner's secret, such as `CLAUDE_CODE_OAUTH_TOKEN`: store that first."
+ABOUT = (
+    "A sandbox is a Linux machine with Docker that you start and stop. Stopped, it keeps its disk and its processes "
+    "as they were and costs no compute. Left unused, it stops by itself. When you no longer need one, delete it at "
+    "its page: that is permanent."
+)
+HOME_WORK = (
+    "Each sandbox has two places for working in it. Its coding agents place, `/sandbox/<sandbox id>/coding-agents`, "
+    "is where you hand a coding agent a task and talk to it over as many turns as it takes; it signs in with its "
+    "owner's secret, such as `CLAUDE_CODE_OAUTH_TOKEN`, so store that first. Its commands place, "
+    "`/sandbox/<sandbox id>/commands`, runs a single command yourself, for quick checks only: a status, a log, a file."
 )
 SECRETS_ABOUT = (
     "A secret is a credential your sandboxes use without holding it: each sandbox sees a placeholder under the "
@@ -57,20 +64,30 @@ BROWSER_ABOUT = (
     "them to hand it back. Inside the sandbox, the same server is at http://localhost:8931/mcp, and Claude Code and "
     "Codex there have it as `browser`."
 )
-RUN_HINT = (
-    "`run` waits for the command and returns its exit code and the end of its output. For anything long, pass "
-    "`wait: false`, and `hold: true` to keep the sandbox on until it ends. Open a run for its command and output. "
-    "If it can take a while and you can, wait in the background so you stay free to talk."
+COMMANDS_FOR = (
+    "This place is for quick checks only: a status, a log, a file. Setting the sandbox up, installing, building, "
+    "running servers and changing code are not done here: they are a coding agent's work, at "
 )
+
+
+def run_hint(hold: str) -> str:
+    """How `run` behaves, with the hold's maximum as the deployment has it."""
+    return (
+        "`run` runs one command in a login shell in /workspace, with the owner's secrets. It waits for the command, "
+        "600 seconds at most, and returns its exit code and the end of its output; a command that goes on longer "
+        "carries on as a run. `wait: false` returns at once and leaves the command going. Either way the sandbox "
+        "still stops by itself once it is unused, and a stopped sandbox keeps its processes, frozen, until it is "
+        "started.\n"
+        "`hold: true` makes a held run: for a finite job that must not be cut off by the idle stop, never for a "
+        f"server or another long-running operation. It keeps the sandbox on while it runs, for {hold} at most "
+        "(the configured maximum); then the hold is released, and the command carries on without keeping the "
+        "sandbox on.\n"
+        "`read_log(target=<run id>)` reads the end of a run's log. Open a run for its command and state."
+    )
 DELETE_DESCRIPTION = (
     "Deletes the sandbox and its runs, for good. Its machine and saved disk at the provider are removed shortly "
     "after, within about 30 seconds, and what was on its disk cannot be recovered. To pause it and keep its disk, "
     "use stop instead"
-)
-FINISHING = (
-    "`stop` pauses it: it keeps its disk and its processes and costs no compute, and `start` brings it back as it "
-    "was. When you no longer need it, `delete` removes it for good: the sandbox and its runs at once, and its machine "
-    "and saved disk at the provider within about 30 seconds. Nothing on its disk can be recovered after that."
 )
 CONTAINERS_NOTE = (
     "Containers here don't trust the egress certificate, which can change: pass it in when a container runs or "
@@ -104,6 +121,10 @@ CODING_AGENTS_SECRETS = (
     "with `CLAUDE_CODE_OAUTH_TOKEN` (the output of `claude setup-token`) or `ANTHROPIC_API_KEY`, Codex with "
     "`OPENAI_API_KEY`. Without one, `start_session` says which to store."
 )
+
+
+def _hold_limit() -> str:
+    return conf.span_text(conf.hold_max().total_seconds())
 
 
 def _when(moment: Optional[datetime]) -> str:
@@ -176,8 +197,9 @@ async def home(ctx) -> list:
     environments += [e for e in _by_name(await ctx.find(ENVIRONMENT, granted_to_me=True, limit=200)) if e.owner != me]
     secrets = sorted(await ctx.query(SECRET, where=Equal('owner', me)), key=lambda s: (s.name.lower(), s.entity_id))
     return [
+        WORK_LEAD,
         ABOUT,
-        CODING_ABOUT,
+        HOME_WORK,
         _section("My sandboxes", [_line(s, state_of(s)) for s in mine] or [
             "None yet. Create one with `create_sandbox`. Creating needs the `sandbox.creator` role, which a "
             "deployment admin grants, because a sandbox costs money while it runs.",
@@ -201,16 +223,23 @@ async def sandbox_tools(ctx, sandbox) -> list:
     delete = strategy_tool('DeleteEntity', name='delete', bind=bound, description=DELETE_DESCRIPTION)
     if state_of(sandbox) == 'gone':
         return [delete]
+    # Lifecycle only: commands and coding agents have their own places, whose tools are listed there.
     return [
         strategy_tool('Start', name='start', bind=bound),
         strategy_tool('Stop', name='stop', bind=bound),
-        strategy_tool('RunCommand', name='run', bind=bound),
         strategy_tool('UpdateSandbox', name='update_sandbox', bind=bound),
         delete,
     ]
 
 
-def _state_lines(sandbox) -> list[str]:
+def _released_note(run) -> str:
+    """A released hold, in the words every place uses."""
+    after = conf.span_text((run.hold_released_at - run.started_at).total_seconds()) if run.started_at else None
+    return (f"held run: released after {after}" if after else "held run: released") + (
+        "; the command is still running but no longer keeps the sandbox on")
+
+
+def _state_lines(sandbox, open_runs: list = ()) -> list[str]:
     state = state_of(sandbox)
     if state == 'gone':
         return [
@@ -220,9 +249,14 @@ def _state_lines(sandbox) -> list[str]:
     lines = [f"State: {state}"]
     if state == 'running':
         lines.append(
-            f"Last used: {_when(sandbox.last_active_at or sandbox.started_at)}. It stops by itself after "
-            f"{sandbox.stop_after} minutes without use; an agent run (`hold: true`) keeps it on."
+            f"Last used: {_when(sandbox.last_active_at or sandbox.started_at)}. Stops after {sandbox.stop_after} "
+            f"minutes unused; a coding agent's turn, or a held run (`hold: true`, {_hold_limit()} at most), keeps it on."
         )
+        holding = [run for run in open_runs if run.holding]
+        released = [run for run in open_runs if run.hold and run.hold_released_at is not None]
+        if holding:
+            lines.append("Kept on by: " + ', '.join(f"held run {run.entity_id}" for run in holding))
+        lines += [f"Run {run.entity_id}: {_released_note(run)}." for run in released]
     elif state == 'starting' and not sandbox.saved_at:
         # A new sandbox, or one whose first machine failed: it has no saved state to come back to.
         lines.append("Its machine is being set up. `start` returns once it is up.")
@@ -246,17 +280,19 @@ def _run_status(run) -> str:
     return 'no exit code' if run.exit_code is None else f"exit {run.exit_code}"
 
 
-async def _runs(ctx, sandbox) -> list[str]:
+async def _runs(ctx, sandbox, found: Optional[list] = None) -> list[str]:
     """Runs by id and status, those in progress and then the newest that ended: their commands are on their own
     pages."""
-    found = await ctx.query(RUN, parent_id=sandbox.entity_id)
+    found = await ctx.query(RUN, parent_id=sandbox.entity_id) if found is None else found
     newest = sorted(found, key=lambda r: (r.started_at.isoformat() if r.started_at else '', r.entity_id), reverse=True)
     going = [r for r in newest if r.ended_at is None]
     ended = [r for r in newest if r.ended_at is not None]
 
     def line(run) -> str:
-        kind = ('setup' if run.entity_id == sandbox.setup_run
-                else 'agent run' if run.hold else '')
+        kinds = ['setup' if run.entity_id == sandbox.setup_run else 'held run' if run.hold else '']
+        if run.hold and run.hold_released_at is not None:
+            kinds.append('hold released')
+        kind = ', '.join(k for k in kinds if k)
         return f"- {run.entity_id} — {_run_status(run)}" + (f" ({kind})" if kind else '')
 
     if not newest:
@@ -273,9 +309,17 @@ def coding_agents_address(sandbox_id: str) -> str:
     return f"/sandbox/{sandbox_id}/coding-agents"
 
 
-def _coding_pointer(sandbox) -> str:
-    return (f"Coding agents (Claude Code, Codex) work here: open `{coding_agents_address(sandbox.entity_id)}` to "
-            "hand one a task.")
+def commands_address(sandbox_id: str) -> str:
+    """The sandbox's commands place: `run` and a run's log, for quick checks."""
+    return f"/sandbox/{sandbox_id}/commands"
+
+
+def _places(sandbox) -> list[str]:
+    """The two places for working in a sandbox, one line each, the recommended one first."""
+    return [
+        f"- Coding agents (recommended): `{coding_agents_address(sandbox.entity_id)}`",
+        f"- Commands, for quick checks only (a status, a log, a file): `{commands_address(sandbox.entity_id)}`",
+    ]
 
 
 async def _has_secrets(ctx, sandbox) -> bool:
@@ -331,8 +375,9 @@ async def sandbox(ctx, sb) -> list:
     previews = sb.preview_urls
     windows = [(name, ctx.web_url(f"/sandbox/{sb.entity_id}/{name}")) for name in WINDOWS]
     gone = state_of(sb) == 'gone'
+    found = await ctx.query(RUN, parent_id=sb.entity_id)
     about = [
-        *_state_lines(sb),
+        *_state_lines(sb, [r for r in found if r.ended_at is None]),
         f"Image: {sb.image}",
         f"Size: {_size_text(sb.size)}",
         *await _setup_lines(ctx, sb),
@@ -340,19 +385,17 @@ async def sandbox(ctx, sb) -> list:
         f"Saved state is kept {sb.keep_saved_for} days while it is stopped.",
     ]
     if gone:
-        return ['\n'.join(about), *await _runs(ctx, sb)]
+        return ['\n'.join(about), *await _runs(ctx, sb, found)]
     return [
+        '\n'.join([WORK_LEAD, "Open a place for its tools:", *_places(sb)]),
         '\n'.join(about),
         _section("Preview links", [f"- {port}: {url}" for port, url in previews.items()] or [
             "None. Add an app's port with `update_sandbox(ports=[3000])` to get a link to it.",
         ], "A link works for anyone the sandbox is shared with, and opening one starts a stopped sandbox." if previews else ''),
-        *([_section("Windows, for people", [f"- {name}: {url}" for name, url in windows],
-                    "Give a person one of these to watch or take over in their browser.")]
+        *([_section("Windows, for a person to watch or take over", [f"- {name}: {url}" for name, url in windows])]
           if all(url for _, url in windows) else []),
-        _section("Running commands", [RUN_HINT, _coding_pointer(sb)],
-                 CONTAINERS_NOTE if await _has_secrets(ctx, sb) else ''),
-        _section("Stopping and deleting", [FINISHING]),
-        *await _runs(ctx, sb),
+        *([_section("Containers", [CONTAINERS_NOTE])] if await _has_secrets(ctx, sb) else []),
+        *await _runs(ctx, sb, found),
     ]
 
 
@@ -364,8 +407,11 @@ async def run_tools(ctx, run) -> list:
 
 def _run_state(run) -> str:
     if run.ended_at is None:
+        if run.hold and run.hold_released_at is not None:
+            return f"State: running since {_when(run.started_at)}. It is a {_released_note(run)}."
         return f"State: running since {_when(run.started_at)}" + (
-            ". It is an agent run: the sandbox stays on until it ends." if run.hold else '')
+            f". It is a held run: the sandbox stays on until it ends, for {_hold_limit()} at most from its start; "
+            "then the hold is released and the command carries on." if run.hold else '')
     if run.exit_code is None:
         return f"State: ended {_when(run.ended_at)} with no exit code: its machine was gone, or no longer knew it."
     return f"State: ended {_when(run.ended_at)} with exit code {run.exit_code}"
@@ -439,12 +485,8 @@ async def environment(ctx, env) -> list:
 
 # --- a sandbox's windows ------------------------------------------------
 
-def _window_tools(kind: str):
-    async def tools(ctx, sb) -> list:
-        if kind == 'browser' or state_of(sb) == 'gone':
-            return []
-        return [strategy_tool('RunCommand', name='run', bind=sb.entity_id)]
-    return tools
+async def _no_tools(ctx, sb) -> list:
+    return []
 
 
 def _window(kind: str, what: str):
@@ -455,21 +497,56 @@ def _window(kind: str, what: str):
         ]
         if kind == 'browser':
             return ['\n'.join(lines), _section("Driving this browser", [f"- MCP: {sb.mcp_url}"], BROWSER_ABOUT)]
-        lines.append(
-            "To run commands there, use `run` here or at the sandbox. Coding work goes to a coding agent, at the "
-            f"sandbox's coding agents place: `{coding_agents_address(sb.entity_id)}`."
-        )
-        return ['\n'.join(lines)]
+        return ['\n'.join(lines), '\n'.join([WORK_LEAD, *_places(sb)])]
     return view
 
 
 # Module-level, as views are found.
-terminal = agent_view('sandbox.terminal', tools=_window_tools('terminal'))(
+terminal = agent_view('sandbox.terminal', tools=_no_tools)(
     _window('terminal', "a shell in the sandbox, in their browser"))
-editor = agent_view('sandbox.editor', tools=_window_tools('editor'))(
+editor = agent_view('sandbox.editor', tools=_no_tools)(
     _window('editor', "VS Code on the sandbox's files, in their browser"))
-browser = agent_view('sandbox.browser', tools=_window_tools('browser'))(
+browser = agent_view('sandbox.browser', tools=_no_tools)(
     _window('browser', "the sandbox's own Chromium, which they watch and can take over"))
+
+
+# --- commands -----------------------------------------------------------
+
+async def commands_tools(ctx, sb) -> list:
+    if state_of(sb) == 'gone':
+        return []
+    return [
+        strategy_tool('RunCommand', name='run', bind=sb.entity_id,
+                      description="Runs one command in the sandbox, for a quick check: a status, a log, a file. "
+                                  "Setup, installs, builds, servers and code changes go to a coding agent. Waits "
+                                  "for it and returns its exit code and the end of its output"),
+        strategy_tool('ReadLog', name='read_log',
+                      description="Returns the end of a run's log; `target` is the run's id. The log is in the "
+                                  "sandbox's machine, so the sandbox must be running"),
+    ]
+
+
+@agent_view('sandbox.commands', tools=commands_tools)
+async def commands(ctx, sb) -> list:
+    """Where an agent runs a command of its own in a sandbox, for a quick check, and reads a run's log."""
+    state = state_of(sb)
+    about = [
+        f"Commands in {sb.display_name or 'a sandbox'}: run a single command yourself and read a run's log.",
+        f"Its sandbox: {sb.display_name or sb.entity_id} · {sb.entity_type_id} · {sb.entity_id}",
+    ]
+    if state == 'gone':
+        about.append("Its sandbox is gone, and its runs' logs with its machine. Create another sandbox.")
+        return ['\n'.join(about)]
+    about.append(f"State: {state}" + ('' if state == 'running' else ". Start it at its page before running a command."))
+    found = await ctx.query(RUN, parent_id=sb.entity_id)
+    return [
+        COMMANDS_FOR + f"`{coding_agents_address(sb.entity_id)}`: hand it the task, wait for its reply, and review "
+        "what it did.",
+        '\n'.join(about),
+        _section("Running a command", [run_hint(_hold_limit())],
+                 CONTAINERS_NOTE if await _has_secrets(ctx, sb) else ''),
+        *await _runs(ctx, sb, found),
+    ]
 
 
 # --- coding agents ------------------------------------------------------
@@ -507,6 +584,12 @@ async def coding_agents(ctx, sb) -> list:
         _section("Sessions", [CODING_AGENTS_ABOUT]),
         _section("Handing over a task", [CODING_AGENTS_HOW]),
         _section("Secrets", [CODING_AGENTS_SECRETS]),
+        *([_section("Containers", [CONTAINERS_NOTE, "Tell a coding agent this when its task builds or runs a container."])]
+          if await _has_secrets(ctx, sb) else []),
+        _section("Quick checks", [
+            f"For a quick check of your own (a status, a log, a file), its commands place, "
+            f"`{commands_address(sb.entity_id)}`, runs a single command.",
+        ]),
         *([_section("For people", [
             f"- Agents window: {window}",
             "A person watches every session there as it works, sends messages and stops turns.",

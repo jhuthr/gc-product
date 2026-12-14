@@ -39,6 +39,10 @@ export interface RunEntity extends Entity {
   command: string;
   cwd: string | null;
   hold: boolean;
+  /** When the reconciler released its hold, after the deployment's maximum: it runs on without keeping the sandbox on. */
+  hold_released_at?: string | null;
+  /** The longest a hold keeps the sandbox on here, in seconds from the run's start. */
+  hold_max_seconds?: number;
   sandbox_id: string | null;
   started_at: string | null;
   exit_code: number | null;
@@ -109,7 +113,7 @@ export function idleStopAt(sandbox: Pick<SandboxEntity, 'last_active_at' | 'star
  * is whole minutes, rounded up, and never a countdown of seconds.
  */
 export function idleLine(sandbox: SandboxEntity, now: number, held: boolean): string {
-  if (held) return 'Stays on while an agent run is going';
+  if (held) return 'Stays on while a held run is going';
   const stopAt = idleStopAt(sandbox);
   if (stopAt === null) return `Stops after ${minutes(sandbox.stop_after)} without use`;
   const left = Math.ceil((stopAt - now) / MINUTE);
@@ -270,8 +274,35 @@ export function setupState(run: Pick<RunEntity, 'ended_at' | 'exit_code' | 'dele
 export const setupFailure = (run: Pick<RunEntity, 'exit_code'>): string =>
   (run.exit_code === null || run.exit_code === undefined ? 'Setup did not finish' : `Setup failed with exit code ${run.exit_code}`);
 
-/** Whether an agent run is keeping the sandbox on. */
-export const holds = (runs: Pick<RunEntity, 'hold' | 'ended_at'>[]): boolean => runs.some((run) => run.hold && !run.ended_at);
+/** Whether a held run is keeping the sandbox on: one going whose hold has not been released. */
+export const holds = (runs: Pick<RunEntity, 'hold' | 'ended_at' | 'hold_released_at'>[]): boolean =>
+  runs.some((run) => run.hold && !run.ended_at && !run.hold_released_at);
+
+/** The longest a hold lasts, as the views say it: `30 min`. */
+export function holdLimit(run: Pick<RunEntity, 'hold_max_seconds'>): string | null {
+  const seconds = run.hold_max_seconds;
+  if (!seconds) return null;
+  return seconds >= 120 || seconds % 60 === 0 ? minutes(Math.floor(seconds / 60)) : `${seconds} s`;
+}
+
+/**
+ * What a held run says about its hold: `Held run` while it keeps the sandbox on, and once the reconciler has released
+ * it, after how long, and that the command goes on without keeping the sandbox on.
+ */
+export function holdLine(run: Pick<RunEntity, 'hold' | 'ended_at' | 'started_at' | 'hold_released_at' | 'hold_max_seconds'>): string | null {
+  if (!run.hold) return null;
+  const released = at(run.hold_released_at);
+  if (released !== null) {
+    const started = at(run.started_at);
+    const after = started === null ? '' : ` after ${minutes(Math.floor((released - started) / MINUTE))}`;
+    return run.ended_at
+      ? `Held run: released${after}`
+      : `Held run: released${after}; the command is still running but no longer keeps the sandbox on`;
+  }
+  if (run.ended_at) return 'Held run';
+  const limit = holdLimit(run);
+  return `Held run: the sandbox stays on until it ends${limit ? `, for ${limit} at most` : ''}`;
+}
 
 // --- time --------------------------------------------------------------------
 

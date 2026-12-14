@@ -218,16 +218,21 @@ A turn's steps read:
 
 | Agent view | Change |
 | --- | --- |
-| `sandbox.home` | Says small things are run directly and coding work goes to a coding agent, at a sandbox's coding agents place, with the secret stored first |
-| `sandbox.sandbox` | One line in place of delegations: "Coding agents (Claude Code, Codex) work here: open `<the coding agents place>` to hand one a task." Its tools stay `start`, `stop`, `run`, `update_sandbox` and `delete` (SANDBOX_TDD.md, Agent views): none is added |
+| `sandbox.home` | Opens with how work happens: "Work inside a sandbox (setup, installs, builds, servers, code changes) is done by a coding agent: hand it the task, wait for its reply, and review what it did." Then each sandbox's two places: its coding agents place, with the secret stored first, and its commands place, for quick checks only |
+| `sandbox.sandbox` | Opens with the same sentence, then the sandbox's two places, one line each, coding agents first and marked recommended: "- Coding agents (recommended): `<the coding agents place>`" and "- Commands, for quick checks only (a status, a log, a file): `<the commands place>`" Its tools are the lifecycle only, `start`, `stop`, `update_sandbox` and `delete`: no coding-agent tool and, since the agent-first change, no `run` either (SANDBOX_TDD.md, Appendix O, which also records what the unlisted fallback still reaches) |
+| `sandbox.commands` | Added with the agent-first change: `run` and `read_log`, for quick checks only, pointing back to the coding agents place for setup, installs, builds, servers and code changes (SANDBOX_TDD.md, Appendix O) |
 | `sandbox.delegation` | Removed |
-| `sandbox.coding_agents` | The place an agent works with coding agents from, at the Agents window's address (`/sandbox/<backend>/<sandbox>/coding-agents`): what a session is, the calls of the common case (`start_session`, `wait`, `send`), that `list_sessions` shows the sessions including ones a person started, and that a wait can be long and is best done in the background. Tools: the six above |
-| `sandbox.terminal`, `sandbox.editor` | Say coding work is at the coding agents place |
+| `sandbox.coding_agents` | The place an agent works with coding agents from, at the Agents window's address (`/sandbox/<backend>/<sandbox>/coding-agents`): what a session is, the calls of the common case (`start_session`, `wait`, `send`), that `list_sessions` shows the sessions including ones a person started, and that a wait can be long and is best done in the background; the note on containers and the egress certificate when the owner has a secret, to pass on to a coding agent whose task builds or runs a container; that a quick check is at the commands place. Tools: the six above |
+| `sandbox.terminal`, `sandbox.editor` | Say how work happens and point at the two places; no tools (they listed `run` before the agent-first change) |
 
-- **The sandbox's page pays one line.** An agent that opens a sandbox to
-  run a command or read its state gets no coding-agent tools and no text
-  about them beyond the pointer. The six tools and how to use them are read
-  only by an agent that goes to the coding agents place.
+- **The sandbox's page pays one line a place.** An agent that opens a
+  sandbox gets no coding-agent tools and no command tools, only the lead
+  sentence and one line for each place. The six tools and how to use them
+  are read only by an agent that goes to the coding agents place, and `run`
+  only by one that goes to the commands place. Leading with the coding
+  agents, and taking `run` off the page, makes handing work over the easy
+  path: an agent with `run` on the page set sandboxes up itself and held
+  servers that kept them on.
 - **Neither page lists sessions.** Listing them asks the machine, and a
   page is rendered from entities alone: it neither calls a provider nor
   starts a stopped sandbox. `list_sessions` is one call away.
@@ -315,8 +320,10 @@ Appendix A.
 - **A working turn keeps the sandbox on.** `gc-run status` gains
   `"agents": {"working": <n>}`, the number of sessions with a turn in
   progress, read from the daemon. The reconciler treats a count above zero
-  as it treats an agent run in progress: it heartbeats, and the idle rule
-  does not stop the sandbox. A session in `needs_input` does not count:
+  as it treats a held run in progress: it heartbeats, and the idle rule
+  does not stop the sandbox. Unlike a held run's hold, which lasts at most
+  `SANDBOX_HOLD_MAX_SECONDS` (SANDBOX_TDD.md, Staying on while in use), a
+  turn keeps it on for as long as the turn lasts. A session in `needs_input` does not count:
   it waits on a person, and the sandbox stops as idle.
 - **`gc-agent wait`** stamps activity when it starts waiting and every 30
   seconds, as `gc-run wait` does.
@@ -502,7 +509,8 @@ policy.define(Sandbox, shareable=True, can_contain=[Run], other_strategies=False
   (`keys.WINDOWS`, `_HOST_LABEL`, the web client's `WindowKind`). It is in
   `WRITING_WINDOWS`. Its socket carries a ticket as the terminal's does.
 - **Sandbox.** `window_urls` gains `agents`.
-- **Routes.** `routes.add('/sandbox/{entity}/coding-agents', 'sandbox.coding_agents')`.
+- **Routes.** `routes.add('/sandbox/{entity}/coding-agents', 'sandbox.coding_agents')`, beside
+  `routes.add('/sandbox/{entity}/commands', 'sandbox.commands')`.
 
 ### D. Image
 
@@ -558,8 +566,9 @@ approve a step in the Agents window". Alice approves; the turn carries on.
 - **Unit** (`sandbox/tests/test_coding_agents.py`): each strategy with the
   `fake` provider answering `gc-agent`; the refusals; a stopped sandbox
   started; a viewer refused; the reconciler heartbeating on a working
-  session; the agent views' text and tools, that the sandbox page gains no
-  tool, and that neither page shows session content.
+  session; the agent views' text and tools, that the sandbox page lists no
+  coding-agent or command tool and leads with the coding agents place, and
+  that neither page shows session content.
 - **Spec** (`sandbox/specs/`, one or more per requirement), such as: "An
   agent hands a task to Claude Code, gets its answer, and reads one failed
   step"; "A person continues a session an agent started, and the agent

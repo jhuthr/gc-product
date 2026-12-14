@@ -1,10 +1,12 @@
 import asyncio
 from datetime import timedelta
 
+from django.conf import settings
+from django.test import SimpleTestCase, override_settings
 from graphcore.public.strategies import DeleteEntity
 
-from sandbox import locks, runs
-from sandbox.entities.sandbox import DesiredState, ObservedStatus, Sandbox
+from sandbox import conf, locks, runs
+from sandbox.entities.sandbox import DesiredState, ObservedStatus, Run, Sandbox
 from sandbox.providers.port import Found, Machine, Snapshot
 from sandbox.reconciler import idle
 from sandbox.reconciler.plan import DeleteSnapshot, Destroy, Renew, Restore, Save, plan, status_of
@@ -122,7 +124,7 @@ class IdleRuleTests(TestCase):
         self.assertEqual(self.decide(quiet=0, active=0.5), idle.Decision())
         self.assertEqual(self.decide(quiet=0, active=1), idle.Decision(heartbeat=True))
 
-    def test_an_agent_run_in_progress_is_use_however_quiet_the_machine(self):
+    def test_a_held_run_in_progress_is_use_however_quiet_the_machine(self):
         self.assertEqual(self.decide(started=600, active=2, quiet=500, held=True), idle.Decision(heartbeat=True))
         self.assertEqual(self.decide(started=600, held=True), idle.Decision(heartbeat=True))
 
@@ -160,11 +162,89 @@ class IdleRuleTests(TestCase):
         self.assertEqual(self.decide(started=600, active=45, quiet=10),
                          idle.Decision(stop_since=START - timedelta(minutes=45)))
 
+    def test_a_held_run_whose_hold_is_released_is_not_use(self):
+        made = sandbox(RUNNING, stop_after=10, started_at=START - timedelta(minutes=600),
+                       last_active_at=START - timedelta(minutes=10))
+
+        self.assertEqual(idle.decide(made, status(held=True), START, frozenset({'r'})),
+                         idle.Decision(stop_since=START - timedelta(minutes=10)))
+        working = MachineStatus(now=START, last_activity=None, runs=status(held=True).runs, agents_working=1)
+        self.assertEqual(idle.decide(made, working, START, frozenset({'r'})), idle.Decision(heartbeat=True))
+
     def test_it_reads_no_observed_field(self):
         made = sandbox(RUNNING, stop_after=10, started_at=START - timedelta(minutes=30))
         for observed in ObservedStatus:
             made.observed_status, made.error = observed, 'stale'
             self.assertEqual(idle.decide(made, status(), START), idle.Decision(stop_since=made.started_at))
+
+
+def held_run(local='r0000000000a', started=0, released=None, hold=True) -> Run:
+    """A held run's entity, started the given minutes before START."""
+    made = Run(f'gc://8dgz5jc2fy/{local}')
+    made.hold, made.started_at = hold, START - timedelta(minutes=started)
+    made.hold_released_at = None if released is None else START - timedelta(minutes=released)
+    return made
+
+
+def going(*ids, hold=True, started=None, now=START) -> MachineStatus:
+    return MachineStatus(now=now, last_activity=None, runs={
+        run_id: RunState(id=run_id, state=runs.RUNNING, hold=hold,
+                         started_at=None if started is None else now - timedelta(minutes=started))
+        for run_id in ids
+    })
+
+
+@override_settings(SANDBOX_HOLD_MAX_SECONDS=1800)
+class HoldLimitRuleTests(SimpleTestCase):
+    """A held run keeps its sandbox on for at most SANDBOX_HOLD_MAX_SECONDS from its start (docs/SANDBOX_TDD.md,
+    Staying on while in use)."""
+
+    def test_the_default_limit_is_thirty_minutes(self):
+        with override_settings():
+            del settings.SANDBOX_HOLD_MAX_SECONDS
+            self.assertEqual(conf.hold_max(), timedelta(seconds=1800))
+        self.assertEqual(conf.DEFAULT_HOLD_MAX_SECONDS, 1800)
+
+    def test_a_hold_within_the_limit_still_counts_and_is_not_released(self):
+        run = held_run(started=29)
+        self.assertEqual(idle.holds_to_release([run], going('r0000000000a'), START), [])
+        self.assertEqual(idle.released([run], going('r0000000000a'), START), frozenset())
+
+    def test_a_hold_at_the_limit_is_released(self):
+        run = held_run(started=30)
+        self.assertEqual(idle.holds_to_release([run], going('r0000000000a'), START), [run])
+        self.assertEqual(idle.released([run], going('r0000000000a'), START), frozenset({'r0000000000a'}))
+
+    def test_a_released_hold_stays_released_whatever_the_limit_becomes(self):
+        run = held_run(started=30, released=0)
+        with override_settings(SANDBOX_HOLD_MAX_SECONDS=7200):
+            self.assertEqual(idle.holds_to_release([run], going('r0000000000a'), START), [])
+            self.assertEqual(idle.released([run], going('r0000000000a'), START), frozenset({'r0000000000a'}))
+
+    def test_the_limit_follows_the_setting(self):
+        run = held_run(started=2)
+        with override_settings(SANDBOX_HOLD_MAX_SECONDS=120):
+            self.assertEqual(idle.holds_to_release([run], going('r0000000000a'), START), [run])
+        with override_settings(SANDBOX_HOLD_MAX_SECONDS=121):
+            self.assertEqual(idle.holds_to_release([run], going('r0000000000a'), START), [])
+
+    def test_a_run_that_is_not_held_never_matters(self):
+        run = held_run(started=600, hold=False)
+        status = going('r0000000000a', hold=False)
+        self.assertEqual(idle.holds_to_release([run], status, START), [])
+        self.assertEqual(idle.released([run], status, START), frozenset())
+        self.assertFalse(status.held)
+
+    def test_a_run_that_ended_or_that_the_machine_no_longer_has_is_not_released(self):
+        run = held_run(started=60)
+        self.assertEqual(idle.holds_to_release([run], going(), START), [])
+        ended = MachineStatus(now=START, last_activity=None, runs={
+            'r0000000000a': RunState(id='r0000000000a', state=runs.EXITED, exit_code=0, hold=True)})
+        self.assertEqual(idle.holds_to_release([run], ended, START), [])
+
+    def test_a_held_run_the_app_has_no_entity_for_is_limited_by_the_machines_own_clock(self):
+        self.assertEqual(idle.released([], going('by-hand', started=29), START), frozenset())
+        self.assertEqual(idle.released([], going('by-hand', started=30), START), frozenset({'by-hand'}))
 
 
 class PassTests(SandboxTestCase):
@@ -253,22 +333,106 @@ class PassTests(SandboxTestCase):
 
         self.assertEqual((await self.run_pass()).stopped, [sandbox_id])
 
-    async def test_an_agent_run_keeps_it_on_with_no_window_open_and_it_stops_once_idle_after_the_run_ends(self):
+    async def held(self, command='make release'):
+        """A sandbox with a held run that goes on until it is finished by hand, started now."""
         ana, sandbox_id = await self.arrange()
-        self.cloud.script('claude', exit_code=None)
-        run = await self.run_command(ana, sandbox_id, 'claude -p "fix the tests"', wait=False, hold=True)
+        self.cloud.script(command, exit_code=None)
+        run = await self.run_command(ana, sandbox_id, command, wait=False, hold=True)
+        return sandbox_id, run['run_id']
 
-        for _ in range(6):
-            self.advance(minutes=30)
-            self.assertEqual((await self.run_pass()).stopped, [])
-        self.cloud.finish_run(self.key(sandbox_id), runs.machine_run_id(run['run_id']), exit_code=0)
-        ended = await self.run_pass()
-        self.advance(minutes=9, seconds=59)
-        self.assertEqual((await self.run_pass()).stopped, [])
+    async def passes(self, minutes: int) -> list:
+        """A pass a minute, as the worker runs them twice a minute."""
+        results = []
+        for _ in range(minutes):
+            self.advance(minutes=1)
+            results.append(await self.run_pass())
+        return results
+
+    async def test_a_held_run_keeps_it_on_within_the_limit_with_no_window_open(self):
+        sandbox_id, run_id = await self.held()
+
+        results = await self.passes(29)
+
+        self.assertEqual([(r.stopped, r.holds_released) for r in results], [([], [])] * 29)
+        self.assertIsNone((await self.run_of(run_id)).hold_released_at)
+        self.assertEqual((await self.sandbox(sandbox_id)).last_active_at, self.now)
+
+    async def test_a_held_run_past_the_limit_is_released_and_recorded_then_the_sandbox_stops_once_idle(self):
+        sandbox_id, run_id = await self.held()
+        await self.passes(29)
+        last_heartbeat = self.now
+
+        released = (await self.passes(1))[0]
+        self.advance(minutes=8, seconds=59)
+        early = await self.run_pass()
         self.advance(seconds=1)
+        stopped = await self.run_pass()
 
-        self.assertEqual((ended.runs_observed, (await self.run_pass()).stopped), ([run['run_id']], [sandbox_id]))
-        self.assertEqual((await self.run_of(run['run_id'])).exit_code, 0)
+        run = await self.run_of(run_id)
+        self.assertEqual((released.holds_released, released.stopped), ([run_id], []))
+        self.assertEqual(run.hold_released_at, last_heartbeat + timedelta(minutes=1))
+        self.assertEqual((early.stopped, stopped.stopped), ([], [sandbox_id]))
+        # An ordinary idle stop: the run is not killed, and is saved with the machine, still going.
+        self.assertIsNone(run.ended_at)
+        self.assertFalse([call for call in self.cloud.calls('exec') if 'gc-run kill' in call[-1]])
+        sandbox = await self.sandbox(sandbox_id)
+        self.assertEqual((sandbox.desired_state, sandbox.observed_status), (DesiredState.STOPPED, ObservedStatus.STOPPED))
+
+    async def test_a_released_hold_stays_released(self):
+        sandbox_id, run_id = await self.held()
+        await self.passes(30)
+        released_at = (await self.run_of(run_id)).hold_released_at
+
+        with override_settings(SANDBOX_HOLD_MAX_SECONDS=7200):
+            later = await self.passes(10)
+
+        self.assertIsNotNone(released_at)
+        self.assertEqual((await self.run_of(run_id)).hold_released_at, released_at)
+        self.assertEqual([r.holds_released for r in later], [[]] * 10)
+        # Stopped once idle, ten minutes after the last heartbeat, which was a minute before the release.
+        self.assertEqual([r.stopped for r in later], [[]] * 8 + [[sandbox_id], []])
+
+    async def test_the_limit_follows_SANDBOX_HOLD_MAX_SECONDS(self):
+        with override_settings(SANDBOX_HOLD_MAX_SECONDS=120):
+            sandbox_id, run_id = await self.held()
+            results = await self.passes(2)
+
+        self.assertEqual([r.holds_released for r in results], [[], [run_id]])
+
+    async def test_a_held_run_that_ends_within_the_limit_is_never_released(self):
+        sandbox_id, run_id = await self.held()
+        await self.passes(5)
+        self.cloud.finish_run(self.key(sandbox_id), runs.machine_run_id(run_id), exit_code=0)
+
+        results = await self.passes(40)
+
+        self.assertEqual(sum((r.holds_released for r in results), []), [])
+        self.assertEqual((await self.run_of(run_id)).exit_code, 0)
+        self.assertIsNone((await self.run_of(run_id)).hold_released_at)
+
+    async def test_a_run_that_is_not_held_never_matters(self):
+        ana, sandbox_id = await self.arrange()
+        self.cloud.script('server', exit_code=None)
+        run = await self.run_command(ana, sandbox_id, 'server', wait=False)
+        results = []
+        for _ in range(40):
+            self.advance(minutes=1)
+            self.use()
+            results.append(await self.run_pass())
+
+        self.assertEqual(sum((r.holds_released for r in results), []), [])
+        self.assertIsNone((await self.run_of(run['run_id'])).hold_released_at)
+
+    async def test_an_environments_setup_is_a_held_run_with_the_same_limit(self):
+        self.ana = await self.creator()
+        environment_id = await self.create_environment(self.ana, setup='make everything')
+        self.cloud.script('make everything', exit_code=None)
+        self.sandbox_id = await self.create_sandbox(self.ana, environment=environment_id)
+        setup_run = (await self.sandbox(self.sandbox_id)).setup_run
+
+        results = await self.passes(30)
+
+        self.assertEqual([r.holds_released for r in results], [[]] * 29 + [[setup_run]])
 
     async def test_a_coding_agent_at_work_keeps_it_on_and_it_stops_once_idle_after_the_turn_ends(self):
         ana, sandbox_id = await self.arrange()
@@ -296,7 +460,7 @@ class PassTests(SandboxTestCase):
 
         self.assertEqual((await self.run_pass()).stopped, [sandbox_id])
 
-    async def test_a_background_run_that_is_not_an_agent_run_does_not_keep_it_on(self):
+    async def test_a_background_run_that_is_not_a_held_run_does_not_keep_it_on(self):
         ana, sandbox_id = await self.arrange()
         self.cloud.script('server', exit_code=None)
         await self.run_command(ana, sandbox_id, 'server', wait=False)

@@ -71,6 +71,19 @@ class SettingsTests(SimpleTestCase):
                 self.assertEqual(errors(SANDBOX_MAX_KEEP_SAVED_FOR_DAYS=wrong), ['sandbox.E003'])
         self.assertEqual(errors(SANDBOX_MAX_KEEP_SAVED_FOR_DAYS=14), [])
 
+    def test_the_longest_hold_has_bounds(self):
+        for wrong in (0, -1, 86401, '1800', None, True, 1.5):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(errors(SANDBOX_HOLD_MAX_SECONDS=wrong), ['sandbox.E005'])
+        for right in (1, 1800, 86400):
+            self.assertEqual(errors(SANDBOX_HOLD_MAX_SECONDS=right), [])
+
+    def test_the_longest_hold_is_shown_in_minutes_and_short_ones_in_seconds(self):
+        for seconds, text in ((1800, '30 minutes'), (60, '1 minute'), (120, '2 minutes'), (2730, '45 minutes'),
+                              (5, '5 seconds'), (90, '90 seconds'), (1, '1 second')):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(conf.span_text(seconds), text)
+
     def test_images_without_a_preview_domain_refuse_to_load(self):
         for wrong in ('', None, 'https://sbx.example.dev', 'sbx example', '*.sbx.example.dev'):
             with self.subTest(wrong=wrong):
@@ -134,3 +147,30 @@ class DaytonaRegionSettingTests(SimpleTestCase):
 
         provider = DaytonaProvider('key', self.daytona(SANDBOX_DAYTONA_IMAGE_REGION='us-east-iad-2'))
         self.assertEqual((provider.region, provider.image_region), ('us', 'us-east-iad-2'))
+
+
+class HoldMaxSettingTests(SimpleTestCase):
+    """`SANDBOX_HOLD_MAX_SECONDS` (default 1800) is the longest a held run keeps its sandbox on."""
+
+    @staticmethod
+    def hold_max(**env) -> int:
+        import importlib.util
+        import os
+        from unittest.mock import patch
+
+        import gc_product.settings as installed
+
+        spec = importlib.util.spec_from_file_location('gc_product_settings_copy', installed.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, env):
+            if 'SANDBOX_HOLD_MAX_SECONDS' not in env:
+                os.environ.pop('SANDBOX_HOLD_MAX_SECONDS', None)
+            spec.loader.exec_module(module)
+        return module.SANDBOX_HOLD_MAX_SECONDS
+
+    def test_the_default_is_thirty_minutes(self):
+        self.assertEqual(self.hold_max(), 1800)
+        self.assertEqual(self.hold_max(SANDBOX_HOLD_MAX_SECONDS=' '), 1800)
+
+    def test_the_environment_sets_it(self):
+        self.assertEqual(self.hold_max(SANDBOX_HOLD_MAX_SECONDS='600'), 600)

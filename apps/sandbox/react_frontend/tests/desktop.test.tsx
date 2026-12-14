@@ -571,7 +571,7 @@ describe('starting', () => {
   it('keeps the windows of a sandbox whose stop was refused, without waiting for them again', async () => {
     const asked = answering('ready', ALL);
     kernel.put(sandbox());
-    kernel.refuse('Stop', 'conflict', 'An agent run is keeping it on.');
+    kernel.refuse('Stop', 'conflict', 'A held run is keeping it on.');
     router.search = '?w=settings';
     await page();
 

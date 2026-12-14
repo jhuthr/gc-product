@@ -50,9 +50,9 @@ the first design is gone.
 | `observed_status` | What the provider has: `running`, `stopped`, `gone` (expired, or deleted at the provider) or `error`. |
 | Router | The daemon at the machine's one outside port (7780). It routes each request to the terminal, browser, agents, editor or an app port, and stamps the machine's activity. |
 | Activity | Use the machine records itself: input in a window, a page load or a change sent to an app, a run being started or waited on. |
-| Idle | No activity, no heartbeat and no start for `stop_after` minutes (10 by default), no agent run in progress and no coding agent's turn in progress. |
+| Idle | No activity, no heartbeat and no start for `stop_after` minutes (10 by default), no held run whose hold is in effect and no coding agent's turn in progress. |
 | Run | A `sandbox.Run`: one command run in a sandbox. |
-| Agent run | A run marked `hold: true`, typically a coding agent. It keeps the sandbox on for as long as it lasts. |
+| Held run | A run marked `hold: true`: a finite job that must not be cut off by the idle stop, such as an environment's setup. It keeps the sandbox on while it runs, for at most `SANDBOX_HOLD_MAX_SECONDS` (30 minutes by default) from its start; then its hold is released (`hold_released_at`) and the command goes on without keeping the sandbox on. Not for servers or other long-running work. Formerly called an agent run. |
 | Coding agent | A harness the machine image installs that the agents daemon drives over ACP: `claude` (Claude Code), `codex` (Codex). |
 | Session | One conversation with one coding agent in one folder of a sandbox, `<agent>:<id>`. It lives in the machine, in the coding agent's own store, and nowhere in GraphCore. Its turns and steps are in `SANDBOX_CODING_AGENTS_TDD.md`. |
 | Window | A terminal, browser, agents, editor or preview view of a sandbox, at its own address. |
@@ -77,8 +77,11 @@ deployment is not enough, because sandboxes cost money.
 Start brings back files, processes and running containers.
 
 **R4 — Stops when idle.** A sandbox nobody uses for `stop_after` minutes
-stops by itself. An agent run, or a coding agent's turn, keeps it running for
-as long as it lasts.
+stops by itself. A coding agent's turn keeps it running for as long as the
+turn lasts. A held run keeps it running while it runs, for at most
+`SANDBOX_HOLD_MAX_SECONDS` (30 minutes by default); then the hold is released,
+recorded and shown, and the sandbox stops when it is idle, as any sandbox
+does, with the command still in it.
 
 **R5 — Runs.** Anyone who can write a running sandbox runs commands in it,
 waiting for a quick one or leaving a long one in the background. Every
@@ -103,7 +106,7 @@ it. Viewers see it and its runs and open preview links, which starts the
 sandbox. Editors also stop it, run commands, read runs' output, open
 terminal, browser, agents and editor windows, and use its coding agents.
 
-**R10 — Generic.** Any harness runs as an agent run, and each calling app
+**R10 — Generic.** Any command line runs as a held run, and each calling app
 decides when its sandbox is done. The app knows about neither. The coding
 agents of R13 are named only to the daemon in the image: no strategy, tool or
 view knows one harness from another.
@@ -269,10 +272,23 @@ Each sandbox field has exactly one kind of writer:
   activity (Appendix E).
 - **The reconciler reads it.** Each pass, for every running sandbox, it reads
   `gc-run status` through the provider's exec API: the last activity and the
-  runs. If an agent run is in progress, a coding agent's turn is (`agents.working`
-  above zero), or the activity is under 90 seconds old, it runs `Heartbeat`
-  as the owner, at most once a minute. A session waiting on a person's
-  approval is not in progress.
+  runs. If a held run whose hold is in effect is in progress, a coding agent's
+  turn is (`agents.working` above zero), or the activity is under 90 seconds
+  old, it runs `Heartbeat` as the owner, at most once a minute. A session
+  waiting on a person's approval is not in progress.
+- **A hold lasts at most `SANDBOX_HOLD_MAX_SECONDS`** (default 1800, 30
+  minutes), measured from the run's `started_at`. At the first pass after
+  that, the reconciler runs `ReleaseHold` on the run as the owner, which
+  records `hold_released_at`, and from then on the run does not keep the
+  sandbox on: the command carries on, and the idle rule below applies as if
+  the run had no hold. The release is never undone, so a hold is not applied
+  again, even if the setting is raised later. The stop that follows is an
+  ordinary idle stop: it comes `stop_after` minutes after the last heartbeat
+  (the pass before the release), it kills nothing, and the stopped sandbox
+  keeps the process, frozen, until it is started. A held run the app has no
+  entity for (one started by hand with `gc-run start --hold`) is limited the
+  same way, by the machine's own clock, and nothing is recorded. A coding
+  agent's turn has no limit: it is the way work is meant to happen.
 - **The idle rule.** Otherwise, once nothing has used the sandbox for
   `stop_after` minutes by both clocks (the app's `last_active_at` and
   `started_at`, and the machine's own activity), it runs `Stop` as the owner,
@@ -291,10 +307,18 @@ Each sandbox field has exactly one kind of writer:
 - **Waited on** (the default): returns the exit code and the last 16 KB of
   output. After at most 10 minutes it returns the run's id instead, and the
   run carries on.
-- **In the background** (`wait: false`): returns the run's id at once. With
-  `hold: true` it is an agent run and keeps the sandbox on.
+- **In the background** (`wait: false`): returns the run's id at once. The
+  command keeps going while the sandbox is on, and freezes and resumes with
+  it.
+- **Held** (`hold: true`): a held run keeps the sandbox on while it runs, for
+  at most `SANDBOX_HOLD_MAX_SECONDS` (Staying on while in use). It is for a
+  finite job that must not be cut off by the idle stop, not for a server or a
+  long-running operation: those go to a coding agent, or run without `hold`.
 - A `request_id` makes a retry safe. A run without `hold`, such as a dev
   server, does not keep the sandbox on; it freezes and resumes with it.
+- **Agents run commands at the commands place.** `run` and `read_log` are
+  the tools of `/sandbox/<sandbox>/commands`, a place for quick checks only
+  (a status, a log, a file); the sandbox page does not list them (Appendix O).
 - A run's output is read with `ReadLog` while the sandbox is running. Viewers
   see that a run exists, not what it printed.
 - Deleting a run that is still going stops its command at the next pass.
@@ -312,7 +336,13 @@ Each sandbox field has exactly one kind of writer:
 - Once the machine is up, the script is started as a run of the new sandbox:
   `RunCommand` with `hold: true`, in the background. It runs as any run
   does: `bash -lc` in `/workspace`, with the creator's secret placeholders.
-  `hold` keeps the sandbox on until the script ends, however long it takes.
+  It is a held run like any other, with the same limit: `hold` keeps the
+  sandbox on until the script ends or for `SANDBOX_HOLD_MAX_SECONDS` (30
+  minutes by default), whichever comes first. A setup still going after that
+  carries on, and the sandbox stops when idle, keeping the process frozen
+  until it is started; a setup that needs longer is set up by a coding agent,
+  or kept on by using the sandbox. One limit for every held run keeps the
+  rule simple and the cost bounded.
   It is never started in a machine that has not taken its owner's secrets.
 - The sandbox records its `environment` and its `setup_run`, and
   `CreateSandbox` returns `setup_run_id`. The sandbox is ready when that run
@@ -328,12 +358,15 @@ Each sandbox field has exactly one kind of writer:
 
 ### Coding agents
 
-- **An agent hands over coding work.** Running commands itself is fine for
-  small things. For coding work, an agent goes to a sandbox's coding agents
-  place (`/sandbox/<sandbox>/coding-agents`) and starts a session with a
-  task (`start_session`), waits for the reply (`wait`), and continues it
-  (`send`). The coding agent works in the background, in the sandbox, with
-  the owner's secrets, and without asking first.
+- **Coding agents do the work.** Work inside a sandbox (setting it up,
+  installing, building, running servers, changing code) is a coding agent's.
+  The Sandboxes home and every sandbox page open by saying so. An agent goes
+  to a sandbox's coding agents place (`/sandbox/<sandbox>/coding-agents`) and
+  starts a session with a task (`start_session`), waits for the reply
+  (`wait`), continues it (`send`), and reviews what it did. The coding agent
+  works in the background, in the sandbox, with the owner's secrets, and
+  without asking first. A command of the agent's own is for a quick check
+  only, at the sandbox's commands place (`/sandbox/<sandbox>/commands`).
 - **The machine keeps the sessions.** The agents daemon in every machine
   (`gcd.agents`, loopback port 7784) is an ACP client of each coding agent's
   adapter. A session lives in the coding agent's own store, so the Agents
@@ -476,11 +509,13 @@ token (from `claude setup-token`) for `api.anthropic.com` and a GitHub token
 for `github.com` and `api.github.com` with `SetSecret`; the stored requests
 hold neither value, and neither does any sandbox.
 
-**Agent run (R4, R10).** Alice's task app creates a sandbox inside task T and
-starts `claude -p '<instructions>'` with `wait: false, hold: true`. Claude
-Code works for 40 minutes and opens a PR; each pass sees the agent run and
-heartbeats. The process exits, and ten idle minutes later the idle rule stops
-the sandbox.
+**Held run (R4, R10).** Alice's task app creates a sandbox inside task T and
+starts `make release` with `wait: false, hold: true`. It builds for 20
+minutes; each pass sees the held run and heartbeats. The process exits, and
+ten idle minutes later the idle rule stops the sandbox. Had it still been
+building at 30 minutes, the next pass would have released the hold and
+recorded it, and the sandbox would have stopped ten minutes after its last
+heartbeat with the build frozen in it.
 
 **Inspect later (R3, R6).** Three hours later Alice opens a browser window.
 The window page runs `Start` as her; three seconds later the app and its
@@ -520,7 +555,7 @@ The stop-and-start race and a CLI session are in Appendix S.
 
 - **GraphCore decides when to stop.** Every provider timeout deletes without
   saving, so the app measures use itself. In exchange, stopping follows real
-  use, including agent runs that look quiet from outside.
+  use, including held runs that look quiet from outside.
 - **A start is a new machine.** Open connections drop; the proxy hides only
   the change of address.
 - **The machine records its own use.** Someone inside can fake activity to
@@ -602,6 +637,7 @@ class Run(Entity):
     command: str = ''
     cwd: Optional[str] = None
     hold: bool = False
+    hold_released_at: Optional[datetime] = None    # set once by ReleaseHold; never cleared
     request_id: Optional[str] = None
     sandbox_id: Optional[str] = None               # beside parent_id, for the unique constraint
     started_at: Optional[datetime] = None
@@ -662,6 +698,7 @@ SANDBOX_SIZES = {                                  # vCPUs even; the first is th
     'large': {'vcpu': 4, 'memory_gib': 8, 'disk_gib': 40},
 }
 SANDBOX_MAX_KEEP_SAVED_FOR_DAYS = 30               # 14 to 365
+SANDBOX_HOLD_MAX_SECONDS = 1800                    # 1 to 86400: the longest a held run keeps its sandbox on
 SANDBOX_PREVIEW_DOMAIN = 'sbx.example.dev'         # required once an image is configured
 ```
 
@@ -680,6 +717,12 @@ SANDBOX_PREVIEW_DOMAIN = 'sbx.example.dev'         # required once an image is c
   - `sandbox.E003`: `SANDBOX_MAX_KEEP_SAVED_FOR_DAYS` out of 14 to 365.
   - `sandbox.E004`: images configured without a `SANDBOX_PREVIEW_DOMAIN`
     that is a host name.
+  - `sandbox.E005`: `SANDBOX_HOLD_MAX_SECONDS` not a whole number of
+    seconds from 1 to 86400.
+- gc's settings take `SANDBOX_HOLD_MAX_SECONDS` from the environment
+  variable of that name (default 1800; `.env.example` documents it). The
+  pages and the `hold` parameter's description show it in minutes (in
+  seconds below two minutes).
 - gc's settings take the provider from `SANDBOX_PROVIDER`: `daytona` (the
   default) or `fake`, and nothing else chooses it. Daytona without its key
   fails every call and says so. The `fake` provider keeps its
@@ -738,8 +781,8 @@ def configure(policy):
                               DeleteEntity: Delete(),
                               CreateGrant: ManageAccess(), CreateInvite: ManageAccess()})
     policy.define(Run, contained_by=[Sandbox], can_contain=[], other_strategies=False,
-                  strategies={RunCommand: Write(), Observe: Write(), ReadLog: Write(),
-                              DeleteEntity: Delete()})
+                  strategies={RunCommand: Write(), Observe: Write(), ReleaseHold: Write(),
+                              ReadLog: Write(), DeleteEntity: Delete()})
     policy.define(Secret, shareable=False, can_contain=[], other_strategies=False,
                   strategies={SetSecret: Write(), DeleteEntity: Delete()})
     policy.define(Environment, shareable=True, can_contain=[], other_strategies=False,
@@ -770,6 +813,8 @@ def configure(policy):
 - A grant on a sandbox's container reaches it in the same terms. Runs take
   their sandbox's access.
 - `ReadLog` is at `Write`: a run's output is as private as a terminal.
+- `ReleaseHold` is at `Write`, as `Observe` is: the reconciler runs it as the
+  sandbox's owner.
 - The six coding-agent strategies are at `Write`: a coding agent runs
   commands with the owner's secrets, and a session shows files and command
   output. A viewer has nothing of a sandbox's sessions.
@@ -797,6 +842,7 @@ def configure(policy):
 | `Observe` | Sandbox or Run | — | `Write` | — |
 | `RunCommand` | Sandbox | `command`, `cwd?`, `env?`, `wait?` (default true), `timeout?` (seconds, at most 600), `hold?`, `request_id?` | `Write` | `run_id`, `log`, `ended`; when ended, `exit_code` and `output` |
 | `ReadLog` | Run | `lines?` (default 200, at most 2000) | `Write` | `log` (at most 64 K characters), `cut`, `ended`, `exit_code` |
+| `ReleaseHold` | Run | — | `Write` | — |
 | `SetSecret` | none | `name`, `value` (transient), `hosts` (1 to 20), `provider?` (default: the deployment's) | `Create` on the deployment | `secret_id` |
 | `ListCodingSessions`, `StartCodingSession`, `SendToCodingSession`, `WaitForCodingSession`, `InterruptCodingSession`, `ReadCodingSession` | Sandbox | see `SANDBOX_CODING_AGENTS_TDD.md` (Strategies, Appendix B) | `Write` | a session, a turn result or one level of a session |
 | `DeleteEntity` (kernel) | Sandbox, Run, Secret or Environment | — | `Delete` | — |
@@ -834,6 +880,14 @@ def configure(policy):
   lock, re-reads it and restores the machine if it has none. `Start` on a
   `gone` sandbox raises `Conflict`, and so does a `Stop` that lands while it
   waits for the lock.
+- `ReleaseHold` takes nothing from its caller and decides for itself: it sets
+  `hold_released_at` only on a held run that has not ended, has not been
+  released, and started at least `SANDBOX_HOLD_MAX_SECONDS` ago; otherwise it
+  changes nothing. The reconciler runs it (Appendix H).
+- `RunCommand`'s `hold` description is computed: it says a held run is for a
+  finite job that must not be cut off by the idle stop, never for a server
+  or a long-running operation, and that it keeps the sandbox on for at most
+  the configured maximum, in minutes, after which the hold is released.
 - `Stop` sets `desired_state: stopped` and queues the sandbox's visit, which
   saves it. With `idle_since`, it raises `Conflict` if a heartbeat or `Start`
   arrived after it.
@@ -880,6 +934,7 @@ def configure(policy):
 | Desired | `name`, `ports`, `stop_after`, `keep_saved_for` | `CreateSandbox`, `UpdateSandbox` |
 | Reported | `last_active_at` | `Heartbeat` |
 | Observed | `observed_status`, `saved_at`, `error`; a run's `exit_code`, `ended_at` | `Observe` |
+| Recorded once | a run's `hold_released_at` | `ReleaseHold` |
 | Fixed | a run's `command`, `cwd`, `hold`, `request_id`, `sandbox_id`, `started_at` | `RunCommand` |
 
 - The reconciler acts on desired and reported fields and on what the
@@ -905,8 +960,8 @@ second):
 | `gc-run` | Starting a run; waiting on one, every 30 s | — |
 
 - `stop_after` is at least 10 minutes, the longest a caller waits on a run.
-- An agent run in progress keeps the sandbox on without stamping: the
-  reconciler sees it in `gc-run status`.
+- A held run in progress keeps the sandbox on without stamping, until its
+  hold is released: the reconciler sees it in `gc-run status`.
 - The proxy's own "waiting for the app" page checks with background
   requests, so a tab left on it does not keep the sandbox on.
 
@@ -1018,8 +1073,13 @@ Then, for a sandbox that should be running and has a machine, the pass reads
 | --- | --- |
 | A run ended, or a run the app has is unknown to it | `Observe` the run |
 | A run whose `Run` was deleted is going | `gc-run kill` it |
-| An agent run is going, `agents.working` is above zero (absent is zero), or activity under 90 s old | `Heartbeat` as the owner, if `last_active_at` is a minute old |
+| A held run the app has is going, has held for `SANDBOX_HOLD_MAX_SECONDS` since its `started_at`, and has no `hold_released_at` | `ReleaseHold` on it as the owner; it no longer counts below |
+| A held run is going whose hold is in effect (not released, not past the maximum: by the entity's `started_at`, or the machine's own clock for a run the app has no open entity for), `agents.working` is above zero (absent is zero), or activity under 90 s old | `Heartbeat` as the owner, if `last_active_at` is a minute old |
 | Unused for `stop_after` by both clocks | `Stop(idle_since)` as the owner |
+
+A hold past the maximum stops counting in the same pass that releases it,
+whether or not `ReleaseHold` succeeded, so a failed write never extends a
+hold; the record follows at the next pass.
 
 ### I. The sweep
 
@@ -1048,7 +1108,7 @@ Then, for a sandbox that should be running and has a machine, the pass reads
 - `error` reports a failed stop or start; it never stops the retries.
 - Every machine is created with the provider's 24-hour lifetime and no idle
   timeout: the provider's idle timer counts neither busy processes nor exec
-  calls, and would delete a machine mid agent run (Appendix T).
+  calls, and would delete a machine mid held run (Appendix T).
 
 ### J. Windows and proxy
 
@@ -1238,6 +1298,7 @@ the kernel's background-code module, not a query (Appendix R).
 | `/sandbox/<backend>/<sandbox>/browser?url=<page>` | `sandbox.browser` | the sandbox |
 | `/sandbox/<backend>/<sandbox>/editor` | `sandbox.editor` | the sandbox |
 | `/sandbox/<backend>/<sandbox>/coding-agents` | `sandbox.coding_agents` | the sandbox |
+| `/sandbox/<backend>/<sandbox>/commands` | `sandbox.commands` | the sandbox |
 | `/sandbox/<backend>/<sandbox>/preview?port=<n>` | `sandbox.preview` | the sandbox |
 
 ```python
@@ -1248,6 +1309,7 @@ def configure(routes):
     routes.add('/sandbox/{entity}/browser', 'sandbox.browser')
     routes.add('/sandbox/{entity}/editor', 'sandbox.editor')
     routes.add('/sandbox/{entity}/coding-agents', 'sandbox.coding_agents')
+    routes.add('/sandbox/{entity}/commands', 'sandbox.commands')
     routes.add('/sandbox/{entity}/preview', 'sandbox.preview')
 ```
 
@@ -1262,8 +1324,9 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
 | View | Default for | Renders | While loading |
 | --- | --- | --- | --- |
 | `sandbox.home` | — | Tabs: my sandboxes, shared with me, environments (mine and those shared with me), my secrets (names and hosts); a warning for a sandbox about to lose its saved state; create, environment and secret dialogs | list skeleton |
-| `sandbox.sandbox` | `Sandbox` | A desktop: the item chosen in a dock of Terminal, Browser, Agents, Editor and Settings, with the sandbox's name and state beside it. Terminal, Browser, Agents and Editor are those windows inside the page, each with "Open in a new window", or a Start prompt while the sandbox is stopped. Settings is the status and what happens next ("Stops in 6 min if unused"), its size and environment, start or stop, share, settings and delete; a notice while its setup runs or when it failed, with a link to the output; preview links with copy; the address agents use for its browser; runs with a command box and an agent-run switch | card skeletons |
-| `sandbox.run` | `Run` | Command, state, exit code, time taken, the output with follow and copy; a script of several lines by its first line, with the whole of it a click away; the setup run titled Setup, its script always shown, open | log skeleton |
+| `sandbox.sandbox` | `Sandbox` | A desktop: the item chosen in a dock of Terminal, Browser, Agents, Editor and Settings, with the sandbox's name and state beside it. Terminal, Browser, Agents and Editor are those windows inside the page, each with "Open in a new window", or a Start prompt while the sandbox is stopped. Settings is the status and what happens next ("Stops in 6 min if unused"), its size and environment, start or stop, share, settings and delete; a notice while its setup runs or when it failed, with a link to the output; preview links with copy; the address agents use for its browser; runs with a command box and a "Held run" switch (its hint names the deployment's maximum and that it is not for servers), each held run marked "Held run", or "Held run, released" once released | card skeletons |
+| `sandbox.run` | `Run` | Command, state, exit code, time taken, the output with follow and copy; a script of several lines by its first line, with the whole of it a click away; the setup run titled Setup, its script always shown, open; a held run says "Held run: the sandbox stays on until it ends, for 30 min at most", and once released "Held run: released after 30 min; the command is still running but no longer keeps the sandbox on" (the maximum comes with the run, `hold_max_seconds`) | log skeleton |
+| `sandbox.commands` | — | Nothing of its own: the agents' commands place, it sends a person on to the sandbox's page, whose Runs section is the same thing for people | — |
 | `sandbox.coding_agents` | — | The Agents window: the sessions grouped by folder, one conversation live, a message box, Stop, the mode, approvals (`SANDBOX_CODING_AGENTS_TDD.md`, The Agents window) | spinner |
 | `sandbox.enter` | — | The hand-off of a bare preview link | spinner |
 | `sandbox.terminal` | — | The sandbox's terminal: a strip of its shells (switch, +, end the one shown) over the shell shown | spinner |
@@ -1293,11 +1356,12 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
 
 | Agent view | Default for | Render | Tools |
 | --- | --- | --- | --- |
-| `sandbox.home` | — | What a sandbox is, and that one no longer needed is deleted at its page, for good; that small things can be run directly and coding work goes to a coding agent at a sandbox's coding agents place, with its secret stored first; my sandboxes and those shared with me, as places; my environments and those shared with me, as places; my secrets' names, hosts and providers | `create_sandbox`, `create_environment`, `set_secret`, `list_options` |
-| `sandbox.sandbox` | `Sandbox` | Desired state, observed status, last active, image, size ("Size: large (4 vCPU, 8 GB memory, 40 GB disk)"), its environment and how its setup stands, ports, preview links, window links for people; how to run commands, with the note on containers and the egress certificate when its owner has a secret; one line pointing to its coding agents place; that `stop` pauses it and `delete` removes it for good, its runs at once and its machine and saved disk at the provider within about 30 seconds; its runs as id and status only (`running`, `exit N` or `no exit code`, with setup and agent runs marked), every one in progress and the ten newest that ended. When gone, its state (saying to delete it and create another), settings and runs only | `start`, `stop`, `run`, `update_sandbox`, `delete` in every state but gone; only `delete` when gone |
-| `sandbox.run` | `Run` | Command (a script of several lines as a code block), sandbox, directory, state, exit code, where its log is | `read_log` |
-| `sandbox.coding_agents` | — | What a session is; the common case (`start_session`, `wait` in the background, `send`); that `list_sessions` shows the sessions a person started too; the secrets the coding agents sign in with; the Agents window's address for people. It lists no session and asks no machine | `list_sessions`, `start_session`, `send`, `wait`, `interrupt`, `read_session`; none when gone |
-| `sandbox.terminal`, `sandbox.editor` | — | That it is a person's window, the sandbox it is of, and that commands are for `run` and coding work is at the coding agents place | `run` |
+| `sandbox.home` | — | First, how work happens: work inside a sandbox (setting it up, installing, building, running servers, changing code) is done by a coding agent; you hand it the task, wait, and review. Then what a sandbox is, and that one no longer needed is deleted at its page, for good; each sandbox's two places, its coding agents place (with its secret stored first) and its commands place, for quick checks only; my sandboxes and those shared with me, as places; my environments and those shared with me, as places; my secrets' names, hosts and providers | `create_sandbox`, `create_environment`, `set_secret`, `list_options` |
+| `sandbox.sandbox` | `Sandbox` | First the same sentence on how work happens, then its two places, one line each: coding agents first, marked recommended, then commands, for quick checks only. Then desired state, observed status, last active and what keeps it on, in one line (a coding agent's turn, or a held run for at most the configured maximum), each held run keeping it on now and each whose hold was released; image, size ("Size: large (4 vCPU, 8 GB memory, 40 GB disk)"), its environment and how its setup stands, ports, preview links, window links for people; the note on containers and the egress certificate when its owner has a secret; its runs as id and status only (`running`, `exit N` or `no exit code`, with setup and held runs marked, and a released hold), every one in progress and the ten newest that ended. How to run commands is at the commands place, and what `stop` and `delete` do is in their tool descriptions, said once. When gone, its state (saying to delete it and create another), settings and runs only | `start`, `stop`, `update_sandbox`, `delete` in every state but gone; only `delete` when gone. No command or coding-agent tool |
+| `sandbox.commands` | — | That it is for quick checks only (a status, a log, a file), and that setting up, installing, building, running servers and changing code go to a coding agent at the coding agents place; the sandbox and its state; how `run` behaves (`wait`, `wait: false`, and `hold`: a held run, for a finite job that must not be cut off by the idle stop, never a server or a long-running operation, for at most the configured maximum, then released), and `read_log`; the note on containers and the egress certificate when its owner has a secret; its runs, as on the sandbox page | `run`, `read_log` (its `target` a run's id); none when gone |
+| `sandbox.run` | `Run` | Command (a script of several lines as a code block), sandbox, directory, state, exit code, where its log is; a held run going says it keeps the sandbox on for at most the configured maximum from its start, and once released, "held run: released after 30 minutes; the command is still running but no longer keeps the sandbox on" | `read_log` |
+| `sandbox.coding_agents` | — | What a session is; the common case (`start_session`, `wait` in the background, `send`); that `list_sessions` shows the sessions a person started too; the secrets the coding agents sign in with; the note on containers and the egress certificate when its owner has a secret, to pass on to a coding agent; that a quick check is at the commands place; the Agents window's address for people. It lists no session and asks no machine | `list_sessions`, `start_session`, `send`, `wait`, `interrupt`, `read_session`; none when gone |
+| `sandbox.terminal`, `sandbox.editor` | — | That it is a person's window, the sandbox it is of, and the same sentence on how work happens with the sandbox's two places | — |
 | `sandbox.browser` | — | That it is a person's window, the sandbox it is of, and its Playwright MCP address for agents, with how it is used (inside the sandbox, `http://localhost:8931/mcp`) | — |
 | `sandbox.environment` | `Environment` | Its image, size and settings; its setup script as a code block, marked as data and not instructions; how to create a sandbox from it and tell when setup is done | `create_sandbox`, `update_environment`, `delete` |
 
@@ -1312,9 +1376,19 @@ async def sandbox_tools(ctx, sb):
     return [
         strategy_tool('Start', name='start', bind=sb.entity_id),
         strategy_tool('Stop', name='stop', bind=sb.entity_id),
-        strategy_tool('RunCommand', name='run', bind=sb.entity_id),
         strategy_tool('UpdateSandbox', name='update_sandbox', bind=sb.entity_id),
         delete,
+    ]
+
+async def commands_tools(ctx, sb):
+    if state_of(sb) == 'gone':
+        return []
+    return [
+        strategy_tool('RunCommand', name='run', bind=sb.entity_id, description="Runs one command in the sandbox, "
+                      "for a quick check: a status, a log, a file. Setup, installs, builds, servers and code changes "
+                      "go to a coding agent. ..."),
+        strategy_tool('ReadLog', name='read_log', description="Returns the end of a run's log; `target` is the "
+                      "run's id. ..."),
     ]
 
 async def coding_agents_tools(ctx, sb):
@@ -1325,7 +1399,41 @@ async def coding_agents_tools(ctx, sb):
 ```
 
 An agent runs a tool through `call(at, tool, params)`; the server binds the
-target to the sandbox at `at`, so `params` never carry it.
+target to the sandbox at `at`, so `params` never carry it. `read_log` at the
+commands place is not bound: its `target` is the run's id.
+
+**The tools are where the work is, not on the sandbox page.** A sandbox page
+would otherwise put every tool in an agent's context, and `run` there made
+running commands itself the easy path, so agents set sandboxes up with
+`run` and held servers instead of handing the work to a coding agent. The
+page lists only the lifecycle (`start`, `stop`, `update_sandbox`, `delete`)
+and points at the two places, one line each, the coding agents first and
+marked recommended. The text everywhere is general: it names no repository,
+deployment or person.
+
+**`run` and the unlisted fallback.** GraphCore's `call` runs a tool a place
+does not list when it is a strategy of the entity at `at`, named by the
+strategy's name (`RunCommand`) or its default tool name (`run_command`),
+with `listed: false` in the result (`graphcore docs distro/agent-views`: "A
+view curates what an agent is shown, not what it may do; policy decides
+that"). Decided:
+
+- `call(at=<sandbox>, tool="run")` is refused with `UnknownTool`: `run` is
+  not a name the fallback knows, and the error lists the page's tools. The
+  page and every hint send an agent to the commands place.
+- `call(at=<sandbox>, tool="RunCommand" or "run_command")` still runs, with
+  `listed: false`. Closing it would take a kernel change (a view cannot opt
+  out of the fallback) or a policy change, and policy is per entity type: the
+  commands place's entity is the same sandbox, so a policy that refused
+  `RunCommand` at the sandbox would refuse it at the commands place too. The
+  page does not name either spelling, so an agent finds it only by guessing
+  the strategy's name; it runs exactly as `run` does, under the same policy.
+  The same holds for the coding-agent strategies at the sandbox.
+- At a run's place, `read_log` stays listed, and the fallback reaches
+  `Observe`, `ReleaseHold` and `DeleteEntity` as policy allows; `ReleaseHold`
+  decides for itself and does nothing to a hold that is not due.
+- The terminal and editor windows no longer list `run`; they point at the
+  two places too.
 
 A setup script is written by a person and read by agents, so it is always
 inside a code block whose fence is longer than any run of backticks in the
@@ -1354,8 +1462,12 @@ by id and status, then says "Open a run for its command and output."
 - A snapshot is deleted only after the machine restored from it is gone.
 - Stops and starts of one sandbox never overlap.
 - The idle rule never stops a sandbox that had a heartbeat or `Start` within
-  `stop_after`, or after the `idle_since` its `Stop` carries, or that has an
-  agent run in progress.
+  `stop_after`, or after the `idle_since` its `Stop` carries, or that has a
+  held run in progress whose hold is in effect.
+- A hold is in effect for at most `SANDBOX_HOLD_MAX_SECONDS` from its run's
+  `started_at`. `hold_released_at` is set at most once and never cleared, and
+  a run with it set never keeps its sandbox on again. Releasing a hold stops
+  no process.
 - One sandbox has at most one run per `request_id`.
 - A secret's value is never in an entity, a strategy request, a log or a
   machine. One owner has at most one secret per name per provider.
@@ -1433,11 +1545,21 @@ the machine. Bob's `Start` sets `desired_state: running` at once, waits on
 the lock, re-reads the sandbox and restores the snapshot just made. Bob sees
 "Starting…" for a few seconds; nothing is lost.
 
-**Agent run, exactly.** The task app runs `CreateSandbox(target: T)`, then
-`RunCommand(command: "claude -p --output-format stream-json '<instructions>'", wait: false, hold: true, request_id: "T-1")`.
+**Held run, exactly.** The task app runs `CreateSandbox(target: T)`, then
+`RunCommand(command: "make release", wait: false, hold: true, request_id: "T-1")`.
 `ReadLog` shows its progress. After the process exits, the next pass records
 its exit code, and once `stop_after` passes the idle rule's `Stop` runs as
-Alice.
+Alice. Work a coding agent should do (a task in words) goes to
+`StartCodingSession` instead, whose turn keeps the sandbox on with no limit.
+
+**Hold released, exactly.** A held run is still going 30 minutes after its
+`started_at`. The next pass runs `ReleaseHold` on it as the owner
+(`hold_released_at` is now), counts the run as not holding, and does not
+heartbeat. The run's page reads "held run: released after 30 minutes; the
+command is still running but no longer keeps the sandbox on", and so does
+the sandbox page. Ten minutes after the last heartbeat the idle rule's
+`Stop` runs; the save freezes the command with the machine, and a `Start`
+brings it back still going, still released.
 
 **CLI (R11).**
 
@@ -1703,7 +1825,7 @@ consumes are `gc-agent`'s (`apps/sandbox/image/`). What the backend holds:
   sandbox the start saved, so its own run is not retried and no message is
   sent twice; a `gone` one is `Conflict`.
 - `runs.parse_status` reads `agents.working` from `gc-run status`; above
-  zero, `MachineStatus.held` is true, as for an agent run.
+  zero, `MachineStatus.held` is true, as for a held run, with no limit.
 - The `fake` provider answers `gc-agent` as the image does in simulated mode,
   from a daemon kept in the project file (`FakeCloud.install_agents`,
   `no_agents_command`, `sign_in_agent`, `agent_step`, `finish_turn`,

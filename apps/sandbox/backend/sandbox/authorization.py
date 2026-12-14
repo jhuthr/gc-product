@@ -17,7 +17,7 @@ from sandbox.strategies.coding_agents import (
     InterruptCodingSession, ListCodingSessions, ReadCodingSession, SendToCodingSession, StartCodingSession,
     WaitForCodingSession,
 )
-from sandbox.strategies.commands import ReadLog, RunCommand
+from sandbox.strategies.commands import ReadLog, ReleaseHold, RunCommand
 from sandbox.strategies.environments import CreateEnvironment, UpdateEnvironment
 from sandbox.strategies.sandboxes import (
     CreateSandbox, Heartbeat, ListOptions, Observe, Start, Stop, UpdateSandbox,
@@ -56,7 +56,10 @@ def configure(policy: AccessPolicy) -> None:
     policy.define(
         Run, contained_by=[Sandbox], can_contain=[], other_strategies=False,
         # A run's output is as private as a terminal: reading it needs Write, as opening one does.
-        strategies={RunCommand: Write(), Observe: Write(), ReadLog: Write(), DeleteEntity: Delete()},
+        # The reconciler releases a hold as the run's owner, as it observes the run.
+        strategies={
+            RunCommand: Write(), Observe: Write(), ReleaseHold: Write(), ReadLog: Write(), DeleteEntity: Delete(),
+        },
     )
     policy.define(
         Secret, shareable=False, can_contain=[], other_strategies=False,

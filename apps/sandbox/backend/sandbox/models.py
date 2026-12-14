@@ -33,6 +33,7 @@ class RunModel(EntityModel):
     command = models.TextField(default='', blank=True)
     cwd = models.CharField(max_length=1024, null=True)
     hold = models.BooleanField(default=False)
+    hold_released_at = models.DateTimeField(null=True)
     request_id = models.CharField(max_length=128, null=True)
     sandbox_id = models.CharField(max_length=96, null=True, db_index=True)
     started_at = models.DateTimeField(null=True)

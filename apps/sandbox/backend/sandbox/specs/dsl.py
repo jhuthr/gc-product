@@ -139,6 +139,9 @@ class Person(Actor):
     async def tries_to_run(self, sandbox: str, command: str, **options) -> dict:
         return await self._try('RunCommand', sandbox, command=command, **options)
 
+    async def the_run(self, run: str) -> dict:
+        return await self.get(run)
+
     async def runs_of(self, sandbox: str) -> list[dict]:
         return await self.find(RUN, parent_id=sandbox)
 

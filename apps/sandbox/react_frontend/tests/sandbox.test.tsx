@@ -82,10 +82,10 @@ describe('stopping', () => {
     await page();
     await press(button('Stop'));
 
-    await stop.refuse('invalid', 'An agent run is keeping it on.');
+    await stop.refuse('invalid', 'A held run is keeping it on.');
 
     expect(status()).toBe('Running');
-    expect(screen.getByRole('alert').textContent).toBe('An agent run is keeping it on.');
+    expect(screen.getByRole('alert').textContent).toBe('A held run is keeping it on.');
     expect(button('Stop')).toBeTruthy();
   });
 
@@ -271,13 +271,13 @@ describe('running a command', () => {
     expect(field('Command').value).toBe('');
   });
 
-  it('holds the sandbox on for an agent run, and gives each command a different request id', async () => {
+  it('holds the sandbox on for a held run, and gives each command a different request id', async () => {
     kernel.put(sandbox());
     await page();
 
     type(field('Command'), 'npm test');
     await press(button('Run'));
-    await press(screen.getByRole('switch', { name: 'Agent run' }));
+    await press(screen.getByRole('switch', { name: 'Held run' }));
     type(field('Command'), 'claude -p "fix the build"');
     await press(button('Run'));
 
@@ -308,7 +308,7 @@ describe('running a command', () => {
     expect(field('Command').disabled).toBe(true);
     expect(field('Command').placeholder).toBe('Start the sandbox to run a command');
     expect((button('Run') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('switch', { name: 'Agent run' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('switch', { name: 'Held run' }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.submit(field('Command').form!);
 
@@ -634,7 +634,7 @@ describe('a sandbox created from an environment', () => {
 
     const row = screen.getByRole('link', { name: /set -e …/ });
     expect(within(row).getByText('Setup')).toBeTruthy();
-    expect(within(row).queryByText('Agent run')).toBeNull();
+    expect(within(row).queryByText('Held run')).toBeNull();
   });
 
   it('still shows the sandbox when its environment was deleted or is not shared with the viewer', async () => {

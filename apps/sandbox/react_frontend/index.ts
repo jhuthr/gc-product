@@ -6,6 +6,7 @@ export { RunView } from './RunView';
 export { SandboxView } from './SandboxView';
 export { AgentsView } from './windows/AgentsView';
 export { BrowserView } from './windows/BrowserView';
+export { CommandsView } from './windows/CommandsView';
 export { EnterView } from './windows/EnterView';
 export { EditorView, PreviewView } from './windows/FrameViews';
 export { TerminalView } from './windows/TerminalView';

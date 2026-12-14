@@ -288,6 +288,14 @@ export const SandboxStrategies = {
     };
   },
 
+  releaseHold(targetEntityId: string | null) {
+    return {
+      strategy_name: 'ReleaseHold',
+      target_entity_id: targetEntityId,
+      param_config: {},
+    };
+  },
+
   readLog(
     targetEntityId: string | null,
     params: {

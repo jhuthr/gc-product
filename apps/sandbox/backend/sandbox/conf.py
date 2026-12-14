@@ -37,6 +37,11 @@ HEARTBEAT_EVERY = timedelta(minutes=1)
 RECENT_ACTIVITY = timedelta(seconds=90)
 PASS_EVERY = 30
 
+# Seconds. The longest `hold: true` keeps a sandbox on, from the run's start: then the hold is released and the
+# run carries on without keeping the sandbox on. SANDBOX_HOLD_MAX_SECONDS overrides it.
+DEFAULT_HOLD_MAX_SECONDS = 30 * 60
+MAX_HOLD_MAX_SECONDS = 24 * 60 * 60
+
 RUN_WAIT_MAX = 600
 RUN_WAIT_STEP = 25
 OUTPUT_TAIL_BYTES = 16 * 1024
@@ -129,6 +134,20 @@ def default_size() -> Optional[str]:
 
 def max_keep_saved_for() -> int:
     return int(getattr(settings, 'SANDBOX_MAX_KEEP_SAVED_FOR_DAYS', DEFAULT_MAX_KEEP_SAVED_FOR))
+
+
+def hold_max() -> timedelta:
+    """`SANDBOX_HOLD_MAX_SECONDS`: the longest a held run keeps its sandbox on, from when the run started."""
+    return timedelta(seconds=int(getattr(settings, 'SANDBOX_HOLD_MAX_SECONDS', DEFAULT_HOLD_MAX_SECONDS)))
+
+
+def span_text(seconds: float) -> str:
+    """A length of time as the pages say it: whole minutes from two minutes up, else seconds."""
+    seconds = max(0, int(seconds))
+    if seconds >= 120 or (seconds and seconds % 60 == 0):
+        minutes = seconds // 60
+        return f"{minutes} minute" + ('' if minutes == 1 else 's')
+    return f"{seconds} second" + ('' if seconds == 1 else 's')
 
 
 def preview_domain() -> str:
@@ -225,6 +244,12 @@ def check_settings(app_configs=None, **kwargs) -> list:
         errors.append(checks.Error(
             f"SANDBOX_MAX_KEEP_SAVED_FOR_DAYS must be a whole number of days from {DEFAULT_KEEP_SAVED_FOR} to 365",
             id='sandbox.E003',
+        ))
+    hold = getattr(settings, 'SANDBOX_HOLD_MAX_SECONDS', DEFAULT_HOLD_MAX_SECONDS)
+    if not isinstance(hold, int) or isinstance(hold, bool) or not 1 <= hold <= MAX_HOLD_MAX_SECONDS:
+        errors.append(checks.Error(
+            f"SANDBOX_HOLD_MAX_SECONDS must be a whole number of seconds from 1 to {MAX_HOLD_MAX_SECONDS}",
+            id='sandbox.E005',
         ))
     domain = getattr(settings, 'SANDBOX_PREVIEW_DOMAIN', '') or ''
     if configured_images and not (isinstance(domain, str) and _HOST.fullmatch(domain.strip().lower())):

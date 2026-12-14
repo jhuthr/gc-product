@@ -213,15 +213,15 @@ async def _(s: SandboxDsl):
     await alice.sees_it(sandbox, desired_state='stopped', observed_status='stopped')
 
 
-@scenario('R4', 'An agent run keeps it on for as long as the run lasts')
+@scenario('R4', 'A held run keeps it on while it lasts, up to the hold limit')
 async def _(s: SandboxDsl):
     alice = await s.creator('Alice')
     sandbox = await alice.creates_a_sandbox()
-    s.a_command('claude -p', exits=None)
-    run = (await alice.runs(sandbox, "claude -p 'fix the failing tests'", wait=False, hold=True))['run_id']
+    s.a_command('make release', exits=None)
+    run = (await alice.runs(sandbox, 'make release', wait=False, hold=True))['run_id']
 
-    for _ in range(4):
-        s.time_passes(minutes=10)
+    for _ in range(5):
+        s.time_passes(minutes=5)
         await s.the_reconciler_passes()
     assert (await alice.sandbox(sandbox))['desired_state'] == 'running'
     s.the_run_ends(sandbox, run, exit_code=0)
@@ -231,6 +231,34 @@ async def _(s: SandboxDsl):
     await s.the_reconciler_passes()
 
     await alice.sees_it(sandbox, desired_state='stopped', observed_status='stopped')
+
+
+@scenario('R4', 'A held run past the hold limit is released, goes on, and the sandbox stops once idle')
+async def _(s: SandboxDsl):
+    alice = await s.creator('Alice')
+    sandbox = await alice.creates_a_sandbox()
+    s.a_command('make release', exits=None)
+    run = (await alice.runs(sandbox, 'make release', wait=False, hold=True))['run_id']
+    for _ in range(29):
+        s.time_passes(minutes=1)
+        await s.the_reconciler_passes()
+    assert (await alice.sandbox(sandbox))['desired_state'] == 'running'
+
+    s.time_passes(minutes=1)
+    await s.the_reconciler_passes()
+    released = await alice.the_run(run)
+    assert released['hold_released_at'] is not None and released['ended_at'] is None
+    assert 'released after 30 minutes; the command is still running but no longer keeps the sandbox on' in (
+        await alice.agent_opens(run))
+    # Its last heartbeat was the pass a minute before the release: it stops ten minutes after that one.
+    s.time_passes(minutes=8)
+    await s.the_reconciler_passes()
+    assert (await alice.sandbox(sandbox))['desired_state'] == 'running'
+    s.time_passes(minutes=1)
+    await s.the_reconciler_passes()
+
+    await alice.sees_it(sandbox, desired_state='stopped', observed_status='stopped')
+    assert (await alice.the_run(run))['ended_at'] is None
 
 
 # R5 — Runs.
@@ -526,7 +554,7 @@ async def _(s: SandboxDsl):
 
 # R10 — Generic.
 
-@scenario('R10', 'Any command line is an agent run, and the app that made the sandbox says when it is done')
+@scenario('R10', 'Any command line is a held run, and the app that made the sandbox says when it is done')
 async def _(s: SandboxDsl):
     alice = await s.creator('Alice')
     task = await alice.makes_a_container()
@@ -534,7 +562,7 @@ async def _(s: SandboxDsl):
     s.a_command('codex exec', exits=None)
 
     run = await alice.runs(sandbox, "codex exec 'open a pull request'", wait=False, hold=True, request_id='T-1')
-    s.time_passes(minutes=40)
+    s.time_passes(minutes=20)
     await s.the_reconciler_passes()
     assert (await alice.sandbox(sandbox))['desired_state'] == 'running'
     assert s.run_in(sandbox, run['run_id'])['hold'] is True
@@ -555,7 +583,7 @@ async def _(s: SandboxDsl):
     created = await alice.agent_calls(HOME, 'create_sandbox', name='scratch')
     sandbox = created['result']['sandbox_id']
     s.cleanup(lambda: alice.deletes(sandbox))
-    ran = await alice.agent_calls(sandbox, 'run', command='docker ps')
+    ran = await alice.agent_calls(f'/sandbox/{sandbox}/commands', 'run', command='docker ps')
     await alice.agent_calls(sandbox, 'stop')
 
     assert (ran['result']['exit_code'], ran['result']['output']) == (0, 'CONTAINER ID   IMAGE\n')
@@ -564,25 +592,24 @@ async def _(s: SandboxDsl):
     assert [run['command'] for run in await alice.runs_of(sandbox)] == ['docker ps']
 
 
-@scenario('R11', 'An agent starts an agent run, comes back later and reads what it printed')
+@scenario('R11', 'An agent starts a held run at the commands place, comes back later and reads what it printed')
 async def _(s: SandboxDsl):
     alice = await s.creator('Alice')
     sandbox = await alice.creates_a_sandbox('Web app')
-    s.a_command('claude -p', exits=None)
+    s.a_command('make release', exits=None)
+    commands = f'/sandbox/{sandbox}/commands'
 
-    started = await alice.agent_calls(
-        sandbox, 'run', command="claude -p 'fix the failing tests' --output-format stream-json", wait=False, hold=True,
-    )
+    started = await alice.agent_calls(commands, 'run', command='make release', wait=False, hold=True)
     run = started['result']['run_id']
-    s.time_passes(minutes=30)
+    s.time_passes(minutes=20)
     await s.the_reconciler_passes()
     assert 'State: running' in await alice.agent_opens(sandbox)
-    assert 'It is an agent run' in await alice.agent_opens(run)
+    assert 'It is a held run' in await alice.agent_opens(run)
     s.the_run_ends(sandbox, run, exit_code=0, prints='{"type":"result","subtype":"success"}\n')
     await s.the_reconciler_passes()
     await alice.sees_the_run(run, exit_code=0)
 
-    log = await alice.agent_calls(run, 'read_log')
+    log = await alice.agent_calls(commands, 'read_log', target=run)
     assert log['result']['log'] == '{"type":"result","subtype":"success"}\n'
     assert 'with exit code 0' in await alice.agent_opens(run)
 
@@ -632,13 +659,30 @@ async def _(s: SandboxDsl):
 
     assert await dan.agent_is_refused(HOME, 'create_sandbox', name='mine')
     assert await dan.agent_is_refused(sandbox, 'start')
-    assert await bob.agent_is_refused(sandbox, 'run', command='ls')
+    assert await bob.agent_is_refused(f'/sandbox/{sandbox}/commands', 'run', command='ls')
     assert await bob.agent_is_refused(sandbox, 'stop')
     assert await bob.agent_is_refused(run, 'read_log')
     await bob.agent_calls(sandbox, 'start')
 
     assert len(s.project.machines()) == 1
     assert [each['entity_id'] for each in await bob.runs_of(sandbox)] == [run]
+
+
+@scenario('R11', 'The sandbox page leads with coding agents; run is at the commands place, not at the sandbox')
+async def _(s: SandboxDsl):
+    alice = await s.creator('Alice')
+    sandbox = await alice.creates_a_sandbox()
+
+    page = await alice.agent_opens(sandbox)
+    commands = await alice.agent_opens(f'/sandbox/{sandbox}/commands')
+
+    assert '\n- Coding agents (recommended): `/sandbox/' in page and '\n- Commands, for quick checks only' in page
+    assert page.index('Coding agents (recommended)') < page.index('- Commands,')
+    assert '\n- run(' not in page
+    assert '\n- run(' in commands and '\n- read_log(' in commands
+    assert 'This place is for quick checks only' in commands
+    assert await alice.agent_is_refused(sandbox, 'run', command='npm install')
+    assert await alice.runs_of(sandbox) == []
 
 
 # R12 — Environments.

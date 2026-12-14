@@ -18,7 +18,7 @@ import { NewTabLink } from './windows/Shell';
 import { DAEMONS, type ReadyState } from './windows/readiness';
 import { TerminalPane } from './windows/TerminalView';
 import {
-  PHASE_LABEL, PHASE_TONE, RUN, RUN_TONE, ago, deskView, duration, environmentName, expiresAt, expiresSoon, expiryLine, firstLine, holds,
+  PHASE_LABEL, PHASE_TONE, RUN, RUN_TONE, ago, deskView, duration, environmentName, expiresAt, expiresSoon, expiryLine, firstLine, holdLimit, holds,
   idleLine, keptUntil, nameOf, newestFirst, phaseOf, runLabel, runState, runTook, setupFailure, setupState, sizeLine, startFailed,
   startingLine, windowOrigin, windowPath, WINDOW_LABEL, type DeskView, type EnvironmentEntity, type Phase, type RunEntity, type SandboxEntity,
   type WindowKind,
@@ -238,7 +238,9 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
   );
 
   return (
-    <div className="sandbox-app sandbox-desktop relative flex h-full flex-col overflow-hidden text-fg">
+    // `isolate`: the desktop's layers (z-40) stack among themselves, under the shell's own controls such as the
+    // agent mirror's "Agent view" button.
+    <div className="sandbox-app sandbox-desktop relative isolate flex h-full flex-col overflow-hidden text-fg">
       <MenuBar sandbox={sandbox} phase={phase} front={view === 'stopped' ? 'settings' : parked ? null : front} />
       {/* Ahead of the windows for the keyboard, as it is how a window is reached; it sits at the bottom. */}
       {!compact && dock}
@@ -793,6 +795,8 @@ function Runs({ sandbox, runs, phase, now }: { sandbox: SandboxEntity; runs: Run
   const [all, setAll] = useState(false);
   const usable = phase === 'running';
   const shown = all ? runs : runs.slice(0, RUNS_SHOWN);
+  // The deployment's maximum, as every run of it carries it.
+  const holdMax = runs.length ? holdLimit(runs[0]) : null;
   useRunWatch(shown.filter((each) => !each.ended_at), usable);
 
   const start = async (event: React.FormEvent) => {
@@ -818,8 +822,10 @@ function Runs({ sandbox, runs, phase, now }: { sandbox: SandboxEntity; runs: Run
           <Button type="submit" busy={busy} disabled={!usable || !command.trim()}>Run</Button>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Switch checked={hold} onChange={setHold} disabled={!usable} label="Agent run" />
-          <span className="text-xs text-muted">Keeps the sandbox on until the command ends, however long it takes.</span>
+          <Switch checked={hold} onChange={setHold} disabled={!usable} label="Held run" />
+          <span className="text-xs text-muted">
+            Keeps the sandbox on until the command ends{holdMax ? `, for ${holdMax} at most` : ''}. For a job that must finish, not for a server.
+          </span>
         </div>
         <Problem>{error && errorText(error)}</Problem>
       </form>
@@ -837,7 +843,7 @@ function Runs({ sandbox, runs, phase, now }: { sandbox: SandboxEntity; runs: Run
                   <span className="min-w-0 flex-1 truncate font-mono text-sm">{firstLine(each.command)}</span>
                   {each.entity_id === sandbox.setup_run
                     ? <span className="hidden shrink-0 text-xs text-muted sm:inline">Setup</span>
-                    : each.hold && <span className="hidden shrink-0 text-xs text-muted sm:inline">Agent run</span>}
+                    : each.hold && <span className="hidden shrink-0 text-xs text-muted sm:inline">{each.hold_released_at ? 'Held run, released' : 'Held run'}</span>}
                   <span className="shrink-0 text-xs tabular-nums text-muted">{state === 'running' ? runTook(each, now) : ago(each.started_at, now)}</span>
                 </OpenLink>
               </li>
