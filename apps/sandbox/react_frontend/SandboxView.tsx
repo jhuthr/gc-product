@@ -74,6 +74,12 @@ const STEP_X = 28;
 const STEP_Y = 22;
 /** Room kept under the windows for the dock. */
 const DOCK_ROOM = 92;
+/**
+ * Room a window that fills the screen leaves at the bottom, so the dock stays in sight over it and another
+ * window is one click away: the dock's height (its 44px tiles, their dots and its padding), 8px off the
+ * bottom, and a gap.
+ */
+const FILL_ROOM = 80;
 
 /** How far each edge of a window is from where it first opened, in pixels: what moving and resizing it change. */
 type Edges = { top: number; left: number; right: number; bottom: number };
@@ -233,7 +239,7 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
   // On a phone every window fills the desktop and the dock is a bar under it: no window to move, size or minimize.
   const compact = useCompact();
   const dock = !parked && (
-    <Dock front={front} open={stack} hide={!compact && !!front && zoomed.includes(front)} compact={compact}
+    <Dock front={front} open={stack} compact={compact}
       onChoose={(item) => { entering.current = item; choose(item); }} />
   );
 
@@ -330,7 +336,8 @@ function Window({ sandbox, item, front, hidden, zoomed, compact = false, layer, 
   const { open } = useHost();
   const label = labelOf(item);
   const home = homeOf(item);
-  const place: React.CSSProperties = zoomed ? { inset: 0 } : fitted({
+  // Filling the screen stops above the dock, which stays in sight; on a phone the dock is a bar under the desktop.
+  const place: React.CSSProperties = zoomed ? { top: 0, left: 0, right: 0, bottom: compact ? 0 : FILL_ROOM } : fitted({
     top: home.top + edges.top, left: home.left + edges.left, right: home.right + edges.right, bottom: home.bottom + edges.bottom,
   }, area);
   // What the pointer took hold of, where it was then, and the frame and desktop it started from.
@@ -416,9 +423,9 @@ function Window({ sandbox, item, front, hidden, zoomed, compact = false, layer, 
   );
 }
 
-/** At the bottom: a tile for each window, a dot under the open ones. It slides away under a window that fills the screen, and comes back at the bottom edge. */
-function Dock({ front, open, hide, compact = false, onChoose }: {
-  front: DockItem | null; open: DockItem[]; hide: boolean; compact?: boolean; onChoose: (item: DockItem) => void;
+/** At the bottom: a tile for each window, a dot under the open ones. Always in sight: a window that fills the screen stops above it. */
+function Dock({ front, open, compact = false, onChoose }: {
+  front: DockItem | null; open: DockItem[]; compact?: boolean; onChoose: (item: DockItem) => void;
 }) {
   if (compact) {
     // On a phone: a bar of tabs along the bottom, each named, the one in front marked.
@@ -436,7 +443,7 @@ function Dock({ front, open, hide, compact = false, onChoose }: {
     );
   }
   return (
-    <div className="sandbox-dock pointer-events-none absolute inset-x-0 bottom-0 z-40 h-2" data-hide={hide ? '' : undefined}>
+    <div className="sandbox-dock pointer-events-none absolute inset-x-0 bottom-0 z-40 h-2">
       <nav aria-label="Dock" className="sandbox-float pointer-events-auto absolute inset-x-0 bottom-2 mx-auto flex w-fit items-end gap-1.5 rounded-[14px] px-2 pb-1.5 pt-2">
         {DOCK.map((each) => {
           const isOpen = open.includes(each.item);

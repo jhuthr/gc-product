@@ -14,6 +14,9 @@ seen:
     so the window can show where the agent points
   - while a person has taken control (held()), those commands are refused with
     a message the agent can read; reading the page still works
+  - while a page is crashed (its renderer died), input to it is refused with
+    what crashed() says (the browser daemon is reopening it, or waits for a
+    person), in place of Chromium's bare "Target crashed"
   - a connection being open is reported with on_connect (awaited before its
     first command is forwarded) and on_disconnect; every command is reported
     with on_command before it is forwarded (what it returns is awaited: the
@@ -80,10 +83,11 @@ MUTATING_METHODS = {
 }
 _MOUSE_KINDS = {"mouseMoved": "move", "mousePressed": "down", "mouseReleased": "up"}
 # Playwright takes a refused click or key for a passing fault and tries again until its time is up, so
-# its caller would hear of a timeout and never of the person. Each try starts by running a script in the
-# page, after one it runs to tidy up and whose failure it ignores. So the next two scripts of a page whose
-# input was just refused are answered as ones that threw HELD_MESSAGE, which Playwright does not retry and
-# hands to its caller as it is. Only for a moment: after that a script is the agent looking at the page.
+# its caller would hear of a timeout and never of the person (or the crash). Each try starts by running a
+# script in the page, after one it runs to tidy up and whose failure it ignores. So the next two scripts of
+# a page whose input was just refused are answered as ones that threw the refusal, which Playwright does not
+# retry and hands to its caller as it is. Only for a moment: after that a script is the agent looking at the
+# page.
 _SAY_AGAIN = 1.5
 _SAY_AGAIN_TO = 2
 _SCRIPT_METHODS = {"Runtime.callFunctionOn", "Runtime.evaluate"}
@@ -125,7 +129,8 @@ class Forwarder:
                  on_command: Optional[Callable[[], Optional[Awaitable[None]]]] = None,
                  on_busy: Optional[Callable[[bool], None]] = None,
                  on_pointer: Optional[Callable[[Optional[str], str, float, float], None]] = None,
-                 prefer: Optional[Callable[[], Optional[str]]] = None):
+                 prefer: Optional[Callable[[], Optional[str]]] = None,
+                 crashed: Optional[Callable[[Optional[str]], Optional[str]]] = None):
         self.endpoint = endpoint
         self.on_agent_action = on_agent_action
         self.port = port
@@ -137,6 +142,7 @@ class Forwarder:
         self.on_busy = on_busy
         self.on_pointer = on_pointer
         self.prefer = prefer
+        self.crashed = crashed
 
     async def browser(self) -> Optional[tuple[int, str]]:
         """Where Chromium listens, started first if it is not running and can be."""
@@ -165,6 +171,10 @@ class Forwarder:
             return None
         if self.held is not None and self.held():
             return HELD_MESSAGE
+        if method.startswith("Input.") and self.crashed is not None:
+            crash = self.crashed(target)
+            if crash is not None:
+                return crash
         self.on_agent_action(target)
         if method == "Input.dispatchMouseEvent" and self.on_pointer is not None:
             params = msg.get("params") or {}
@@ -175,6 +185,12 @@ class Forwarder:
             except (TypeError, ValueError):
                 pass
         return None
+
+    def still_refused(self, said: str, target: Optional[str]) -> bool:
+        """Whether what an agent's input was just refused for still holds: the person's hold, or the crash."""
+        if said is HELD_MESSAGE:
+            return self.held is not None and self.held()
+        return self.crashed is not None and self.crashed(target) is not None
 
     async def handle(self, request: web.Request) -> web.StreamResponse:
         denied = self.check(request)
@@ -257,7 +273,7 @@ class Forwarder:
         # A client that attaches to every page: the events between its request and the answer, held
         # so the page a person is looking at can be told of first.
         attaching: dict = {"id": None, "held": None}
-        refused: dict = {}        # sessionId -> (until when, how many) of its scripts are told of the person
+        refused: dict = {}        # sessionId -> (until when, how many, why) of its scripts are told why its input was refused
         loop = asyncio.get_running_loop()
 
         def busy(now: bool) -> None:
@@ -276,17 +292,18 @@ class Forwarder:
                 except ValueError:
                     continue
                 method, session_id = command.get("method") or "", command.get("sessionId")
+                target = command_target(command, page_target, sessions)
                 if refused and method in _SCRIPT_METHODS and session_id in refused:
-                    until, left = refused.pop(session_id)
-                    if until > loop.time() and self.held is not None and self.held():
+                    until, left, said = refused.pop(session_id)
+                    if until > loop.time() and self.still_refused(said, target):
                         if left > 1:
-                            refused[session_id] = (until, left - 1)
-                        await client.send_str(_thrown_reply(command, HELD_MESSAGE))
+                            refused[session_id] = (until, left - 1, said)
+                        await client.send_str(_thrown_reply(command, said))
                         continue
-                refusal = self.screen(command, command_target(command, page_target, sessions))
+                refusal = self.screen(command, target)
                 if refusal is not None:
-                    if refusal is HELD_MESSAGE and method.startswith("Input."):
-                        refused[session_id] = (loop.time() + _SAY_AGAIN, _SAY_AGAIN_TO)
+                    if method.startswith("Input.") and refusal not in REFUSED.values():
+                        refused[session_id] = (loop.time() + _SAY_AGAIN, _SAY_AGAIN_TO, refusal)
                     await client.send_str(_error_reply(command, refusal))
                     continue
                 if self.on_command is not None:

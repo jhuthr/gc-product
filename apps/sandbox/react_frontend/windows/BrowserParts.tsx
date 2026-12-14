@@ -1,6 +1,6 @@
 // What a browser window shows over its page (BrowserView): the page's own dialogs, its request for a file,
-// the menu a right-click opens, a word about a download, that the page is loading, and that an agent is using
-// it. The page is a picture of a browser somewhere else, so what a browser would draw over it is drawn here.
+// the menu a right-click opens, a word about a download, that the page is loading, that it crashed, and that
+// an agent is using it. The page is a picture of a browser somewhere else, so what a browser would draw over it is drawn here.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { AlertIcon, Button, CheckIcon, Dot, IconButton, Spin, TextInput, XIcon } from '../ui';
@@ -370,6 +370,50 @@ export function LoadingBar() {
   return (
     <div role="progressbar" aria-label="The page is loading" className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden">
       <div className="sandbox-loading h-full w-1/3 bg-accent" />
+    </div>
+  );
+}
+
+// --- a page that crashed -------------------------------------------------------------
+
+/**
+ * Whether the page has crashed, as the sandbox says: `reopening` is on its way back by itself, `crashed`
+ * waits for the person here to reload it, `none` is a page that works.
+ */
+export type CrashState = 'none' | 'reopening' | 'crashed';
+
+export const crashStateOf = (value: unknown): CrashState => (value === 'reopening' || value === 'crashed' ? value : 'none');
+
+/**
+ * Over the whole page while it is crashed: the picture under it is the page's last, and nothing done on it
+ * would reach anything. A page reopening by itself says so; one that is not offers a reload, and a new
+ * browser for when the whole browser has gone wrong.
+ */
+export function PageCrashed({ state, onReload, onRestart }: {
+  state: Exclude<CrashState, 'none'>; onReload: () => void; onRestart: () => void;
+}) {
+  const heading = useId();
+  const reopening = state === 'reopening';
+  return (
+    <div data-page-crashed="" className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-surface-2/85 p-4 backdrop-blur-[2px]">
+      <div role={reopening ? 'status' : 'alert'} aria-labelledby={heading}
+        className="flex w-full max-w-sm flex-col gap-3 rounded-window border border-line bg-surface p-4 text-fg shadow-lg">
+        <h2 id={heading} className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <span className={reopening ? 'text-muted' : 'text-bad'}>{reopening ? <Spin /> : <AlertIcon />}</span>
+          This page stopped working
+        </h2>
+        <p className="text-sm text-muted">
+          {reopening
+            ? 'Its process in the sandbox ended, most often because the sandbox ran out of memory. Reopening it…'
+            : 'Its process in the sandbox ended, and pages have crashed several times in the last minute: the sandbox is probably short of memory. Free some, then reload the page.'}
+        </p>
+        {!reopening && (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button onClick={onRestart}>Restart browser</Button>
+            <Button kind="primary" onClick={onReload}>Reload</Button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

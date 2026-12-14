@@ -18,8 +18,8 @@ import { useSandbox, useSocketLink, useTitle } from '../hooks';
 import { nameOf, phaseOf, tabLabel, tabsOf, typedAddress, windowOrigin, type BrowserTabs, type SandboxEntity } from '../model';
 import { BackIcon, ForwardIcon, IconButton, ReloadIcon, Spin, XIcon, copyText } from '../ui';
 import {
-  AgentBar, AgentPointer, LoadingBar, PageDialog, PageFileAsk, PageMenu, PageNote, PageSelect, agentStateOf, hostOf,
-  type AgentState, type PageDialogState, type PageFileState, type PageMenuItem, type PageNoteState, type PageSelectState,
+  AgentBar, AgentPointer, LoadingBar, PageCrashed, PageDialog, PageFileAsk, PageMenu, PageNote, PageSelect, agentStateOf,
+  crashStateOf, hostOf, type AgentState, type CrashState, type PageDialogState, type PageFileState, type PageMenuItem, type PageNoteState, type PageSelectState,
 } from './BrowserParts';
 import { CTRL, INPUT_KEYS, MODIFIERS, keyAnswer, modsOf, pageKeys, type KeyLike, type KeyMessage, type WindowAction } from './keys';
 import type { SocketLink } from './link';
@@ -220,6 +220,8 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
   /** Who the page answers to, as the sandbox last said. */
   const agentRef = useRef<AgentState>('none');
   const [agent, setAgent] = useState<AgentState>('none');
+  /** Whether the page has crashed (its process in the sandbox ended), as the sandbox says. */
+  const [crash, setCrash] = useState<CrashState>('none');
   /** A click on the page while an agent has it: the way to take control stands out for a moment. */
   const [nudged, setNudged] = useState(false);
   const nudgeTimer = useRef<number | undefined>(undefined);
@@ -289,6 +291,7 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
       // Who the page answers to is said again by the sandbox this socket reaches.
       agentRef.current = 'none';
       setAgent('none');
+      setCrash('none');
       delete mark.current?.dataset.shown;
       if (sending.current) {
         // The connection it was going over is gone, and what had arrived with it.
@@ -394,6 +397,17 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
             } else {
               delete mark.current?.dataset.shown;
               setNudged(false);
+            }
+            break;
+          }
+          case 'crash': {
+            const next = crashStateOf(message.state);
+            setCrash(next);
+            if (next !== 'none') {
+              // The page is gone: nothing of it stays open over it, and nothing is owed to it.
+              setMenu(null);
+              setListed(null);
+              motion.forget();
             }
             break;
           }
@@ -961,7 +975,7 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
           className={`block max-h-full max-w-full object-contain object-left-top ${shown ? '' : 'invisible'}`} />
         <textarea ref={pad} aria-label="The page in the sandbox’s browser"
           aria-description={`What is typed here goes to the page. ${IS_MAC ? 'Command' : 'Control'}+L leaves it for the address.`}
-          tabIndex={dialog || asked || watching ? -1 : 0} rows={1} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off" autoCorrect="off"
+          tabIndex={dialog || asked || watching || crash !== 'none' ? -1 : 0} rows={1} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off" autoCorrect="off"
           data-gramm="false" data-1p-ignore="true" data-lpignore="true"
           className={`sandbox-pad absolute inset-0 block h-full w-full touch-none resize-none overflow-hidden border-0 bg-transparent p-0 text-[16px] leading-none text-transparent caret-transparent ${ring ? 'outline-2 -outline-offset-2 outline-accent' : 'outline-none'}`}
           onFocus={() => setRing(!handed.current)}
@@ -996,6 +1010,9 @@ export function BrowserPane({ sandbox, first = null, embedded = false }: { sandb
             className="absolute inset-0 z-10 cursor-default touch-none shadow-[inset_0_0_0_2px_var(--color-info)]" />
         )}
         <AgentPointer ref={mark} />
+        {live && crash !== 'none' && (
+          <PageCrashed state={crash} onReload={() => send({ type: 'reload' })} onRestart={() => send({ type: 'restart' })} />
+        )}
         {listed && live && !dialog && (
           <PageSelect key={listed.id} select={listed} scale={shownScale()}
             onChoose={(index) => {

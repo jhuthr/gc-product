@@ -101,7 +101,7 @@ written at most once per second and reported by `gc-run status` as
 | Source | Stamps on | Does not stamp on |
 |---|---|---|
 | `terminal` (the daemon) | A binary frame from a client with at least one input byte. | Connect, resize, output, pings. Frames that hold only the terminal emulator's own reports (answers to device, cursor, mode, colour and version queries; focus in/out). |
-| `browser` (the daemon) | Client messages `mouse`, `key`, `wheel`, `navigate`, `back`, `forward`, `reload`, `stop`, `text`, `insert`, `compose`, `copy`, `cut`, `dialog`, `files`, `select`, `takeover`, `tab_open`, `tab_switch`, `tab_close`. | Frames, `ack`, `visible`, `resize`, `release`, `handback`, a file's bytes, connect. What a person does in a window an agent is using (it is not passed on). Agents inside the machine, at the CDP endpoint or port 8931: an agent there keeps the machine on as its run does. |
+| `browser` (the daemon) | Client messages `mouse`, `key`, `wheel`, `navigate`, `back`, `forward`, `reload`, `stop`, `text`, `insert`, `compose`, `copy`, `cut`, `dialog`, `files`, `select`, `takeover`, `restart`, `tab_open`, `tab_switch`, `tab_close`. | Frames, `ack`, `visible`, `resize`, `release`, `handback`, a file's bytes, connect. What a person does in a window an agent is using (it is not passed on). Agents inside the machine, at the CDP endpoint or port 8931: an agent there keeps the machine on as its run does. |
 | `mcp` (the router) | A `POST`: an agent outside the machine asking something of the browser. | `GET` (the stream it listens on) and `DELETE`. |
 | `editor` (the router) | `POST /__gc/activity`. | Everything else, including the editor's own WebSocket. |
 | `port:<n>` (the router) | Any request whose method is not GET, HEAD or OPTIONS. A GET whose `Sec-Fetch-Dest` is `document`; when that header is absent, a GET whose `Accept` starts with `text/html`. | Every other GET (polling, assets, `Sec-Fetch-Dest: iframe`), HEAD, OPTIONS, WebSocket handshakes and traffic. |
@@ -246,6 +246,7 @@ Server to client:
 | `{"type":"download","state":"failed","name":<string>}` | A download did not finish. |
 | `{"type":"clipboard","text":<string>}` | Answer to `copy` or `cut`, sent to the requesting client only: the text the page put on its clipboard (empty when nothing was selected). |
 | `{"type":"agent","state":"driving"\|"held"\|"none"}` | Who the window answers to (Agents in the browser), sent to `v=2` clients when it changes and, unless it is `none`, on connect. `driving`: an agent is using the page, and what a person does here is not passed on. `held`: this window's person took control, and the agent waits. `none`: the person's, as any window is. |
+| `{"type":"crash","state":"reopening"\|"crashed"\|"none"}` | Whether the shown page has crashed: its renderer process died (most often the kernel's out-of-memory killer), and Chromium keeps the tab but it takes no input. Sent to `v=2` clients when it changes and, unless it is `none`, on connect. `reopening`: the page is being replaced by a new one at the same address, in its place among the tabs (a new tab `id`), shown if it was; that happens by itself one second after a crash, at most twice a minute across the browser. `crashed`: pages have kept crashing, and this one waits for `reload` or `navigate`. `none`: the shown page works. While it is not `none`, input to the page (`mouse`, `wheel`, `key`, `text`, `insert`, `compose`, `copy`, `cut`, `release`, `select`, `back`, `forward`, `stop`) is dropped; `reload` reopens the page where it was and `navigate` reopens it at `url`. A crashed tab not shown is replaced the same way, and says nothing until it is shown. |
 | `{"type":"pointer","kind":"move"\|"down"\|"up","x":<number>,"y":<number>}` | Where an agent moved, pressed or released its mouse in the shown page, in viewport CSS px. Sent to `v=2` clients, for a client to draw the agent's pointer. |
 
 Client to server:
@@ -275,6 +276,7 @@ Client to server:
 | `{"type":"release"}` | The client lost focus: release every held key and button. |
 | `{"type":"takeover"}` | This window's person takes the browser from the agent: answered with `agent` `held`. Until `handback`, what an agent would change is refused, in every page. |
 | `{"type":"handback"}` | The person who took control gives it back. Ignored from any other window. |
+| `{"type":"restart"}` | Close Chromium and start a new one, for a browser that no longer works. Every window's connection is closed; a window that reconnects gets the new Chromium, at the address its shown tab had (its other tabs are not kept). Taken while an agent is using the window too. |
 
 Files given to a page are kept in the machine, under the browser's own state,
 until Chromium exits: a page reads its file when it wants it, not when it is
@@ -346,6 +348,17 @@ answer, then goes to the background as it would with no agent.
 `Browser.setWindowBounds`) and `Browser.close` are refused with a message
 saying whose they are: the size and the browser belong to the people at the
 windows.
+
+**A page that crashed.** While a page is `crash` `reopening` or `crashed`
+(Browser WebSocket), an `Input.*` command to it on port 9222 is answered with
+a CDP error saying the page crashed, most often for want of memory, and
+either that it is being reopened in a new tab that takes its place (list the
+tabs, select it, try again) or that it was not reopened because pages keep
+crashing (free memory, then open the address in a new tab); the next two
+scripts in that CDP session are answered as having thrown it, as when a
+person has control. The crashed page's own target is closed once its
+replacement is open. A crashed page no window shows (an agent's own tab) is
+closed.
 
 **Taking control.** After `takeover` from a window's client, until
 `handback`:

@@ -41,11 +41,6 @@
 .sandbox-window[data-front] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-fg) 16%, transparent), 0 30px 64px -24px rgb(0 0 0 / 0.55); }
 .sandbox-tile { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-fg) 12%, transparent), 0 2px 6px -2px rgb(0 0 0 / 0.3); }
 
-/* Under a window that fills the screen the dock slides away, and comes back when the pointer reaches the bottom edge. */
-.sandbox-dock { pointer-events: auto; }
-.sandbox-dock nav { transition: transform 0.2s ease; }
-.sandbox-dock[data-hide]:not(:hover):not(:focus-within) nav { transform: translateY(calc(100% + 1rem)); }
-@media (prefers-reduced-motion: reduce) { .sandbox-dock nav { transition: none; } }
 
 /* What a coding agent said, as Markdown (the Agents window). */
 .sandbox-prose { color: var(--color-fg); font-size: 0.875rem; line-height: 1.6; overflow-wrap: anywhere; }

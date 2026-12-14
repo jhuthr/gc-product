@@ -228,13 +228,28 @@ describe('the windows', () => {
   it('fills the screen with a window and puts it back', async () => {
     kernel.put(sandbox());
     await page();
+    const sides = () => (['top', 'left', 'right', 'bottom'] as const).map((side) => win('Terminal').style[side]);
 
     const fill = within(win('Terminal')).getByRole('button', { name: 'Fill the screen with Terminal' });
     await press(fill);
-    expect(win('Terminal').style.inset).toBe('0px');
+    expect(sides()).toEqual(['0px', '0px', '0px', '80px']);
 
     await press(within(win('Terminal')).getByRole('button', { name: 'Restore Terminal' }));
-    expect(win('Terminal').style.inset).toBe('');
+    expect(sides()).not.toEqual(['0px', '0px', '0px', '80px']);
+  });
+
+  it('keeps the dock in sight over a window that fills the screen, so another window is one click away', async () => {
+    kernel.put(sandbox());
+    await page();
+    await press(within(win('Terminal')).getByRole('button', { name: 'Fill the screen with Terminal' }));
+
+    // The window stops above the dock, and nothing hides the dock until the pointer finds it.
+    expect(win('Terminal').style.bottom).toBe('80px');
+    expect(dock().closest('[data-hide]')).toBeNull();
+
+    await press(item('Browser'));
+    expect(router.search).toBe('?w=browser');
+    expect(chosen()).toEqual(['Browser']);
   });
 
   it('shows the coding agents in a window of the desktop, under `coding-agents` in the address', async () => {

@@ -35,6 +35,13 @@ for protocol 2, everything else is one JSON object per text message. The one
 thing that comes in as bytes is a file for a page's file field, which a
 headless Chromium has no dialog for: the viewer's own computer supplies it.
 
+A page whose renderer dies (the kernel's out-of-memory killer picks Chromium's
+renderers first) cannot be used through Playwright again, even once Chromium has
+reloaded it: every click and key fails with "Target crashed". So it is replaced
+by a new page at the same address, in its place among its window's tabs
+(BrowserManager.reopen), and the window says so meanwhile. A window's person can
+also restart the whole browser (BrowserManager.restart).
+
 Activity (activity.py) is stamped when a client sends input or a navigation
 command (ACTIVITY_TYPES), never for frames, acks, resizes or an open socket.
 """
@@ -178,6 +185,26 @@ AGENT_BUSY_MAX = 120.0
 AGENT_PRESENT = _env_number("BROWSER_AGENT_PRESENT_S", 60.0)
 # A person who took control and whose window has been gone this long is taken to have handed it back.
 HOLD_GRACE = _env_number("BROWSER_HOLD_GRACE_S", 30.0)
+# A page whose renderer died is reopened (BrowserManager.reopen) CRASH_DELAY seconds after: by itself at most
+# CRASH_REOPENS times in CRASH_WINDOW seconds, across the browser, so a machine still short of memory is not
+# sent round a loop of crashes. After that a crashed page waits for its window's person to reload it.
+CRASH_DELAY = _env_number("BROWSER_CRASH_DELAY_S", 1.0)
+CRASH_REOPENS = 2
+CRASH_WINDOW = 60.0
+# How long a dead page, or a Chromium being restarted, is given to close before it is let go of.
+CLOSE_WAIT = 10.0
+# What an agent's input to a crashed page is answered with (cdp_forwarder.py), in place of "Target crashed".
+CRASH_WHY = (
+    "The page crashed: Chromium's process for it died, most often because the machine ran out of memory."
+)
+REOPENING_MESSAGE = (
+    f"{CRASH_WHY} The browser is reopening it at the same address in a new tab, which takes its place. "
+    "List the tabs, select the new one, and try again."
+)
+CRASHED_MESSAGE = (
+    f"{CRASH_WHY} Pages have crashed several times in the last minute, so it was not reopened by itself. "
+    "Free some memory (stop what you started and no longer need), then open the address in a new tab."
+)
 # Messages a client is owed besides frames, before it is dropped as too far behind.
 MAX_QUEUED = 512
 SHARED_PROFILE = "shared"
@@ -199,6 +226,8 @@ ACTIVITY_TYPES = frozenset({
 _PAGE_INPUT = frozenset({"mouse", "wheel", "key", "text", "insert", "compose", "copy", "cut", "release", "select"})
 # Nor does the window show another tab meanwhile: the dialog is the shown page's, and holds the window's input.
 _AWAY = frozenset({"tab_open", "tab_switch"})
+# What is still done while the shown page is crashed; reload and navigate reopen it, and the rest is dropped.
+_WHILE_CRASHED = frozenset({"resize", "tab_open", "tab_switch", "tab_close"})
 # Chromium as root in a container. Playwright adds its own defaults
 # (--disable-dev-shm-usage, --no-first-run, --password-store=basic, ...).
 CHROMIUM_ARGS = [
@@ -421,6 +450,24 @@ def _unique_path(directory: str, name: str) -> str:
         number += 1
         candidate = os.path.join(directory, f"{stem} ({number}){extension}")
     return candidate
+
+
+def _kill_chromium(profile: str) -> None:
+    """End every Chromium process running on *profile* (one that would not close)."""
+    mark = f"--user-data-dir={profile}".encode()
+    for entry in os.listdir("/proc") if os.path.isdir("/proc") else ():
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                args = f.read().split(b"\0")
+        except OSError:
+            continue
+        if mark in args:
+            try:
+                os.kill(int(entry), signal.SIGKILL)
+            except OSError:
+                pass
 
 
 class Frame:
@@ -664,6 +711,7 @@ class BrowserSession:
         self._following: "asyncio.Task | None" = None
         # Pages whose first address has not yet replaced the blank page in their history.
         self._fresh: set = set()
+        self._sent_to: dict = {}        # page -> the address it was first sent to (open)
         # --- its tabs ---
         self.last_tabs: "str | None" = None
         self._ids: dict = {}            # page -> its CDP target id, the tab's id
@@ -687,6 +735,9 @@ class BrowserSession:
         self.agent_at: "float | None" = None   # when an agent last did something in the shown page
         self.agent_said = "none"               # what the viewers were last told (see agent_state)
         self._agent_timer: "asyncio.TimerHandle | None" = None
+        # --- pages whose renderer died ---
+        self.crashed: dict = {}         # page -> "reopening" (being replaced) or "crashed" (waiting for a person)
+        self.crash_said = "none"        # what the viewers were last told of the shown page (see publish_crash)
 
     @property
     def page(self):
@@ -753,6 +804,58 @@ class BrowserSession:
             if self.raw_keys or self.pressed_keys or self.pressed_buttons or self.composing:
                 asyncio.ensure_future(self.release_inputs())
 
+    # --- a page whose renderer died ------------------------------------------------
+
+    def crash_state(self) -> str:
+        """Whether the shown page has crashed: "reopening", "crashed", or "none"."""
+        return self.crashed.get(self.shown, "none") if self.pages else "none"
+
+    def publish_crash(self) -> None:
+        """Tell the viewers when whether the shown page has crashed has changed."""
+        state = self.crash_state()
+        if state == self.crash_said:
+            return
+        self.crash_said = state
+        self.say_new(json.dumps({"type": "crash", "state": state}))
+
+    def page_crashed(self, page, state: str) -> None:
+        """*page*'s renderer died: what it was drawing, what was held down in it and what it asked are gone with it."""
+        if page not in self.pages:
+            return
+        self.crashed[page] = state
+        if page is self.shown:
+            self.casting = False
+            self._cancel_frame_timers()
+            self.pending.clear()
+            self.pressed_keys.clear()
+            self.raw_keys.clear()
+            self.pressed_buttons.clear()
+            self.composing = False
+            self.set_cursor("default")
+        self.close_dialog(page)
+        self.close_chooser(page)
+        self.close_select(page)
+        self.publish_crash()
+
+    def address_of(self, page) -> str:
+        """Where *page* was, as last read (or, before it got anywhere, where it was sent): what it is reopened at."""
+        url = self._tab_info.get(page, ("", ""))[1]
+        if (not url or url.startswith("about:")) and page is self.shown and self.last_nav:
+            try:
+                url = json.loads(self.last_nav).get("url") or ""
+            except ValueError:
+                pass
+        if not url or url.startswith("about:"):
+            url = self._sent_to.get(page) or url
+        return url
+
+    def add_tab_after(self, page, fresh, cdp) -> None:
+        """*fresh* takes *page*'s place: the tab right after it, opened by what opened it; not shown yet."""
+        self.cdps[fresh] = cdp
+        self.pages.insert(self.pages.index(page) + 1, fresh)
+        if page in self.popups:
+            self.popups[fresh] = self.popups[page]
+
     # --- clients ---------------------------------------------------------------
 
     async def attach(self, client: Client) -> None:
@@ -774,6 +877,8 @@ class BrowserSession:
             client.say(self.chooser.payload)
         if self.select is not None and client.version >= 2:
             client.say(self.select.payload)
+        if self.crash_said != "none" and client.version >= 2:
+            client.say(json.dumps({"type": "crash", "state": self.crash_said}))
         if self.agent_state() != self.agent_said:
             self.publish_agent()  # to this client too
         elif self.agent_said != "none" and client.version >= 2:
@@ -1090,6 +1195,7 @@ class BrowserSession:
                 await self._stop()
             self.shown = page
             await self._display()
+        self.publish_crash()
         self.manager.arrange_later()  # the page it covers is watched by nobody now
         await self.publish_nav()
 
@@ -1122,6 +1228,8 @@ class BrowserSession:
             self._ids.pop(page, None)
             self._tab_info.pop(page, None)
             self._fresh.discard(page)
+            self._sent_to.pop(page, None)
+            self.crashed.pop(page, None)
             self.popups.pop(page, None)
             for popup, opener in self.popups.items():
                 if opener is page:
@@ -1135,6 +1243,7 @@ class BrowserSession:
                 self.shown = successor
                 await self._display()
         if shown:
+            self.publish_crash()
             await self.publish_nav()
         else:
             self.publish_tabs()
@@ -1202,14 +1311,16 @@ class BrowserSession:
                 _log(f"screencast switch error: {exc}")
         await self._sync()
 
-    def open(self, url: str) -> None:
-        """Send a new window's page (or a new tab, once shown) to its first address, without waiting for it."""
+    def open(self, url: str, page=None) -> None:
+        """Send a new window's page (or a new tab: *page*, default the shown one) to its first address, without
+        waiting for it."""
         if not url or url == "about:blank":
             self.nav_changed()
             return
-        page = self.page
-        cdp = self.cdp
+        page = self.page if page is None else page
+        cdp = self.cdps[page]
         self._fresh.add(page)
+        self._sent_to[page] = url
 
         async def first() -> None:
             try:
@@ -1632,6 +1743,8 @@ class BrowserManager:
         self._last_agent_session: "str | None" = None
         self.last_connected_session: "str | None" = None
         self.last_input_session: "str | None" = None
+        self._crashes: deque = deque()   # when crashed pages were last reopened by themselves (CRASH_WINDOW)
+        self._reopening: set = set()     # crashed pages being replaced now
 
     def get(self, session_id: str) -> "BrowserSession | None":
         return self._sessions.get(session_id)
@@ -1813,6 +1926,7 @@ class BrowserManager:
         page.on("dialog", lambda dialog: self._on_dialog(page, dialog))
         page.on("download", lambda download: asyncio.ensure_future(self._on_download(page, download)))
         page.on("filechooser", lambda chooser: asyncio.ensure_future(self._on_file_chooser(page, chooser)))
+        page.on("crash", lambda *_: self._on_page_crashed(page))
         return cdp
 
     async def _adopt(self, page) -> None:
@@ -1857,6 +1971,102 @@ class BrowserManager:
         await session.show(page)
         if session.page is page:
             session.open(url)
+
+    # --- a page whose renderer died ----------------------------------------------------
+
+    def _on_page_crashed(self, page) -> None:
+        """*page*'s renderer died. Chromium keeps the tab, but through Playwright the page is dead for good
+        ("Target crashed"), even once Chromium reloads it: it is replaced by a new one (reopen), by itself
+        if pages have not been crashing over and over, else when its window's person reloads it."""
+        session = self.session_for_page(page)
+        _log(f"a page crashed (its renderer died){' in window ' + session.session_id if session else ''}")
+        if session is None:
+            # An agent's tab that no window shows: closed, and the agent opens another.
+            if page in self.unassigned_pages:
+                self.unassigned_pages.remove(page)
+            asyncio.ensure_future(self._close_dead(page))
+            return
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        while self._crashes and now - self._crashes[0] > CRASH_WINDOW:
+            self._crashes.popleft()
+        if len(self._crashes) >= CRASH_REOPENS:
+            _log("pages keep crashing: this one waits for its window's person to reload it")
+            session.page_crashed(page, "crashed")
+            return
+        self._crashes.append(now)
+        session.page_crashed(page, "reopening")
+        loop.call_later(CRASH_DELAY, lambda: asyncio.ensure_future(self.reopen(session, page)))
+
+    def crash_refusal(self, target_id: "str | None") -> "str | None":
+        """What an agent's input to the page *target_id* is answered with while that page is crashed, or None."""
+        page = self._targets.get(target_id)
+        session = self.session_for_page(page) if page is not None else None
+        state = session.crashed.get(page) if session is not None else None
+        if state is None:
+            return None
+        return REOPENING_MESSAGE if state == "reopening" else CRASHED_MESSAGE
+
+    async def reopen(self, session: BrowserSession, page, url: "str | None" = None) -> None:
+        """Replace *page*, whose renderer died, by a new page at *url* (default: where it was), in its place
+        among the window's tabs and shown if it was; then close the dead one."""
+        if (page in self._reopening or page not in session.crashed
+                or self._sessions.get(session.session_id) is not session):
+            return
+        self._reopening.add(page)
+        try:
+            if url is None:
+                url = session.address_of(page)
+            session.page_crashed(page, "reopening")
+            async with self._lock:
+                # Held while the page is made, so _adopt finds it is this window's and not a tab to place.
+                if self._context is None or page not in session.pages:
+                    return
+                fresh = None
+                try:
+                    fresh = await self._context.new_page()
+                    cdp = await self._track(fresh)
+                except Exception as exc:
+                    _log(f"crashed page not reopened: {exc}")
+                    if fresh is not None:
+                        await _quietly(fresh.close())
+                    session.page_crashed(page, "crashed")
+                    return
+                session.add_tab_after(page, fresh, cdp)
+            if session.page is page:
+                await session.show(fresh)
+            session.open(url, fresh)
+            await self._close_dead(page)
+        finally:
+            self._reopening.discard(page)
+
+    async def _close_dead(self, page) -> None:
+        """Close a page whose renderer died; one that will not close is forgotten all the same."""
+        try:
+            await asyncio.wait_for(page.close(), CLOSE_WAIT)
+        except Exception as exc:
+            _log(f"crashed page not closed: {exc!r}")
+            await self._on_page_closed(page)
+
+    async def restart(self) -> None:
+        """A person asked for a new browser: Chromium is closed, and every window reconnects to a new one, at
+        the address its shown page had (its other tabs are not kept)."""
+        context = self._context
+        if context is None:
+            return
+        _log("restarting the browser, as a person asked")
+        for session in list(self._sessions.values()):
+            url = session.address_of(session.page) if session.pages else ""
+            if url and not url.startswith("about:"):
+                self._parked.pop(session.session_id, None)
+                self._parked[session.session_id] = url
+        try:
+            await asyncio.wait_for(context.close(), CLOSE_WAIT)
+        except Exception as exc:
+            # A Chromium that will not close is ended: two on one profile would fight over it.
+            _log(f"browser not closed ({exc!r}); ending its processes")
+            _kill_chromium(_profile_dir(SHARED_PROFILE))
+        await self._on_context_closed(context)
 
     # --- agents ----------------------------------------------------------------------
 
@@ -2536,6 +2746,12 @@ async def _dispatch(session: BrowserSession, raw, client=None) -> None:
             session.manager.last_input_session = session.session_id
         if session.dialog is not None and (t in _PAGE_INPUT or t in _AWAY):
             return
+        if session.page in session.crashed and t not in _WHILE_CRASHED:
+            # The page is dead: reloading it, or going somewhere, reopens it; nothing else reaches it.
+            if t in ("reload", "navigate"):
+                url = str(msg["url"]) if t == "navigate" else None
+                await session.manager.reopen(session, session.page, url)
+            return
         cdp = session.cdp
         if t == "navigate":
             # Not waited for: the address is answered when the page commits, which a slow site
@@ -2724,6 +2940,10 @@ async def handle_browser(websocket, mgr: BrowserManager, session_id: str, params
                 await mgr.take_control(session)
             elif t == "handback":
                 await mgr.hand_back(session)
+            elif t == "restart":
+                # Not queued, and not awaited here: it closes this very connection, and the client reconnects.
+                activity.touch()
+                asyncio.ensure_future(mgr.restart())
             elif t in ACTIVITY_TYPES and session.agent_state() == "driving":
                 # An agent is using this window's page. A person watches until they take control; an
                 # answer to the page's own question (above) is the one thing they may give meanwhile.
@@ -2770,7 +2990,7 @@ def forwarder_for(mgr: BrowserManager, **options) -> Forwarder:
         on_connect=mgr.agent_connected, on_disconnect=mgr.agent_disconnected,
         launch=mgr.ensure_browser, held=lambda: mgr.held,
         on_command=mgr.agent_command, on_busy=mgr.agent_busy_changed,
-        on_pointer=mgr.on_agent_pointer, prefer=mgr.preferred_target, **options)
+        on_pointer=mgr.on_agent_pointer, prefer=mgr.preferred_target, crashed=mgr.crash_refusal, **options)
 
 
 async def main(host: str = "127.0.0.1", port: int = BROWSER_PORT) -> None:

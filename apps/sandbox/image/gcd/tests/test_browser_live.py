@@ -1125,6 +1125,78 @@ async def test_chromium_crash_is_survived(daemon):
     await again.close()
 
 
+def kill_renderers() -> None:
+    """What the kernel's out-of-memory killer does to a page: its renderer ends, Chromium goes on."""
+    subprocess.run(["pkill", "-KILL", "-f", "chromium.*--type=renderer"])
+
+
+async def after(view, mark: int, predicate, timeout: float = WAIT) -> dict:
+    """The first message from the *mark*th on that matches."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for msg in view.messages[mark:]:
+            if predicate(msg):
+                return msg
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"no matching message; got {view.messages[mark:][-5:]}")
+
+
+def titled(text):
+    return lambda m: m.get("type") == "nav" and m.get("title") == text and not m.get("loading")
+
+
+async def test_a_page_whose_renderer_dies_is_reopened_where_it_was_and_takes_clicks_again(daemon):
+    view = await View.open(daemon, url=f"{daemon.site}/count")
+    await view.nav(f"{daemon.site}/count")
+    await view.click(60, 40)
+    await view.wait_for(titled("1"))
+    browser_pid = min(chromium_pids(), key=int)      # Chromium's own process; the rest are its children
+
+    kill_renderers()
+    await view.wait_for(lambda m: m == {"type": "crash", "state": "reopening"})
+    await view.wait_for(lambda m: m == {"type": "crash", "state": "none"})
+    mark = len(view.messages)
+    # The same address, in a page of its own, in the same Chromium.
+    await after(view, mark, titled("0"))
+    assert min(chromium_pids(), key=int) == browser_pid
+    assert len(view.of("tabs")[-1]["tabs"]) == 1
+    await view.click(60, 40)
+    await after(view, mark, titled("1"))
+    await view.close()
+
+
+async def test_pages_that_keep_crashing_wait_for_the_person_to_reload(daemon, monkeypatch):
+    monkeypatch.setattr(browser, "CRASH_REOPENS", 0)
+    view = await View.open(daemon, url=f"{daemon.site}/count")
+    await view.nav(f"{daemon.site}/count")
+
+    kill_renderers()
+    await view.wait_for(lambda m: m == {"type": "crash", "state": "crashed"})
+    await view.click(60, 40)                         # dropped: nothing piles up in the log or the page
+    await asyncio.sleep(0.3)
+    await view.send(type="reload")
+    await view.wait_for(lambda m: m == {"type": "crash", "state": "none"})
+    mark = len(view.messages)
+    await after(view, mark, titled("0"))
+    await view.click(60, 40)
+    await after(view, mark, titled("1"))
+    await view.close()
+
+
+async def test_a_person_restarts_the_browser_and_the_window_comes_back_where_it_was(daemon):
+    view = await View.open(daemon, url=f"{daemon.site}/one")
+    await view.nav(f"{daemon.site}/one")
+    before = chromium_pids()
+
+    await view.send(type="restart")
+    await asyncio.wait_for(view.ws.wait_closed(), timeout=WAIT)
+    # Reconnecting at once, as the web view does, with no address of its own: where it was.
+    again = await View.open(daemon)
+    await again.nav(f"{daemon.site}/one", timeout=WAIT * 2)
+    assert chromium_pids() and not set(chromium_pids()) & set(before)
+    await again.close()
+
+
 # ─── activity ───────────────────────────────────────────────────────────────
 
 async def test_untouched_browser_window_stamps_nothing_while_frames_flow(daemon, stamps):

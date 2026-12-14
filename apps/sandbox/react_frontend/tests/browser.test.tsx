@@ -959,6 +959,49 @@ describe('a file the page downloads', () => {
   });
 });
 
+describe('a page that crashed', () => {
+  const panel = () => document.querySelector<HTMLElement>('[data-page-crashed]');
+
+  it('says it is reopening, over the page’s last picture, and goes once the page is back', async () => {
+    const socket = await openWindow();
+    await hear(socket, NAV);
+    expect(panel()).toBeNull();
+
+    await hear(socket, { type: 'crash', state: 'reopening' });
+
+    expect(panel()!.textContent).toContain('This page stopped working');
+    expect(within(panel()!).getByRole('status').textContent).toContain('Reopening it');
+    expect(within(panel()!).queryByRole('button')).toBeNull();
+    expect(pad().tabIndex).toBe(-1);
+
+    await hear(socket, { type: 'crash', state: 'none' });
+    expect(panel()).toBeNull();
+    expect(pad().tabIndex).toBe(0);
+  });
+
+  it('offers a reload, and a new browser, when it is not coming back by itself', async () => {
+    const socket = await openWindow();
+    await hear(socket, NAV);
+    await hear(socket, { type: 'crash', state: 'crashed' });
+
+    const alert = within(panel()!).getByRole('alert');
+    expect(alert.textContent).toContain('short of memory');
+    socket.clear();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reload' }));
+    fireEvent.click(within(alert).getByRole('button', { name: 'Restart browser' }));
+    expect(socket.said).toEqual([{ type: 'reload' }, { type: 'restart' }]);
+  });
+
+  it('is forgotten with the connection: the sandbox says again what its page is like', async () => {
+    const socket = await openWindow();
+    await hear(socket, { type: 'crash', state: 'crashed' });
+    expect(panel()).not.toBeNull();
+    await act(async () => { socket.dispatchEvent(new Event('close')); });
+    await settle();
+    expect(panel()).toBeNull();
+  });
+});
+
 describe('an agent in the page', () => {
   const bar = () => screen.queryAllByRole('status').find((each) => /agent/.test(each.textContent ?? ''));
   const mark = () => document.querySelector<HTMLElement>('[data-agent-pointer]')!;

@@ -2858,3 +2858,194 @@ def test_the_playwright_mcp_server_is_told_when_its_browser_has_gone():
         assert gone == [True, True]
 
     asyncio.run(run())
+
+
+# ─── a page whose renderer died ─────────────────────────────────────────────
+
+@pytest.fixture
+def crash_now(monkeypatch):
+    """A crashed page is reopened at once, not after a second."""
+    monkeypatch.setattr(browser, "CRASH_DELAY", 0.0)
+
+
+def crashes(socket):
+    return [m["state"] for m in socket.of("crash")]
+
+
+def test_a_crashed_page_is_reopened_at_its_address_in_its_place_and_the_window_says_so(crash_now):
+    async def run():
+        mgr, context, session, socket = await tabbed_window()
+        first = session.page
+        await _dispatch(session, {"type": "tab_open", "url": "https://two.example/"})
+        await settle()
+        second = session.page
+        await _dispatch(session, {"type": "tab_switch", "id": first.target_id})
+        await settle()
+        closing(first)
+
+        first.emit("crash", first)
+        await settle(0.01)
+
+        fresh = session.page
+        assert fresh not in (first, second)
+        assert session.pages == [fresh, second]          # in the crashed one's place, not at the end
+        assert context.cdp(fresh).sent("Page.navigate") == [{"url": "http://one/"}]
+        assert "Page.startScreencast" in context.cdp(fresh).methods()
+        first.close.assert_awaited_once()
+        assert crashes(socket) == ["reopening", "none"]
+        assert tabs_of(socket) == ([fresh.target_id, second.target_id], fresh.target_id)
+        assert first.target_id not in mgr._targets and not session.crashed
+
+    asyncio.run(run())
+
+
+def test_a_crashed_tab_behind_is_reopened_without_being_shown(crash_now):
+    async def run():
+        mgr, context, session, socket = await tabbed_window()
+        first = session.page
+        await _dispatch(session, {"type": "tab_open", "url": "https://two.example/"})
+        await settle()
+        second = session.page
+        second.url = "https://two.example/"
+        await session.publish_nav()
+        await _dispatch(session, {"type": "tab_switch", "id": first.target_id})
+        await settle()
+        closing(second)
+
+        second.emit("crash", second)
+        await settle(0.01)
+
+        assert session.page is first and session.pages[0] is first
+        fresh = session.pages[1]
+        assert fresh is not second and len(session.pages) == 2
+        assert context.cdp(fresh).sent("Page.navigate") == [{"url": "https://two.example/"}]
+        assert crashes(socket) == []                     # the page in sight never crashed
+
+    asyncio.run(run())
+
+
+def test_pages_that_keep_crashing_wait_for_a_person_and_input_meanwhile_reaches_nothing(crash_now):
+    async def run():
+        mgr, context, session, socket = await tabbed_window()
+        for _ in range(browser.CRASH_REOPENS):
+            page = session.page
+            closing(page)
+            page.emit("crash", page)
+            await settle(0.01)
+        assert crashes(socket) == ["reopening", "none"] * browser.CRASH_REOPENS
+
+        dead = session.page
+        closing(dead)
+        dead.emit("crash", dead)
+        await settle(0.01)
+        assert session.page is dead and crashes(socket)[-1] == "crashed"
+        dead.close.assert_not_awaited()
+
+        cdp = context.cdp(dead)
+        cdp.clear()
+        await _dispatch(session, {"type": "mouse", "kind": "down", "x": 5, "y": 5})
+        await _dispatch(session, {"type": "key", "kind": "down", "key": "a", "code": "KeyA", "keyCode": 65, "text": "a"})
+        await _dispatch(session, {"type": "back"})
+        dead.mouse.down.assert_not_awaited()
+        assert cdp.calls == []
+
+        # A new viewer is told at once.
+        late = FakeSocket(stay_open=True)
+        await session.attach(Client(late, 2))
+        await settle()
+        assert crashes(late) == ["crashed"]
+
+        # Reloading it is the person's to do, however many pages crashed before.
+        await _dispatch(session, {"type": "reload"})
+        await settle(0.01)
+        assert session.page is not dead
+        assert context.cdp(session.page).sent("Page.navigate") == [{"url": "http://one/"}]
+        assert crashes(socket)[-1] == "none"
+
+    asyncio.run(run())
+
+
+def test_going_somewhere_from_a_crashed_page_reopens_it_there(monkeypatch, crash_now):
+    monkeypatch.setattr(browser, "CRASH_REOPENS", 0)
+    async def run():
+        mgr, context, session, socket = await tabbed_window()
+        dead = session.page
+        closing(dead)
+        dead.emit("crash", dead)
+        await settle(0.01)
+        assert crashes(socket) == ["crashed"]
+
+        await _dispatch(session, {"type": "navigate", "url": "https://elsewhere.example/"})
+        await settle(0.01)
+        assert session.page is not dead
+        assert context.cdp(session.page).sent("Page.navigate") == [{"url": "https://elsewhere.example/"}]
+
+    asyncio.run(run())
+
+
+def test_an_agents_tab_no_window_shows_is_closed_when_it_crashes():
+    async def run():
+        mgr, context = fake_manager()
+        await mgr.ensure_browser()
+        tab = mgr.unassigned_pages[0]
+        tab.emit("crash", tab)
+        await settle()
+        tab.close.assert_awaited_once()
+        assert tab not in mgr.unassigned_pages
+
+    asyncio.run(run())
+
+
+def test_an_agents_input_to_a_crashed_page_is_refused_in_plain_words(monkeypatch):
+    monkeypatch.setattr(browser, "CRASH_DELAY", 3600)
+    async def run():
+        mgr, context, session, socket = await tabbed_window()
+        page = session.page
+        forwarder = browser.forwarder_for(mgr)
+        click = {"method": "Input.dispatchMouseEvent", "params": {"type": "mousePressed", "x": 1, "y": 1}}
+        assert forwarder.screen(click, page.target_id) is None
+
+        page.emit("crash", page)
+        assert forwarder.screen(click, page.target_id) == browser.REOPENING_MESSAGE
+        assert "ran out of memory" in browser.REOPENING_MESSAGE
+        # Reading it, or sending it somewhere, is not refused here.
+        assert forwarder.screen({"method": "Runtime.evaluate"}, page.target_id) is None
+        session.crashed[page] = "crashed"
+        assert forwarder.screen(click, page.target_id) == browser.CRASHED_MESSAGE
+        assert forwarder.still_refused(browser.CRASHED_MESSAGE, page.target_id)
+        session.crashed.clear()
+        assert not forwarder.still_refused(browser.CRASHED_MESSAGE, page.target_id)
+
+    asyncio.run(run())
+
+
+def test_restarting_the_browser_closes_chromium_and_its_windows_come_back_where_they_were():
+    async def run():
+        mgr, context, session, socket = await tabbed_window()
+        launches = mgr._playwright.chromium.launch_persistent_context
+
+        await handle_browser_restart(mgr, session)
+
+        context.close.assert_awaited_once()
+        assert mgr.get("a") is None and socket.closed is not None
+        assert mgr._context is None
+        # The window's client reconnects, and its page opens where it was.
+        again = await mgr.spawn("a", "about:blank")
+        await settle()
+        assert launches.await_count == 2
+        assert context.cdp(again.page).sent("Page.navigate") == [{"url": "http://one/"}]
+
+    asyncio.run(run())
+
+
+async def handle_browser_restart(mgr, session):
+    """A window's client asks for a new browser, as the window's Restart browser does."""
+    socket = FakeSocket(stay_open=True)
+    socket.feed({"type": "restart"})
+    reading = asyncio.ensure_future(handle_browser(socket, mgr, session.session_id, {"v": ["2"]}))
+    for _ in range(50):
+        await settle()
+        if mgr._context is None:
+            break
+    socket.end()
+    await asyncio.wait_for(reading, 2)
