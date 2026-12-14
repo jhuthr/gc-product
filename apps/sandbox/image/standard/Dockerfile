@@ -23,6 +23,10 @@ ARG CLAUDE_CODE_VERSION=stable
 ARG CODEX_VERSION=latest
 # @playwright/mcp, exactly: the browser daemon starts it with flags of this version (gcd/mcp.py).
 ARG PLAYWRIGHT_MCP_VERSION=0.0.86
+# The ACP adapters the agents daemon drives Claude Code and Codex through (gcd/agents.py), exactly: the
+# daemon knows their mode ids and how each signs in.
+ARG CLAUDE_AGENT_ACP_VERSION=0.117.1
+ARG CODEX_ACP_VERSION=0.16.0
 
 # Toolchain and everyday tools; Node from NodeSource, gh from GitHub's repository.
 # openssh-client: git remotes over ssh. python-is-python3: `python` exists.
@@ -65,6 +69,13 @@ RUN npm install -g "@openai/codex@${CODEX_VERSION}" \
 RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
  && npm cache clean --force
 
+# The coding agents' ACP adapters (PROTOCOL.md, Agents WebSocket and gc-agent). The agents daemon starts
+# one when a session first needs it: claude-agent-acp runs the image's own `claude` (it is told where by
+# CLAUDE_CODE_EXECUTABLE), codex-acp brings the Codex it speaks for.
+RUN npm install -g "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}" \
+        "@zed-industries/codex-acp@${CODEX_ACP_VERSION}" \
+ && npm cache clean --force
+
 # Claude Code, the native build, from the official installer. It installs for
 # the user (~/.local/bin/claude, where it also updates itself). On PATH three
 # ways: ENV for processes started without a shell profile (the exec API),
@@ -80,7 +91,7 @@ RUN node --version && npm --version && python --version && pip --version && uv -
  && python3.14 --version && python3.14 -c 'import ssl, sqlite3, venv' \
  && gcc --version | head -1 && git --version && gh --version | head -1 && rg --version | head -1 \
  && jq --version && codex --version && claude --version && playwright-mcp --version \
- && bash -lc 'command -v claude codex node uv playwright-mcp python3.14' \
+ && bash -lc 'command -v claude codex node uv playwright-mcp python3.14 claude-agent-acp codex-acp' \
  && env -i /bin/sh -c 'command -v claude' \
  && rm -rf /root/.codex
 # (codex leaves a scratch directory behind when run; left in the image, it

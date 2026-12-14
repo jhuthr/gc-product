@@ -311,7 +311,7 @@ async def _(s: SandboxDsl):
         '3000': f'http://p3000-{local_id}.{DOMAIN}/', '8080': f'http://p8080-{local_id}.{DOMAIN}/',
     }
     assert before['window_urls'] == after['window_urls'] == {
-        window: f'http://{window}-{local_id}.{DOMAIN}' for window in ('terminal', 'browser', 'editor')
+        window: f'http://{window}-{local_id}.{DOMAIN}' for window in ('terminal', 'browser', 'agents', 'editor')
     }
 
 
@@ -775,65 +775,3 @@ async def _(s: SandboxDsl):
     log = await alice.agent_calls(run, 'read_log')
     assert log['result']['log'] == 'added 312 packages\n'
     assert f'Setup: done · sandbox.Run · {run}' in await alice.agent_opens(sandbox)
-
-
-# R13 — Delegation.
-
-def claude_says(reply: str, *, error: bool = False) -> str:
-    """A turn's log as Claude Code writes it in stream-json."""
-    result = {'type': 'result', 'subtype': 'error_during_execution' if error else 'success', 'is_error': error,
-              'result': reply}
-    return json.dumps({'type': 'system', 'subtype': 'init'}) + '\n' + json.dumps(result) + '\n'
-
-
-@scenario('R13', 'An agent delegates a task to Claude Code and talks to it over two turns')
-async def _(s: SandboxDsl):
-    alice = await s.creator('Alice')
-    await alice.stores_a_secret('CLAUDE_CODE_OAUTH_TOKEN', CLAUDE_TOKEN, ['api.anthropic.com'])
-    sandbox = await alice.creates_a_sandbox('Web app')
-    s.a_command('claude -p', exits=None)
-
-    started = (await alice.agent_calls(sandbox, 'delegate', prompt='Create hello.txt saying hi'))['result']
-    delegation = started['delegation_id']
-    assert 'State: working on turn 1' in await alice.agent_opens(delegation)
-    s.the_run_ends(sandbox, started['run_id'], exit_code=0, prints=claude_says('Created hello.txt'))
-    first = (await alice.agent_calls(delegation, 'wait', timeout=30))['result']
-    second_turn = (await alice.agent_calls(delegation, 'reply', message='Now add a second line'))['result']
-    s.the_run_ends(sandbox, second_turn['run_id'], exit_code=0, prints=claude_says('Added it'))
-    second = (await alice.agent_calls(delegation, 'wait', timeout=30))['result']
-
-    assert (first['state'], first['reply']) == ('waiting', 'Created hello.txt')
-    assert (second['state'], second['reply'], second['turn']) == ('waiting', 'Added it', 2)
-    first_run, second_run = s.run_in(sandbox, started['run_id']), s.run_in(sandbox, second_turn['run_id'])
-    assert first_run['hold'] and second_run['hold']
-    assert '--session-id' in first_run['command'] and '--resume' in second_run['command']
-    assert second_run['env'] == {'GC_PROMPT': 'Now add a second line'}
-    shown = await alice.agent_opens(delegation)
-    assert 'Created hello.txt' in shown and 'Added it' in shown and 'State: waiting' in shown
-
-
-@scenario('R13', 'A delegation is refused when its owner has stored no secret for the coding agent')
-async def _(s: SandboxDsl):
-    alice = await s.creator('Alice')
-    sandbox = await alice.creates_a_sandbox()
-
-    refusal = await alice.agent_refusal(sandbox, 'delegate', prompt='Fix the tests')
-
-    assert 'CLAUDE_CODE_OAUTH_TOKEN' in refusal
-    assert await alice.runs_of(sandbox) == []
-
-
-@scenario('R13', 'A turn the coding agent could not answer fails, and a reply tries again in the same conversation')
-async def _(s: SandboxDsl):
-    alice = await s.creator('Alice')
-    await alice.stores_a_secret('CLAUDE_CODE_OAUTH_TOKEN', CLAUDE_TOKEN, ['api.anthropic.com'])
-    sandbox = await alice.creates_a_sandbox()
-    s.a_command('claude -p', exits=None)
-    started = (await alice.agent_calls(sandbox, 'delegate', prompt='Fix the tests'))['result']
-
-    s.the_run_ends(sandbox, started['run_id'], exit_code=1, prints=claude_says('OAuth access token is invalid.', error=True))
-    failed = (await alice.agent_calls(started['delegation_id'], 'wait', timeout=30))['result']
-    again = (await alice.agent_calls(started['delegation_id'], 'reply', message='Try again'))['result']
-
-    assert (failed['state'], failed['error']) == ('failed', 'OAuth access token is invalid.')
-    assert again['turn'] == 2 and '--resume' in s.run_in(sandbox, again['run_id'])['command']

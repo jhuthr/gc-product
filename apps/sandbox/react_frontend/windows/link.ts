@@ -20,6 +20,7 @@ export type LinkPhase =
   | 'refused'       // this viewer may not open it
   | 'signin'        // the viewer's own session ended
   | 'ended'         // a terminal whose shell exited
+  | 'missing'       // the machine has nothing that serves this window: an image older than the window
   | 'blocked';      // the browser keeps no cookie for a framed window
 
 export interface LinkState { phase: LinkPhase; message?: string }
@@ -162,7 +163,7 @@ export abstract class Link {
     const phase = this.state.phase;
     if (this.io.wanted()) {
       if (phase === 'stopped') this.comeBack(true);
-    } else if (phase === 'live' || phase === 'reconnecting' || phase === 'waiting') {
+    } else if (phase === 'live' || phase === 'reconnecting' || phase === 'waiting' || phase === 'missing') {
       this.halt();
     }
   }
@@ -258,10 +259,17 @@ export abstract class Link {
 
 // --- a terminal or a browser window: one WebSocket ---------------------------
 
-export const CLOSE = { ticket: 4401, stopped: 4409, gone: 4410, unreachable: 4502, behind: 1013, done: 1000 } as const;
+export const CLOSE = { ticket: 4401, missing: 4404, stopped: 4409, gone: 4410, unreachable: 4502, behind: 1013, done: 1000 } as const;
+
+/**
+ * How many handshakes in a row the machine refuses before the window says nothing in it serves the window. The
+ * proxy accepts a socket to say the sandbox is stopped, gone or not answering, so a handshake that is refused
+ * outright is the machine's own router turning it away: its image has no such daemon, or the daemon is not up yet.
+ */
+export const MISSING_AFTER = 2;
 
 export interface SocketOptions {
-  kind: 'terminal' | 'browser';
+  kind: 'terminal' | 'browser' | 'agents';
   /** The socket's query string, read at each connect: `s=1`, and for a browser the page and density. */
   query: () => string;
   /** Called with each new socket before it opens, for the view to listen on. */
@@ -269,12 +277,15 @@ export interface SocketOptions {
   WebSocket?: typeof WebSocket;
 }
 
+const KNOWN_CLOSES: ReadonlySet<number> = new Set(Object.values(CLOSE));
+
 /** A socket open at least this long was a working one: the next drop starts the waits over. */
 export const STEADY = 5_000;
 
 export class SocketLink extends Link {
   private socket: WebSocket | null = null;
   private refusedTickets = 0;
+  private refusedHandshakes = 0;
   private openedAt = 0;
 
   constructor(origin: string, io: LinkIO, private readonly options: SocketOptions) {
@@ -311,15 +322,17 @@ export class SocketLink extends Link {
       if (this.socket !== socket) return;
       this.openedAt = this.io.now();
       this.refusedTickets = 0;
+      this.refusedHandshakes = 0;
       this.set({ phase: 'live' });
     });
     socket.addEventListener('close', (event) => {
       if (this.socket !== socket) return;
       this.socket = null;
-      const steady = this.openedAt > 0 && this.io.now() - this.openedAt >= STEADY;
+      const opened = this.openedAt > 0;
+      const steady = opened && this.io.now() - this.openedAt >= STEADY;
       this.openedAt = 0;
       if (steady) this.attempt = 0;
-      this.closed((event as CloseEvent).code, steady);
+      this.closed((event as CloseEvent).code, steady, opened);
     });
   }
 
@@ -328,9 +341,12 @@ export class SocketLink extends Link {
     super.halt();
   }
 
-  private closed(code: number, steady: boolean): void {
+  private closed(code: number, steady: boolean, opened: boolean): void {
     if (code === CLOSE.gone) this.set({ phase: 'gone' });
     else if (code === CLOSE.stopped) this.absent();
+    // The proxy said so itself, or the machine keeps refusing the handshake (a browser gives that no code).
+    else if (code === CLOSE.missing) this.missing();
+    else if (this.options.kind === 'agents' && !opened && !KNOWN_CLOSES.has(code) && ++this.refusedHandshakes >= MISSING_AFTER) this.missing();
     else if (code === CLOSE.done && this.options.kind === 'terminal') this.set({ phase: 'ended' });
     // A ticket used or timed out before the socket opened: ask for another at once, then slower.
     else if (code === CLOSE.ticket) this.comeBack(this.refusedTickets++ < 2);
@@ -338,6 +354,16 @@ export class SocketLink extends Link {
     // at once when this one had worked for a while.
     else if (code === CLOSE.behind || code === CLOSE.done) this.comeBack(steady);
     else this.comeBack(false);
+  }
+
+  /**
+   * Nothing in the machine serves this window. It says so and goes on asking, slowly and without starting
+   * anything: a daemon that was only late to come up after a start is found on the next try.
+   */
+  private missing(): void {
+    if (this.disposed) return;
+    this.set({ phase: 'missing' });
+    this.later(() => this.connect(true), backoff(Math.max(this.attempt++, 3)));
   }
 
   private drop(): void {

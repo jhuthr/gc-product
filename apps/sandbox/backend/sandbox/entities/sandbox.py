@@ -54,7 +54,7 @@ class Sandbox(Entity):
 
     @property
     def window_urls(self) -> dict[str, str]:
-        """Where its terminal, browser and editor are served, which follows from its id."""
+        """Where its terminal, browser, coding agents and editor are served, which follows from its id."""
         return addresses.window_urls(self.entity_id)
 
     @property
@@ -117,36 +117,3 @@ class Environment(Entity):
     ports: list[int] = []
     stop_after: Optional[int] = None
     keep_saved_for: Optional[int] = None
-
-
-class DelegationState(StrEnum):
-    # A turn is running.
-    WORKING = 'working'
-    # The last turn ended with a reply: it waits for the next message.
-    WAITING = 'waiting'
-    # The last turn ended with no reply. A reply tries again in the same conversation.
-    FAILED = 'failed'
-
-
-@register_entity()
-class Delegation(Entity):
-    """A conversation with a coding agent in a sandbox. Each turn is a run of the sandbox: the agent's harness
-    started with the turn's message, in the same conversation as the turns before it. `turns` holds, oldest
-    first, each turn's `run`, `message`, `reply` or `error`, `started_at` and `ended_at`."""
-    display_field: ClassVar[str] = 'prompt'
-    write_once_fields: ClassVar[tuple[str, ...]] = ('harness', 'cwd', 'session_id', 'prompt')
-
-    harness: str = 'claude'
-    cwd: str = '/workspace'
-    # The harness's own conversation id, chosen at create.
-    session_id: Optional[str] = None
-    # The first message.
-    prompt: str = ''
-    state: DelegationState = DelegationState.WORKING
-    # The run of the turn in progress.
-    working_run: Optional[str] = None
-    turns: list[dict] = []
-
-    @property
-    def last_turn(self) -> Optional[dict]:
-        return self.turns[-1] if self.turns else None

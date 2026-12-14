@@ -71,6 +71,12 @@ export function overlayOf({ phase, link, kind, port, shown }: {
         look: 'cover', busy: false, title: 'You’re signed out',
         body: 'Sign in again to carry on. Nothing in the sandbox is lost meanwhile.', action: 'signin',
       };
+    case 'missing':
+      return {
+        look: 'cover', busy: false, title: 'Coding agents are not in this sandbox’s image',
+        body: 'It was made from an image older than the Agents window. A sandbox created now has it; in this one, a coding agent still runs from the terminal.',
+        action: 'terminal',
+      };
     case 'ended':
       return { look: 'cover', busy: false, title: 'The shell exited', body: 'Start a new one in the same sandbox.', action: 'new-shell' };
     case 'blocked':

@@ -1,16 +1,17 @@
 // A sandbox's own page, as a desktop: a menu bar, windows over a backdrop, and a dock of its terminal, browser,
-// editor and settings. The settings are what it is doing, its preview links, its agents, its runs and how it is set up.
-// The window in front is in the page's address (`?w=terminal`), so a reload or a link keeps it.
+// coding agents, editor and settings. The settings are what it is doing, its preview links, where agents reach its
+// browser, its runs and how it is set up. The window in front is in the page's address (`?w=terminal`), so a reload
+// or a link keeps it.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   OpenLink, SkeletonCard, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery, useHost, type ViewProps,
 } from '@graphcore/react-kernel';
 
-import { Delegations } from './DelegationView';
 import { DeleteDialog, SHARING_A_SANDBOX, SettingsDialog, ShareDialog } from './dialogs';
 import { SandboxStrategies } from './generated/strategies';
 import { errorText, useNow, useReadiness, useRunWatch, useSandbox, useStrategy, useOptions, useTitle } from './hooks';
+import { AgentsPane } from './windows/AgentsView';
 import { BrowserPane } from './windows/BrowserView';
 import { EditorPane } from './windows/FrameViews';
 import { NewTabLink } from './windows/Shell';
@@ -23,8 +24,8 @@ import {
   type WindowKind,
 } from './model';
 import {
-  AlertIcon, BackIcon, BrowserIcon, Button, CheckIcon, CopyButton, Dot, DotsIcon, EditorIcon, ExternalIcon, GearIcon, LABEL, Menu, Notice,
-  Pill, PlayIcon, PreviewIcon, Problem, SandboxIcon, ShareIcon, Spin, Stage, StopIcon, Switch, TerminalIcon, TextInput, TrashIcon,
+  AgentsIcon, AlertIcon, BackIcon, BrowserIcon, Button, CheckIcon, CopyButton, Dot, DotsIcon, EditorIcon, ExternalIcon, GearIcon, LABEL, Menu,
+  Notice, Pill, PlayIcon, PreviewIcon, Problem, SandboxIcon, ShareIcon, Spin, Stage, StopIcon, Switch, TerminalIcon, TextInput, TrashIcon,
 } from './ui';
 
 /** How many runs are listed before the rest are asked for. */
@@ -49,16 +50,23 @@ function SandboxPage({ entityId }: ViewProps) {
   return <Desktop sandbox={sandbox} />;
 }
 
-/** What the dock offers: the sandbox's three windows, and its settings, each a window on the desktop. */
-type DockItem = 'terminal' | 'browser' | 'editor' | 'settings';
+/**
+ * What the dock offers: the sandbox's four windows, and its settings, each a window on the desktop. An item's
+ * name is the word the address has for it (`?w=coding-agents`).
+ */
+type DockItem = 'terminal' | 'browser' | 'coding-agents' | 'editor' | 'settings';
+type DockWindow = Exclude<DockItem, 'settings'>;
 const DOCK: { item: DockItem; label: string; icon: ReactNode; tile: string }[] = [
   { item: 'terminal', label: 'Terminal', icon: <TerminalIcon size={22} />, tile: 'bg-fg text-on-fg' },
   { item: 'browser', label: 'Browser', icon: <BrowserIcon size={22} />, tile: 'bg-surface text-fg' },
+  { item: 'coding-agents', label: 'Agents', icon: <AgentsIcon size={22} />, tile: 'bg-surface text-fg' },
   { item: 'editor', label: 'Editor', icon: <EditorIcon size={22} />, tile: 'bg-surface text-fg' },
   { item: 'settings', label: 'Settings', icon: <GearIcon size={22} />, tile: 'bg-surface-2 text-fg' },
 ];
 const isDockItem = (value: string | null): value is DockItem => DOCK.some((each) => each.item === value);
 const labelOf = (item: DockItem) => DOCK.find((each) => each.item === item)!.label;
+/** The window a dock item shows, as the rest of the app names it. */
+const kindOf = (item: DockWindow): Exclude<WindowKind, 'preview'> => (item === 'coding-agents' ? 'agents' : item);
 /** The address's word for a desktop with no window in front. */
 const NONE = 'none';
 /** How far each window sits from the one before it, so the ones behind show their title bars. */
@@ -264,7 +272,7 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
             onClose={() => close(each)} onMinimize={() => minimize(each)} onZoom={() => zoom(each)}>
             {each === 'settings'
               ? <Page sandbox={sandbox} power={power} />
-              : <WindowArea sandbox={sandbox} kind={each} />}
+              : <WindowArea sandbox={sandbox} kind={kindOf(each)} />}
           </Window>
         ))}
       </main>
@@ -368,7 +376,7 @@ function Window({ sandbox, item, front, hidden, zoomed, layer, area, edges, onPl
         </span>
         {item === 'settings' ? <span className="w-11" /> : (
           <button type="button" aria-label="Open in a new window" title="Open in a new window"
-            onClick={() => void open(windowPath(sandbox.entity_id, item))}
+            onClick={() => void open(windowPath(sandbox.entity_id, kindOf(item)))}
             className="-mr-1.5 ml-4 inline-flex size-6 items-center justify-center rounded-control text-muted outline-none hover:bg-fg/8 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
             <ExternalIcon />
           </button>
@@ -520,6 +528,7 @@ function WindowArea({ sandbox, kind }: { sandbox: SandboxEntity; kind: Exclude<W
   // the connection drops.
   if (kind === 'terminal') return <TerminalPane sandbox={sandbox} embedded />;
   if (kind === 'browser') return <BrowserPane sandbox={sandbox} embedded />;
+  if (kind === 'agents') return <AgentsPane sandbox={sandbox} embedded />;
   return <EditorPane sandbox={sandbox} origin={origin} embedded />;
 }
 
@@ -696,8 +705,6 @@ function Page({ sandbox, power }: { sandbox: SandboxEntity; power: Power }) {
             ))}
           </Section>
         )}
-
-        <Delegations sandboxId={sandbox.entity_id} />
 
         <Runs sandbox={sandbox} runs={runs} phase={phase} now={now} />
       </div>

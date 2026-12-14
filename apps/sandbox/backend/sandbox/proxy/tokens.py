@@ -44,7 +44,7 @@ def _decode(text: str) -> bytes:
 
 def mint(key: bytes, kind: str, *, sandbox: str, window: str, provider: str, seconds: int,
          now: Optional[float] = None) -> str:
-    """`sandbox` is the sandbox's own id on this deployment; `window` is `terminal`, `browser`, `editor` or `preview`."""
+    """`sandbox` is the sandbox's own id on this deployment; `window` is `terminal`, `browser`, `agents`, `editor` or `preview`."""
     claims = {
         't': kind, 's': sandbox, 'w': window, 'p': provider,
         'e': int((time.time() if now is None else now) + seconds), 'j': secrets.token_urlsafe(12),

@@ -126,6 +126,24 @@ class IdleRuleTests(TestCase):
         self.assertEqual(self.decide(started=600, active=2, quiet=500, held=True), idle.Decision(heartbeat=True))
         self.assertEqual(self.decide(started=600, held=True), idle.Decision(heartbeat=True))
 
+    def test_a_coding_agents_turn_in_progress_is_use_however_quiet_the_machine(self):
+        made = sandbox(RUNNING, stop_after=10, started_at=START - timedelta(minutes=600),
+                       last_active_at=START - timedelta(minutes=2))
+        working = MachineStatus(now=START, last_activity=START - timedelta(minutes=500), runs={}, agents_working=1)
+
+        self.assertTrue(working.held)
+        self.assertEqual(idle.decide(made, working, START), idle.Decision(heartbeat=True))
+
+    def test_gc_run_status_reports_the_coding_agents_turns_in_progress_and_none_when_it_does_not_say(self):
+        def parsed(extra: str) -> MachineStatus:
+            return runs.parse_status('{"now": null, "last_activity": null, "runs": [], "ports": []' + extra + '}')
+
+        self.assertEqual(parsed(', "agents": {"working": 2}').agents_working, 2)
+        for missing in ('', ', "agents": {}', ', "agents": null', ', "agents": {"working": "x"}'):
+            with self.subTest(missing=missing):
+                self.assertEqual(parsed(missing).agents_working, 0)
+                self.assertFalse(parsed(missing).held)
+
     def test_it_is_never_stopped_within_stop_after_of_a_heartbeat_or_a_start(self):
         self.assertEqual(self.decide(started=9.9), idle.Decision())
         self.assertEqual(self.decide(started=600, active=9.9, quiet=600), idle.Decision())
@@ -251,6 +269,32 @@ class PassTests(SandboxTestCase):
 
         self.assertEqual((ended.runs_observed, (await self.run_pass()).stopped), ([run['run_id']], [sandbox_id]))
         self.assertEqual((await self.run_of(run['run_id'])).exit_code, 0)
+
+    async def test_a_coding_agent_at_work_keeps_it_on_and_it_stops_once_idle_after_the_turn_ends(self):
+        ana, sandbox_id = await self.arrange()
+        self.cloud.sign_in_agent(self.key(sandbox_id), 'claude')
+        session = self.cloud.session_from(self.key(sandbox_id), 'Fix the tests', via='window')
+
+        for _ in range(6):
+            self.advance(minutes=30)
+            self.assertEqual((await self.run_pass()).stopped, [])
+        heartbeat = (await self.sandbox(sandbox_id)).last_active_at
+        self.cloud.finish_turn(self.key(sandbox_id), session, 'Fixed')
+        self.advance(minutes=9, seconds=59)
+        self.assertEqual((await self.run_pass()).stopped, [])
+        self.advance(seconds=1)
+
+        self.assertEqual(heartbeat, self.now - timedelta(minutes=10))
+        self.assertEqual((await self.run_pass()).stopped, [sandbox_id])
+
+    async def test_a_session_waiting_on_a_persons_approval_does_not_keep_it_on(self):
+        ana, sandbox_id = await self.arrange()
+        session = self.cloud.session_from(self.key(sandbox_id), 'Fix the tests', via='window')
+        self.cloud.needs_input(self.key(sandbox_id), session)
+
+        self.advance(minutes=10)
+
+        self.assertEqual((await self.run_pass()).stopped, [sandbox_id])
 
     async def test_a_background_run_that_is_not_an_agent_run_does_not_keep_it_on(self):
         ana, sandbox_id = await self.arrange()

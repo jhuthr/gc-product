@@ -38,6 +38,8 @@ class MachineStatus:
     last_activity: Optional[datetime]
     runs: Mapping[str, RunState]
     ports: tuple[int, ...] = ()
+    # Sessions of coding agents with a turn in progress; none in an image from before them.
+    agents_working: int = 0
 
     @property
     def idle_for(self) -> Optional[timedelta]:
@@ -46,8 +48,8 @@ class MachineStatus:
 
     @property
     def held(self) -> bool:
-        """Whether an agent run is in progress."""
-        return any(run.hold and not run.ended for run in self.runs.values())
+        """Whether an agent run, or a coding agent's turn, is in progress."""
+        return self.agents_working > 0 or any(run.hold and not run.ended for run in self.runs.values())
 
 
 def start_command(run_id: str, command: str, *, cwd: Optional[str] = None, hold: bool = False,
@@ -111,9 +113,14 @@ def parse_status(output: str) -> MachineStatus:
         )
         for run in data.get('runs') or []
     }
+    agents = data.get('agents')
+    try:
+        working = max(0, int((agents if isinstance(agents, dict) else {}).get('working') or 0))
+    except (TypeError, ValueError):
+        working = 0
     return MachineStatus(
         now=_moment(data.get('now')) or conf.now(), last_activity=_moment(data.get('last_activity')),
-        runs=runs, ports=tuple(int(port) for port in data.get('ports') or []),
+        runs=runs, ports=tuple(int(port) for port in data.get('ports') or []), agents_working=working,
     )
 
 

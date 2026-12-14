@@ -2,7 +2,7 @@
 browser reaches a sandbox's machine.
 
 Every window and every preview port has a host of its own on the preview
-domain: `terminal-<id>`, `browser-<id>`, `editor-<id>`, `p<port>-<id>`. A
+domain: `terminal-<id>`, `browser-<id>`, `agents-<id>`, `editor-<id>`, `p<port>-<id>`. A
 request to one is let through only with something the proxy itself gave out
 after the backend, asked as the viewer, allowed what the window needs:
 
@@ -11,7 +11,7 @@ after the backend, asked as the viewer, allowed what the window needs:
                            the answer is a ticket good once, for 30 seconds
     GET  /__gc/enter       a frame or a tab trades a ticket for a session
                            cookie on this host, and goes on to `next`
-    WebSocket upgrade      terminal and browser sockets carry a ticket in
+    WebSocket upgrade      terminal, browser and agents sockets carry a ticket in
                            `Sec-WebSocket-Protocol`; they use no cookie
 
 An agent outside the sandbox reaches its browser at `mcp-<id>/mcp` (Playwright

@@ -2,7 +2,7 @@ from django.db import models
 
 from graphcore.public.persistence.django import EntityModel
 
-from sandbox.entities.sandbox import DelegationState, DesiredState, ObservedStatus, ProviderName
+from sandbox.entities.sandbox import DesiredState, ObservedStatus, ProviderName
 
 
 def _choices(enum) -> list:
@@ -67,13 +67,3 @@ class EnvironmentModel(EntityModel):
     ports = models.JSONField(default=list)
     stop_after = models.IntegerField(null=True)
     keep_saved_for = models.IntegerField(null=True)
-
-
-class DelegationModel(EntityModel):
-    harness = models.CharField(max_length=32, default='claude')
-    cwd = models.CharField(max_length=1024, default='/workspace')
-    session_id = models.CharField(max_length=64, null=True)
-    prompt = models.TextField(default='', blank=True)
-    state = models.CharField(max_length=16, default=DelegationState.WORKING.value, choices=_choices(DelegationState))
-    working_run = models.CharField(max_length=96, null=True, db_index=True)
-    turns = models.JSONField(default=list)

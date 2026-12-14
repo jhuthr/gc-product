@@ -6,7 +6,7 @@ check has its own short timeout, so a hung daemon costs a fraction of a second.
 import os
 import socket
 
-from . import DAEMON_PORTS
+from . import daemon_ports
 
 DOCKER_SOCKET = "/var/run/docker.sock"
 TCP_TIMEOUT = 0.25
@@ -37,7 +37,7 @@ def docker_ready(path: "str | None" = None, timeout: float = DOCKER_TIMEOUT) -> 
 
 
 def check_daemons(ports: "dict[str, int] | None" = None) -> "dict[str, bool]":
-    ports = ports or DAEMON_PORTS
+    ports = ports or daemon_ports()
     result = {name: tcp_listening(port) for name, port in ports.items()}
     result["docker"] = docker_ready()
     return result

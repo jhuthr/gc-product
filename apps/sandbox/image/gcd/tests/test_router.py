@@ -1,8 +1,8 @@
 """
 The router (router.py) against fake daemons and app ports on loopback.
 
-One real router per test, three fake daemons behind it (terminal, browser,
-editor) and as many app ports as the test starts. Clients talk to the router
+One real router per test, four fake daemons behind it (terminal, browser,
+editor, agents) and as many app ports as the test starts. Clients talk to the router
 the way GraphCore's proxy does: every request names its destination in
 X-GC-Target.
 """
@@ -103,7 +103,7 @@ class Machine:
 
 @pytest.fixture
 async def gc(backend, machine, tmp_path, monkeypatch):
-    handlers = {"terminal": echo, "browser": echo, "editor": echo}
+    handlers = {"terminal": echo, "browser": echo, "editor": echo, "agents": echo}
 
     def daemon(name):
         async def handler(request):
@@ -141,7 +141,7 @@ async def test_malformed_target_is_400(gc, value):
     assert json.loads(body) == {"code": "bad_target"}
 
 
-@pytest.mark.parametrize("port", [7780, 7781, 7782, 7783, 2280, 2281, 22220])
+@pytest.mark.parametrize("port", [7780, 7781, 7782, 7783, 7784, 2280, 2281, 22220])
 async def test_reserved_ports_are_refused(gc, port):
     """The daemons are reached by name only, and the platform's ports never."""
     status, _, body = await gc.get("/", f"port:{port}")
@@ -204,7 +204,7 @@ async def test_two_target_headers_are_refused(gc):
         assert response.status == 400
 
 
-@pytest.mark.parametrize("name", ["terminal", "browser", "editor"])
+@pytest.mark.parametrize("name", ["terminal", "browser", "editor", "agents"])
 async def test_named_targets_reach_their_daemon(gc, name):
     async def who(request):
         return web.Response(text=f"I am {name}")
@@ -281,6 +281,28 @@ async def test_daemons_get_the_host_header_unchanged(gc):
     sent = await gc.sent("GET", "/", "editor", headers={"Host": "editor-abc.machines.example"})
     assert sent["host"] == "editor-abc.machines.example"
     assert header(sent, "X-Forwarded-Host") == []
+
+
+async def test_the_agents_daemon_gets_its_loopback_name_and_no_origin(gc, stamps):
+    """It answers its own address only, and no page in a browser: the Agents window's page was judged by
+    GraphCore's proxy, which let it in with a ticket, so the router puts both right. The daemon stamps
+    activity for itself."""
+    sent = await gc.sent("POST", "/v1/list?x=1", "agents", data=b"{}", headers={
+        "Host": "agents-abc.sbx.example.dev", "Origin": "https://agents-abc.sbx.example.dev"})
+    assert sent["host"] == f"127.0.0.1:{gc.ports['agents']}"
+    assert header(sent, "Origin") == [] and sent["path"] == "/v1/list?x=1" and sent["body"] == "{}"
+    assert not stamps.stamped
+
+
+async def test_the_agents_windows_socket_gets_its_loopback_name_and_no_origin(gc):
+    seen = {}
+    gc.handlers["agents"] = ws_upstream(seen)
+    async with gc.ws("/", "agents", headers={"Host": "agents-abc.sbx.example.dev",
+                                             "Origin": "https://agents-abc.sbx.example.dev"}) as ws:
+        await ws.send_str("x")
+        assert (await ws.receive(timeout=3)).data == "echo:x"
+    assert seen["headers"]["Host"] == f"127.0.0.1:{gc.ports['agents']}"
+    assert "Origin" not in seen["headers"]
 
 
 async def test_end_to_end_headers_pass_and_hop_by_hop_headers_do_not(gc, backend):
@@ -603,7 +625,7 @@ async def test_websocket_relays_text_and_binary_both_ways(gc, backend):
     assert seen["headers"]["Host"] == f"localhost:{port}"
 
 
-@pytest.mark.parametrize("name", ["terminal", "browser", "editor"])
+@pytest.mark.parametrize("name", ["terminal", "browser", "editor", "agents"])
 async def test_websocket_reaches_each_daemon(gc, name):
     seen = {}
     gc.handlers[name] = ws_upstream(seen)
@@ -744,7 +766,7 @@ async def test_health_reports_every_daemon(gc, tmp_path, monkeypatch):
     assert status == 200
     assert headers["Content-Type"].startswith("application/json")
     assert json.loads(body) == {
-        "ok": True, "daemons": {"terminal": True, "browser": True, "editor": True, "docker": True}}
+        "ok": True, "daemons": {"terminal": True, "browser": True, "editor": True, "agents": True, "docker": True}}
 
 
 async def test_health_says_which_daemon_is_down(gc):
@@ -752,7 +774,7 @@ async def test_health_says_which_daemon_is_down(gc):
     status, _, body = await gc.get("/__gc/health", None)
     assert status == 200
     assert json.loads(body) == {
-        "ok": False, "daemons": {"terminal": True, "browser": True, "editor": True, "docker": False}}
+        "ok": False, "daemons": {"terminal": True, "browser": True, "editor": True, "agents": True, "docker": False}}
 
 
 async def test_health_with_a_dead_daemon(gc, tmp_path, monkeypatch):
@@ -1187,7 +1209,7 @@ async def test_router_process_listens_on_all_interfaces_and_stops_on_sigterm(mac
         async with aiohttp.ClientSession() as session:
             async with session.get(f"http://{address}:{port}/__gc/health") as response:
                 body = await response.json()
-        assert set(body["daemons"]) == {"terminal", "browser", "editor", "docker"}
+        assert set(body["daemons"]) == {"terminal", "browser", "editor", "agents", "docker"}
     finally:
         code = await asyncio.to_thread(stop_process, proc)
     assert code == 0

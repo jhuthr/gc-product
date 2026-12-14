@@ -1,5 +1,7 @@
 // The app's own controls, on the shared tokens (docs/APP_STYLING.md). Nothing here knows a sandbox.
 import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
@@ -201,16 +203,88 @@ export function Spin({ size = 14 }: { size?: number }) {
   );
 }
 
+// --- text ---------------------------------------------------------------------
+
+/**
+ * Markdown someone or something else wrote, such as a coding agent's answer: GitHub flavoured, never as HTML
+ * (a tag in it is shown as the text it is), links to http, https and mailto only and opening in a new tab. A
+ * picture is shown as a link to it: loading one would tell its host that the text was read.
+ */
+export function Markdown({ children, className = '' }: { children: string; className?: string }) {
+  return (
+    <div className={`sandbox-prose ${className}`}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+          // A block of code says what language it is in and copies whole.
+          pre: ({ node, children: inside }) => {
+            const code = textOf(node);
+            const language = /language-([\w+#.-]+)/.exec(classOf(node))?.[1] ?? null;
+            return (
+              <div className="sandbox-code group/code relative">
+                <div className="flex h-7 items-center gap-2 border-b border-line pl-3 pr-1">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted">{language ?? 'text'}</span>
+                  <CopyButton text={code.replace(/\n$/, '')} label="Copy code" />
+                </div>
+                <pre>{inside}</pre>
+              </div>
+            );
+          },
+          img: ({ node: _node, src, alt }) => (typeof src === 'string' && src
+            ? <a href={src} target="_blank" rel="noreferrer noopener">{alt || src}</a>
+            : <>{alt}</>),
+        }}>
+        {children}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+interface Hast { type?: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: Hast[] }
+
+/** All the text under a node of the rendered Markdown: a block of code as it was written. */
+const textOf = (node: unknown): string => {
+  const hast = node as Hast | undefined;
+  if (!hast) return '';
+  if (hast.type === 'text') return hast.value ?? '';
+  return (hast.children ?? []).map(textOf).join('');
+};
+
+/** The class of a code block's `code`, which names its language. */
+const classOf = (node: unknown): string => {
+  const code = (node as Hast | undefined)?.children?.find((child) => child.tagName === 'code');
+  const names = code?.properties?.className;
+  return Array.isArray(names) ? names.join(' ') : typeof names === 'string' ? names : '';
+};
+
 // --- menus and dialogs ----------------------------------------------------------
 
-export interface MenuItem { label: string; icon?: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean }
+export interface MenuItem {
+  label: string; icon?: ReactNode; onSelect?: () => void; danger?: boolean; disabled?: boolean;
+  /** A choice among several: the one in effect is checked. */
+  checked?: boolean;
+  /** A line under the label. */
+  hint?: string;
+  /** The label is a path or an id. */
+  mono?: boolean;
+  /** Not a choice: the label of the choices under it. */
+  heading?: boolean;
+  /** Something on or off, shown as a switch: choosing it leaves the menu open. */
+  toggle?: boolean;
+  /** Said at the end of the row, such as a keyboard shortcut. */
+  end?: ReactNode;
+}
 
 /**
  * A button that opens a short list of actions beside it. The list is placed against the window, so no
  * scrolling or clipping container cuts it off; near the bottom of the window it opens upward.
  */
-export function Menu({ label, icon, items, align = 'end', className = '' }: {
-  label: string; icon: ReactNode; items: MenuItem[]; align?: 'start' | 'end'; className?: string;
+export function Menu({ label, icon, trigger, title, items, align = 'end', className = '', onOpen }: {
+  label: string; icon?: ReactNode; items: MenuItem[]; align?: 'start' | 'end'; className?: string;
+  /** What the button says, for a menu that is a choice (a picker beside a message box); else it is an icon. */
+  trigger?: ReactNode;
+  title?: string;
+  onOpen?: () => void;
 }) {
   const [at, setAt] = useState<React.CSSProperties | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -222,11 +296,13 @@ export function Menu({ label, icon, items, align = 'end', className = '' }: {
   const place = () => {
     const box = button.current!.getBoundingClientRect();
     placedAt.current = { top: box.top, left: box.left };
-    const upward = window.innerHeight - box.bottom < 48 + items.length * 36;
+    const upward = window.innerHeight - box.bottom < 48 + Math.min(items.length, 8) * (items.some((item) => item.hint) ? 46 : 36)
+      && box.top > window.innerHeight - box.bottom;
+    // Never past the window's edges, nor under the desktop's menu bar above: it scrolls within the room it has.
     setAt({
       position: 'fixed',
-      ...(upward ? { bottom: window.innerHeight - box.top + 4 } : { top: box.bottom + 4 }),
-      ...(align === 'end' ? { right: window.innerWidth - box.right } : { left: box.left }),
+      ...(upward ? { bottom: window.innerHeight - box.top + 4, maxHeight: box.top - 48 } : { top: box.bottom + 4, maxHeight: window.innerHeight - box.bottom - 12 }),
+      ...(align === 'end' ? { right: window.innerWidth - box.right, maxWidth: box.right - 8 } : { left: box.left, maxWidth: window.innerWidth - box.left - 8 }),
     });
   };
   useEffect(() => {
@@ -246,7 +322,8 @@ export function Menu({ label, icon, items, align = 'end', className = '' }: {
     };
     window.addEventListener('resize', close);
     window.addEventListener('scroll', scrolled, true);
-    root.current?.querySelector<HTMLElement>('[role=menuitem]:not(:disabled)')?.focus({ preventScroll: true });
+    root.current?.querySelector<HTMLElement>('[role^=menuitem][aria-checked=true]:not(:disabled), [role^=menuitem]:not(:disabled)')
+      ?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener('pointerdown', away);
       document.removeEventListener('keydown', key);
@@ -257,26 +334,53 @@ export function Menu({ label, icon, items, align = 'end', className = '' }: {
   const move = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const all = [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])];
+    const all = [...(root.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)') ?? [])];
     const now = all.indexOf(document.activeElement as HTMLElement);
     all[(now + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus({ preventScroll: true });
   };
   return (
     <div ref={root} className={className} onClick={(e) => e.stopPropagation()}>
-      <IconButton ref={button} label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={() => (open ? setAt(null) : place())} className={open ? 'bg-surface-2 text-fg' : ''}>
-        {icon}
-      </IconButton>
+      {trigger === undefined ? (
+        <IconButton ref={button} label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+          onClick={() => (open ? setAt(null) : (place(), onOpen?.()))} className={open ? 'bg-surface-2 text-fg' : ''}>
+          {icon}
+        </IconButton>
+      ) : (
+        <button ref={button} type="button" aria-label={label} title={title} aria-haspopup="menu" aria-expanded={open}
+          aria-controls={open ? id : undefined} onClick={() => (open ? setAt(null) : (place(), onOpen?.()))}
+          className={`inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-xs outline-none hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent ${open ? 'bg-surface-2 text-fg' : 'text-muted'}`}>
+          {icon && <span className="shrink-0">{icon}</span>}
+          <span className="min-w-0 truncate">{trigger}</span>
+          <ChevronIcon open />
+        </button>
+      )}
       {open && (
         <div id={id} role="menu" aria-label={label} onKeyDown={move} style={at}
-          className="sandbox-app z-50 min-w-44 rounded-window border border-line bg-surface p-1 shadow-lg">
-          {items.map((item) => (
-            <button key={item.label} type="button" role="menuitem" disabled={item.disabled}
-              onClick={() => { setAt(null); button.current?.focus(); item.onSelect(); }}
-              className={`flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-45 ${item.danger ? 'text-bad' : 'text-fg'}`}>
-              <span className={item.danger ? '' : 'text-muted'}>{item.icon}</span>{item.label}
+          className="sandbox-app z-50 max-h-[min(28rem,70vh)] min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-y-auto rounded-window border border-line bg-surface p-1 shadow-lg">
+          {items.map((item, index) => (item.heading ? (
+            <div key={`${index}:${item.label}`} role="presentation"
+              className={`${LABEL} px-2 pb-1 text-muted ${index ? 'mt-1 border-t border-line-soft pt-2.5' : 'pt-1.5'}`}>{item.label}</div>
+          ) : (
+            <button key={`${index}:${item.label}`} type="button"
+              role={item.toggle ? 'menuitemcheckbox' : item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+              aria-checked={item.checked} disabled={item.disabled}
+              onClick={() => { if (!item.toggle) { setAt(null); button.current?.focus(); } item.onSelect?.(); }}
+              className={`flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-45 ${item.danger ? 'text-bad' : 'text-fg'}`}>
+              {item.toggle ? null : item.checked !== undefined
+                ? <span className={`shrink-0 ${item.checked ? 'text-accent' : 'invisible'}`}><CheckIcon /></span>
+                : <span className={item.danger ? '' : 'text-muted'}>{item.icon}</span>}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className={`truncate ${item.mono ? 'font-mono text-xs' : ''} ${item.checked && !item.toggle ? 'font-medium' : ''}`}>{item.label}</span>
+                {item.hint && <span className="text-xs text-muted">{item.hint}</span>}
+              </span>
+              {item.toggle && (
+                <span aria-hidden className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${item.checked ? 'bg-accent' : 'bg-line'}`}>
+                  <span className={`absolute top-0.5 size-3 rounded-full bg-surface shadow-xs transition-[left] ${item.checked ? 'left-3.5' : 'left-0.5'}`} />
+                </span>
+              )}
+              {item.end && <span className="shrink-0 text-xs text-muted">{item.end}</span>}
             </button>
-          ))}
+          )))}
         </div>
       )}
     </div>
@@ -361,6 +465,7 @@ export const SandboxIcon = ({ size = 16 }: { size?: number }) => icon(<path d="M
 export const TerminalIcon = ({ size = 16 }: { size?: number }) => icon(<path d="M1.75 3h12.5v10H1.75zM4.5 6.25 6.75 8 4.5 9.75M8.25 10h3" />, size);
 export const BrowserIcon = ({ size = 16 }: { size?: number }) => icon(<path d="M1.75 3h12.5v10H1.75zM1.75 6h12.5M4 4.5h.01M6 4.5h.01" />, size);
 export const EditorIcon = ({ size = 16 }: { size?: number }) => icon(<path d="m5.5 5-3 3 3 3M10.5 5l3 3-3 3M9 3.5l-2 9" />, size);
+export const AgentsIcon = ({ size = 16 }: { size?: number }) => icon(<path d="M2.25 3h11.5v7.5H7.5L4.5 13v-2.5H2.25zM5.25 6h5.5M5.25 8h3.5" />, size);
 export const PreviewIcon = ({ size = 16 }: { size?: number }) => icon(<path d="M1.5 8s2.4-4.25 6.5-4.25S14.5 8 14.5 8s-2.4 4.25-6.5 4.25S1.5 8 1.5 8Zm6.5 1.9a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8Z" />, size);
 export const PlayIcon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="currentColor" className="shrink-0"><path d="M5 3.2v9.6a.5.5 0 0 0 .77.42l7.3-4.8a.5.5 0 0 0 0-.84l-7.3-4.8A.5.5 0 0 0 5 3.2Z" /></svg>
@@ -369,6 +474,19 @@ export const StopIcon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="currentColor" className="shrink-0"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>
 );
 export const PlusIcon = () => icon(<path d="M8 3v10M3 8h10" />);
+export const SendIcon = () => icon(<path d="M8 13V3M3.75 7.25 8 3l4.25 4.25" />);
+export const PaperclipIcon = () => icon(<path d="m13.25 7.5-5.4 5.4a3.18 3.18 0 0 1-4.5-4.5l5.65-5.65a2.12 2.12 0 0 1 3 3L6.4 11.35a1.06 1.06 0 0 1-1.5-1.5l5.15-5.15" />);
+export const FileIcon = () => icon(<path d="M4 1.75h5L12 4.75v9.5H4zM9 1.75v3h3" />);
+export const SearchIcon = () => icon(<path d="M7 11.75a4.75 4.75 0 1 0 0-9.5 4.75 4.75 0 0 0 0 9.5ZM13.75 13.75 10.4 10.4" />);
+export const GlobeIcon = () => icon(<path d="M8 14.25A6.25 6.25 0 1 0 8 1.75a6.25 6.25 0 0 0 0 12.5ZM1.75 8h12.5M8 1.75c1.6 1.7 2.4 3.8 2.4 6.25S9.6 12.55 8 14.25C6.4 12.55 5.6 10.45 5.6 8S6.4 3.45 8 1.75Z" />);
+export const SparkIcon = () => icon(<path d="M8 1.75v3M8 11.25v3M1.75 8h3M11.25 8h3M3.6 3.6l2.1 2.1M10.3 10.3l2.1 2.1M12.4 3.6l-2.1 2.1M5.7 10.3l-2.1 2.1" />);
+export const WrenchIcon = () => icon(<path d="M10.25 2a3.25 3.25 0 0 0-3.1 4.25L2.5 10.9a1.4 1.4 0 0 0 2 2l4.65-4.65A3.25 3.25 0 0 0 13.5 5.2l-1.8 1.8-1.75-.45-.45-1.75 1.8-1.8A3.2 3.2 0 0 0 10.25 2Z" />);
+export const MoveIcon = () => icon(<path d="M2.5 8h11M10 4.5 13.5 8 10 11.5" />);
+export const ShieldIcon = () => icon(<path d="M8 1.75 13 3.5v4c0 3.1-2.1 5.5-5 6.75C5.1 13 3 10.6 3 7.5v-4L8 1.75Z" />);
+export const BoltIcon = () => icon(<path d="M9 1.75 3.5 9h4L7 14.25 12.5 7h-4L9 1.75Z" />);
+export const BrainIcon = () => icon(<path d="M6 2.5a2 2 0 0 0-2 2 2 2 0 0 0-1.5 3.25A2.25 2.25 0 0 0 4.5 11.5 2 2 0 0 0 8 12.5V3.75A1.75 1.75 0 0 0 6 2.5ZM10 2.5a2 2 0 0 1 2 2 2 2 0 0 1 1.5 3.25 2.25 2.25 0 0 1-2 3.75A2 2 0 0 1 8 12.5" />);
+export const ListIcon = () => icon(<path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" />);
+export const FolderIcon = () => icon(<path d="M1.75 3.5h4.5l1.5 1.75h6.5v7.25H1.75z" />);
 export const XIcon = () => icon(<path d="m4 4 8 8M12 4l-8 8" />);
 export const CheckIcon = () => icon(<path d="m3 8.5 3 3 7-7" />);
 export const CopyIcon = () => icon(<path d="M5.5 5.5v-3h8v8h-3M2.5 5.5h8v8h-8z" />);

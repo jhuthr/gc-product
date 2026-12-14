@@ -1,4 +1,5 @@
-// The sandbox's page as a desktop: a menu bar, windows, and a dock of its terminal, browser, editor and settings.
+// The sandbox's page as a desktop: a menu bar, windows, and a dock of its terminal, browser, coding agents, editor
+// and settings.
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +11,9 @@ vi.mock('../windows/TerminalView', () => ({
 }));
 vi.mock('../windows/BrowserView', () => ({ BrowserPane: () => <div data-testid="browser-pane" /> }));
 vi.mock('../windows/FrameViews', () => ({ EditorPane: () => <div data-testid="editor-pane" /> }));
+vi.mock('../windows/AgentsView', () => ({
+  AgentsPane: ({ embedded }: { embedded?: boolean }) => <div data-testid="agents-pane" data-embedded={String(!!embedded)} />,
+}));
 
 import { SandboxView, fitted } from '../SandboxView';
 import { windowPath } from '../model';
@@ -28,11 +32,11 @@ const shown = () => [...document.querySelectorAll<HTMLElement>('[data-window]')]
 const win = (label: string) => screen.getByRole('region', { name: label });
 
 describe('the dock', () => {
-  it('offers the terminal, the browser, the editor and the settings, and opens a running sandbox on its terminal', async () => {
+  it('offers the terminal, the browser, the coding agents, the editor and the settings, and opens a running sandbox on its terminal', async () => {
     kernel.put(sandbox());
     await page();
 
-    expect(within(dock()).getAllByRole('button').map((each) => each.getAttribute('aria-label'))).toEqual(['Terminal', 'Browser', 'Editor', 'Settings']);
+    expect(within(dock()).getAllByRole('button').map((each) => each.getAttribute('aria-label'))).toEqual(['Terminal', 'Browser', 'Agents', 'Editor', 'Settings']);
     expect(chosen()).toEqual(['Terminal']);
     expect(screen.getByTestId('terminal-pane').dataset.embedded).toBe('true');
   });
@@ -233,6 +237,31 @@ describe('the windows', () => {
     expect(win('Terminal').style.inset).toBe('');
   });
 
+  it('shows the coding agents in a window of the desktop, under `coding-agents` in the address', async () => {
+    kernel.put(sandbox());
+    await page();
+
+    await press(item('Agents'));
+
+    expect(router.search).toBe('?w=coding-agents');
+    expect(chosen()).toEqual(['Agents']);
+    expect(shown()).toEqual(['Terminal', 'Agents']);
+    expect(within(win('Agents')).getByTestId('agents-pane').dataset.embedded).toBe('true');
+    expect(within(screen.getByRole('banner', { name: 'Menu bar' })).getByText('Agents')).toBeTruthy();
+  });
+
+  it('opens on the coding agents when the address names them, and opens them on their own at their address', async () => {
+    kernel.put(sandbox());
+    router.search = '?w=coding-agents';
+    await page();
+
+    expect(chosen()).toEqual(['Agents']);
+    await press(within(win('Agents')).getByRole('button', { name: 'Open in a new window' }));
+
+    expect(kernel.host.open).toHaveBeenCalledWith('/sandbox/0123456789/sbx000000001/coding-agents');
+    expect(windowPath(SANDBOX_ID, 'agents')).toBe('/sandbox/0123456789/sbx000000001/coding-agents');
+  });
+
   it('opens a window on its own from its title bar', async () => {
     kernel.put(sandbox());
     await page();
@@ -272,8 +301,8 @@ describe('moving and sizing a window', () => {
     kernel.put(sandbox());
     await page();
 
-    // The terminal is the first of four windows: 16 from the left, 12 from the top, room for the dock below.
-    expect(insets()).toEqual(['12px', '16px', '100px', '158px']);
+    // The terminal is the first of five windows: 16 from the left, 12 from the top, room for the dock below.
+    expect(insets()).toEqual(['12px', '16px', '128px', '180px']);
     expect([...win('Terminal').querySelectorAll('[data-resize]')].map((each) => each.getAttribute('data-resize')))
       .toEqual(['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se']);
   });
@@ -284,7 +313,7 @@ describe('moving and sizing a window', () => {
 
     grab(handle('e'), [900, 300], [950, 320]);
 
-    expect(insets()).toEqual(['12px', '16px', '50px', '158px']);
+    expect(insets()).toEqual(['12px', '16px', '78px', '180px']);
   });
 
   it('sizes a window by a corner, moving both of its edges', async () => {
@@ -293,7 +322,7 @@ describe('moving and sizing a window', () => {
 
     grab(handle('nw'), [16, 12], [116, 62]);
 
-    expect(insets()).toEqual(['62px', '116px', '100px', '158px']);
+    expect(insets()).toEqual(['62px', '116px', '128px', '180px']);
   });
 
   it('keeps a window no smaller than it can be shown, with its title bar under the menu bar', async () => {
@@ -304,7 +333,7 @@ describe('moving and sizing a window', () => {
     grab(handle('n'), [16, 12], [16, -200]);
 
     // 288 wide at the least: the right edge stays at 900, so the left one stops at 612.
-    expect(insets()).toEqual(['0px', '612px', '100px', '158px']);
+    expect(insets()).toEqual(['0px', '584px', '128px', '180px']);
 
     grab(handle('s'), [600, 542], [600, 0]);
     // 192 high at the least.
@@ -317,12 +346,12 @@ describe('moving and sizing a window', () => {
     const bar = within(win('Terminal')).getByText('Terminal').closest('div')!;
 
     grab(bar, [400, 20], [450, 60]);
-    expect(insets()).toEqual(['52px', '66px', '50px', '118px']);
+    expect(insets()).toEqual(['52px', '66px', '78px', '140px']);
 
     grab(bar, [400, 20], [-2000, -2000]);
     // Up to the menu bar, and off to the left all but 80 pixels of it.
     expect(win('Terminal').style.top).toBe('0px');
-    expect(Number.parseFloat(win('Terminal').style.left) + 884).toBe(80);
+    expect(Number.parseFloat(win('Terminal').style.left) + 856).toBe(80);
   });
 
   it('puts a window back where it was after filling the screen with it', async () => {
@@ -334,7 +363,7 @@ describe('moving and sizing a window', () => {
     expect(win('Terminal').querySelector('[data-resize]')).toBeNull();
     await press(within(win('Terminal')).getByRole('button', { name: 'Restore Terminal' }));
 
-    expect(insets()).toEqual(['12px', '16px', '50px', '158px']);
+    expect(insets()).toEqual(['12px', '16px', '78px', '180px']);
   });
 });
 

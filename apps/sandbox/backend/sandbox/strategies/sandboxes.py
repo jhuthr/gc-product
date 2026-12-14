@@ -355,7 +355,7 @@ class Observe(Strategy):
         if status == ObservedStatus.GONE:
             for run in await self._unfinished_runs(sandbox_id):
                 run.ended_at = conf.now()
-                await self._ended(await self.save_entity(run))
+                await self.save_entity(run)
 
     async def _current(self, entity_id: str):
         """The entity as it is now, or None if it was deleted."""
@@ -398,7 +398,6 @@ class Observe(Strategy):
             return
         current.exit_code, current.ended_at = ended
         self.entity = await self.save_entity(current)
-        await self._ended(current, provider, found.machine)
 
     @staticmethod
     async def _run_ended(provider, found, run: Run) -> Optional[tuple]:
@@ -412,19 +411,6 @@ class Observe(Strategy):
         if state.ended:
             return state.exit_code, state.ended_at or conf.now()
         return None
-
-    async def _ended(self, run: Run, provider=None, machine=None) -> None:
-        """What follows a run's end: a delegation's turn is read for its reply. The run's end is recorded
-        whatever happens here; a delegation whose turn could not be read is read when it is next looked at."""
-        if not (run.request_id or '').startswith('delegation-'):
-            return
-        # `delegations` imports this module.
-        from sandbox.strategies.delegations import record_turn_end
-
-        try:
-            await record_turn_end(self, run, provider, machine)
-        except (ProviderError, KernelError):
-            pass
 
     @classmethod
     def request_constructor(cls, target_entity_id: str) -> StrategyRequestPayload:

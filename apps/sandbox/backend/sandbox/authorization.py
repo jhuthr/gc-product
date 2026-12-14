@@ -12,9 +12,12 @@ from graphcore.public.auth.roles import Role
 from graphcore.public.entities import Deployment
 from graphcore.public.strategies import CreateGrant, CreateInvite, DeleteEntity
 
-from sandbox.entities.sandbox import Delegation, Environment, Run, Sandbox, Secret
+from sandbox.entities.sandbox import Environment, Run, Sandbox, Secret
+from sandbox.strategies.coding_agents import (
+    InterruptCodingSession, ListCodingSessions, ReadCodingSession, SendToCodingSession, StartCodingSession,
+    WaitForCodingSession,
+)
 from sandbox.strategies.commands import ReadLog, RunCommand
-from sandbox.strategies.delegations import Delegate, Reply, StopTurn, WaitForReply
 from sandbox.strategies.environments import CreateEnvironment, UpdateEnvironment
 from sandbox.strategies.sandboxes import (
     CreateSandbox, Heartbeat, ListOptions, Observe, Start, Stop, UpdateSandbox,
@@ -34,7 +37,7 @@ CREATOR = Role(
 
 def configure(policy: AccessPolicy) -> None:
     policy.define(
-        Sandbox, shareable=True, can_contain=[Run, Delegation], other_strategies=False,
+        Sandbox, shareable=True, can_contain=[Run], other_strategies=False,
         # Checked on the deployment for every create, beside `Create` on the container.
         deployment_fields={'size': CreateSandboxes()},
         strategies={
@@ -43,7 +46,10 @@ def configure(policy: AccessPolicy) -> None:
             # A viewer's preview link wakes a stopped sandbox; everything else needs Write.
             Start: Read(),
             UpdateSandbox: Write(), Stop: Write(), Heartbeat: Write(), Observe: Write(), RunCommand: Write(),
-            Delegate: Write(),
+            # A coding agent runs commands with the owner's secrets, and a session shows files and command
+            # output: as private as a terminal. A viewer has nothing of a sandbox's sessions.
+            ListCodingSessions: Write(), StartCodingSession: Write(), SendToCodingSession: Write(),
+            WaitForCodingSession: Write(), InterruptCodingSession: Write(), ReadCodingSession: Write(),
             DeleteEntity: Delete(), CreateGrant: ManageAccess(), CreateInvite: ManageAccess(),
         },
     )
@@ -51,15 +57,6 @@ def configure(policy: AccessPolicy) -> None:
         Run, contained_by=[Sandbox], can_contain=[], other_strategies=False,
         # A run's output is as private as a terminal: reading it needs Write, as opening one does.
         strategies={RunCommand: Write(), Observe: Write(), ReadLog: Write(), DeleteEntity: Delete()},
-    )
-    policy.define(
-        # A conversation with a coding agent, run as the sandbox's runs are: talking to it needs Write. Its
-        # messages and replies are readable by whoever can read the sandbox, as a run's command is.
-        Delegation, contained_by=[Sandbox], can_contain=[], other_strategies=False,
-        strategies={
-            Delegate: Write(), Observe: Write(), Reply: Write(), WaitForReply: Write(), StopTurn: Write(),
-            DeleteEntity: Delete(),
-        },
     )
     policy.define(
         Secret, shareable=False, can_contain=[], other_strategies=False,

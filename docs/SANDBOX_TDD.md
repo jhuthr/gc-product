@@ -19,8 +19,10 @@ same strategies and queries.
 Sandbox does not host machines, store secret values, or decide why a sandbox
 exists or when its work is done. It knows nothing about tasks, repositories
 or PRs: those belong to the provider and to the calling app. Any harness runs
-in a sandbox as a run. One, Claude Code, also has an adapter, so an agent can
-hand it a task and talk to it over several turns (a delegation). What a person's sandboxes start with, such as a cloned
+in a sandbox as a run. The coding agents an image installs (Claude Code,
+Codex) are also driven by a daemon in the machine, so an agent can hand one a
+task and talk to it over several turns, in a session a person can open in the
+sandbox's Agents window. What a person's sandboxes start with, such as a cloned
 repository and its dependencies, is a shell script they save once in an
 environment; the app runs it and does not read it.
 
@@ -36,7 +38,7 @@ the first design is gone.
 | Owner | The person who created the sandbox. It gets their secrets. |
 | Calling app | The app or agent that creates a sandbox for its work and deletes it when that work is done. |
 | Provider | A hosted service that runs machines, behind the app's provider port: Daytona v2 in production, `fake` in tests and in local development without a provider key. |
-| Machine image | The image the app ships: Docker, the router, `gc-run`, and the terminal, browser and editor daemons. `base` has those; `standard` adds the harnesses and common tools. |
+| Machine image | The image the app ships: Docker, the router, `gc-run`, `gc-agent`, and the terminal, browser, editor and agents daemons. `base` has those; `standard` adds the harnesses, their ACP adapters and common tools. |
 | Image | A named machine image in deployment settings (`SANDBOX_IMAGES`): the app's own image, built in the provider's project, or an image the provider already has. What a sandbox has installed. |
 | Size | A named machine shape in deployment settings (`SANDBOX_SIZES`): vCPUs, memory and disk. A sandbox's machine gets exactly that, never more. |
 | Environment | A `sandbox.Environment`: what a sandbox is created from, saved. An image and a size, the settings a sandbox starts with, and a setup script. |
@@ -46,15 +48,14 @@ the first design is gone.
 | Stop, Start | Stop saves the machine's memory and disk as a snapshot, then deletes the machine. Start restores the snapshot into a new machine, processes still running. |
 | `desired_state` | What the sandbox should be: `running` or `stopped`. |
 | `observed_status` | What the provider has: `running`, `stopped`, `gone` (expired, or deleted at the provider) or `error`. |
-| Router | The daemon at the machine's one outside port (7780). It routes each request to the terminal, browser, editor or an app port, and stamps the machine's activity. |
+| Router | The daemon at the machine's one outside port (7780). It routes each request to the terminal, browser, agents, editor or an app port, and stamps the machine's activity. |
 | Activity | Use the machine records itself: input in a window, a page load or a change sent to an app, a run being started or waited on. |
-| Idle | No activity, no heartbeat and no start for `stop_after` minutes (10 by default), and no agent run in progress. |
+| Idle | No activity, no heartbeat and no start for `stop_after` minutes (10 by default), no agent run in progress and no coding agent's turn in progress. |
 | Run | A `sandbox.Run`: one command run in a sandbox. |
 | Agent run | A run marked `hold: true`, typically a coding agent. It keeps the sandbox on for as long as it lasts. |
-| Delegation | A `sandbox.Delegation`: a task handed to a coding agent in a sandbox, and the conversation with it, one turn at a time. |
-| Turn | One message to the coding agent and its reply. Each turn is an agent run of the sandbox. |
-| Harness adapter | The app's code for one coding agent (`sandbox/harnesses/`): the command that starts a conversation, the one that continues it, the secrets it signs in with, and how its reply is read from a turn's log. Claude Code is the only one. |
-| Window | A terminal, browser, editor or preview view of a sandbox, at its own address. |
+| Coding agent | A harness the machine image installs that the agents daemon drives over ACP: `claude` (Claude Code), `codex` (Codex). |
+| Session | One conversation with one coding agent in one folder of a sandbox, `<agent>:<id>`. It lives in the machine, in the coding agent's own store, and nowhere in GraphCore. Its turns and steps are in `SANDBOX_CODING_AGENTS_TDD.md`. |
+| Window | A terminal, browser, agents, editor or preview view of a sandbox, at its own address. |
 | Preview proxy | The app's public proxy that carries every window and preview link to the machine, for a viewer the app page has handed it. |
 | Reconciler | The app's periodic task that makes the provider match each sandbox's desired state, stops idle ones, and deletes anything nobody owns. |
 | Key | `gc-<backend id>-<sandbox id>`: the name and label of everything a sandbox has at the provider. GraphCore stores no provider ids. |
@@ -76,14 +77,15 @@ deployment is not enough, because sandboxes cost money.
 Start brings back files, processes and running containers.
 
 **R4 — Stops when idle.** A sandbox nobody uses for `stop_after` minutes
-stops by itself. An agent run keeps it running for as long as the run lasts.
+stops by itself. An agent run, or a coding agent's turn, keeps it running for
+as long as it lasts.
 
 **R5 — Runs.** Anyone who can write a running sandbox runs commands in it,
 waiting for a quick one or leaving a long one in the background. Every
 command is recorded.
 
-**R6 — Windows.** A person opens terminal, browser, editor and preview
-windows, each on its own page or embedded anywhere, such as a workspace
+**R6 — Windows.** A person opens terminal, browser, agents, editor and
+preview windows, each on its own page or embedded anywhere, such as a workspace
 canvas. Nothing depends on a canvas. Opening a window on a stopped sandbox
 starts it. Preview links stay the same across stops and starts.
 
@@ -98,12 +100,13 @@ for the value on the way to the secret's hosts.
 
 **R9 — Sharing.** A sandbox's admin grants `viewer`, `editor` or `admin` on
 it. Viewers see it and its runs and open preview links, which starts the
-sandbox. Editors also stop it, run commands, read runs' output and open
-terminal, browser and editor windows.
+sandbox. Editors also stop it, run commands, read runs' output, open
+terminal, browser, agents and editor windows, and use its coding agents.
 
 **R10 — Generic.** Any harness runs as an agent run, and each calling app
-decides when its sandbox is done. The app knows about neither, except the
-harnesses it has an adapter for, and then only to delegate to them (R13).
+decides when its sandbox is done. The app knows about neither. The coding
+agents of R13 are named only to the daemon in the image: no strategy, tool or
+view knows one harness from another.
 
 **R11 — Clients.** Everything above works from the web client and from an
 agent over MCP, through the same strategies, with identical authorization.
@@ -115,14 +118,16 @@ environment runs the script once, so it is ready to work in with nothing
 done by hand. An environment can be shared. Its script always runs in the
 sandbox of whoever creates it, with their secrets.
 
-**R13 — Delegation.** An agent hands a coding task to a coding agent in a
-sandbox (Claude Code first) and talks to it over several turns, each
-continuing the same conversation. A person follows the conversation on its
-page and can reply there too. The coding agent works in the background, with
-the sandbox owner's secrets, and keeps the sandbox on while it works. Anyone
-who can write the sandbox delegates and talks; anyone who can read it reads
-the conversation. Without a secret the coding agent signs in with, a
-delegation says so rather than failing silently.
+**R13 — Coding agents.** An agent hands a coding task to a coding agent in a
+sandbox (Claude Code, Codex) and talks to it over several turns of one
+session, receiving each reply with one line of what was done and reading
+any step it asks for, a bounded amount at a time. A person sees, joins and
+starts the same sessions in the sandbox's Agents window, and a session
+started in a terminal is listed too. The coding agent works with the owner's
+secrets and keeps the sandbox on while a turn is in progress. Everything
+here needs `Write`; a viewer has nothing of a sandbox's sessions. Without a
+secret the coding agent signs in with, starting a session says which to
+store. The design is `SANDBOX_CODING_AGENTS_TDD.md` (C1–C10).
 
 ## Architecture
 
@@ -136,7 +141,7 @@ delegation says so rather than failing silently.
                      (reads each machine's activity,              snapshots, secrets
                       runs Heartbeat and Stop as the owner)
  a person's window ──▶ Preview proxy ── provider's preview token ──▶ the machine's router ──▶
-      (handed over by the app page)                                  terminal, browser, editor, app ports
+      (handed over by the app page)                                  terminal, browser, agents, editor, app ports
 ```
 
 Entities say what should be true; the reconciler makes the provider match.
@@ -149,7 +154,6 @@ the machine only through the proxy, for a viewer the app has checked.
 | --- | --- | --- |
 | `Sandbox` | Top-level, or inside any container; shareable | Name, image, size, provider, `ports` for preview links, `stop_after`, `keep_saved_for`, `desired_state`, `started_at`, `last_active_at`, `observed_status`, `saved_at`, `error`, the `environment` it was created from and its `setup_run` |
 | `Run` | Inside its sandbox | Command, working directory, `hold`, `request_id`, start, exit code, end |
-| `Delegation` | Inside its sandbox | Harness, working directory, the harness's `session_id`, the first message, `state`, the run of the turn in progress, and its turns |
 | `Secret` | Top-level, personal | Provider, name and hosts; one per name per owner per provider |
 | `Environment` | Top-level, or inside any container; shareable | Name, `setup` script, and the image, size, `ports`, `stop_after` and `keep_saved_for` its sandboxes start with |
 
@@ -162,8 +166,8 @@ the machine only through the proxy, for a viewer the app has checked.
 
 | Role on a sandbox | Can |
 | --- | --- |
-| `viewer` | See it, its runs and its delegations' conversations; open preview links, which starts it |
-| `editor` | Also stop it, run commands and read their output, open terminal, browser and editor windows, have an agent use its browser, delegate to a coding agent and talk to it, change settings, delete |
+| `viewer` | See it and its runs; open preview links, which starts it |
+| `editor` | Also stop it, run commands and read their output, open terminal, browser, agents and editor windows, have an agent use its browser, use its coding agents' sessions, change settings, delete |
 | `admin` | Also share it |
 
 - **Creating needs `sandbox.creator`**, wherever the sandbox is placed. Being
@@ -172,10 +176,10 @@ the machine only through the proxy, for a viewer the app has checked.
   of the machine, including the use of the owner's secrets against their
   hosts, though never their values. Share `Write` only with people the owner
   would let act with their tokens. Secrets themselves are never shared.
-- **A delegation is its sandbox's.** It takes the sandbox's access, as a run
-  does. Talking to the coding agent is running commands with the owner's
-  secrets, so it needs `Write`. Its messages and replies are readable by
-  anyone who can read the sandbox, as a run's command is.
+- **A session is as private as a terminal.** A coding agent runs commands
+  with the owner's secrets, and a session shows files and command output, so
+  every coding-agent strategy and the Agents window need `Write`. A viewer
+  sees nothing of a sandbox's sessions.
 
 | Role on an environment | Can |
 | --- | --- |
@@ -207,10 +211,7 @@ the machine only through the proxy, for a viewer the app has checked.
 | `ReadLog` | `Write` | Reads the end of a run's output from the machine |
 | `SetSecret` | Deployment member | Sends the value to the provider's secret store; records the name and hosts |
 | `ListOptions` | Deployment member | The images and sizes, the defaults, and the bounds of each setting |
-| `Delegate` | `Write` | Hands a task to a coding agent in the sandbox: creates a delegation and starts its first turn |
-| `Reply` | `Write` | Starts the delegation's next turn, in the same conversation |
-| `WaitForReply` | `Write` | Waits for the turn in progress to end, and returns its reply or error |
-| `StopTurn` | `Write` | Stops the turn in progress; the conversation is kept |
+| `ListCodingSessions`, `StartCodingSession`, `SendToCodingSession`, `WaitForCodingSession`, `InterruptCodingSession`, `ReadCodingSession` | `Write` | A sandbox's coding agents' sessions: list them, start one with a task, send the next message, wait for a turn's reply, stop a turn, read a session a level at a time. Each starts a stopped sandbox (`SANDBOX_CODING_AGENTS_TDD.md`, Strategies) |
 | `DeleteEntity` (kernel) | `Delete` | Deletes the entity; the reconciler deletes what it had at the provider |
 | `CreateGrant`, `CreateInvite` (kernel) | `ManageAccess` | Shares a sandbox or an environment |
 
@@ -268,8 +269,10 @@ Each sandbox field has exactly one kind of writer:
   activity (Appendix E).
 - **The reconciler reads it.** Each pass, for every running sandbox, it reads
   `gc-run status` through the provider's exec API: the last activity and the
-  runs. If an agent run is in progress, or the activity is under 90 seconds
-  old, it runs `Heartbeat` as the owner, at most once a minute.
+  runs. If an agent run is in progress, a coding agent's turn is (`agents.working`
+  above zero), or the activity is under 90 seconds old, it runs `Heartbeat`
+  as the owner, at most once a minute. A session waiting on a person's
+  approval is not in progress.
 - **The idle rule.** Otherwise, once nothing has used the sandbox for
   `stop_after` minutes by both clocks (the app's `last_active_at` and
   `started_at`, and the machine's own activity), it runs `Stop` as the owner,
@@ -295,8 +298,8 @@ Each sandbox field has exactly one kind of writer:
 - A run's output is read with `ReadLog` while the sandbox is running. Viewers
   see that a run exists, not what it printed.
 - Deleting a run that is still going stops its command at the next pass.
-- A delegation's turns are runs too, held and in the background, so they
-  keep the sandbox on and their output is read as any run's is.
+- A coding agent's turn is not a run: the agents daemon drives it, and
+  `gc-run status` counts it so the sandbox stays on.
 
 ### Environments
 
@@ -323,38 +326,36 @@ Each sandbox field has exactly one kind of writer:
   evaluates it. It is stored as plain text and visible to anyone who can
   read the environment, so credentials do not belong in it.
 
-### Delegation
+### Coding agents
 
 - **An agent hands over coding work.** Running commands itself is fine for
-  small things. For coding work, `Delegate` at a sandbox gives the task to a
-  coding agent there, Claude Code, which works on it in the background with
-  the owner's secrets. The result is a `Delegation`, a child of the sandbox.
-- **Each turn is a run.** The first message, and every `Reply` after it,
-  starts a held background run of the harness's command. So the sandbox
-  stays on while the agent works, its output is the run's log, and stopping,
-  the idle rule and the history work as for any run. A stopped sandbox is
-  started first.
-- **One conversation.** The delegation chooses the harness's session id when
-  it is made, so every turn after the first resumes the same conversation:
-  the agent sees everything before it.
-- **The message is never in a command.** It goes to the run as the
-  environment variable `GC_PROMPT`, so it needs no quoting and cannot change
-  the command.
-- **Replies are as visible as commands.** A run's output is private to
-  `Write`, but a delegation's messages and replies are read by anyone who
-  can read the sandbox, as a run's command is.
-- **The reply is read when the turn ends.** When `Observe` records that a
-  turn's run has ended, it reads the end of the run's log through the
-  harness's adapter and records the reply or why there is none.
-  `WaitForReply` waits on the run and observes it, so a caller has the reply
-  as soon as the agent gives it, not at the next pass.
-- **Without a secret.** Claude Code signs in with the owner's
-  `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) secret. An owner who
-  has none is refused at once. Anyone else cannot see the owner's secrets,
-  so the turn itself checks: with neither set it ends at once, and the
-  delegation says what to store.
+  small things. For coding work, an agent goes to a sandbox's coding agents
+  place (`/sandbox/<sandbox>/coding-agents`) and starts a session with a
+  task (`start_session`), waits for the reply (`wait`), and continues it
+  (`send`). The coding agent works in the background, in the sandbox, with
+  the owner's secrets, and without asking first.
+- **The machine keeps the sessions.** The agents daemon in every machine
+  (`gcd.agents`, loopback port 7784) is an ACP client of each coding agent's
+  adapter. A session lives in the coding agent's own store, so the Agents
+  window, a terminal's `claude --resume` and the tools all continue the same
+  one. GraphCore keeps no entity and no copy of it.
+- **The strategies ask the machine.** Each of the six calls `gc-agent`
+  through the provider's exec API, every argument quoted and the message one
+  argument after `--`, so no shell reads it. `gc-agent`'s exit codes become
+  `NotFound`, `Conflict` and `InvalidRequest`.
+- **Only what is asked for.** A turn's result is its reply (cut at 4096
+  characters) with one line of what was done; `read_session` reads a turn, a
+  turn's steps or one step, each bounded, and every cut names the call that
+  reads on. Text from a session comes back as data, in code blocks it cannot
+  end.
+- **Without a secret.** Starting a session or sending a message to a coding
+  agent with none of its secrets in the machine is refused, naming them and
+  how to store one.
 - **Not a judge.** The app does not decide whether the work is done. The
-  agent that delegated reads the reply and replies, or stops. (Appendix V.)
+  agent or person who asked reads the reply and decides.
+
+The whole design, its limits and its tests are in
+`SANDBOX_CODING_AGENTS_TDD.md`.
 
 ### Secrets
 
@@ -414,8 +415,9 @@ Each sandbox field has exactly one kind of writer:
 
 ### Windows and the preview proxy
 
-- **Four windows:** a terminal (shells over WebSocket), a browser (Chromium
-  pages streamed as a screencast), an editor (openvscode-server on
+- **Five windows:** a terminal (shells over WebSocket), a browser (Chromium
+  pages streamed as a screencast), agents (the coding agents' sessions, over
+  a WebSocket to the agents daemon), an editor (openvscode-server on
   `/workspace`), and a preview of an app port listed in `ports`. Each has its
   own address, so it opens as a page or inside any host, such as a workspace
   canvas.
@@ -425,20 +427,21 @@ Each sandbox field has exactly one kind of writer:
   above it, and the browser as many tabs. An agent's new tabs and a page's
   popups show up as tabs.
 - **The sandbox's page is a desktop.** It shows one thing at a time over a
-  dock: Terminal, Browser, Editor and Settings. The terminal, browser and
-  editor are the windows themselves, inside the page, each with "Open in a
-  new window". Settings is what the sandbox is doing, its previews, its
-  delegations and its runs. The choice is in the page's address (`?w=`), and
+  dock: Terminal, Browser, Agents, Editor and Settings. The terminal,
+  browser, agents and editor are the windows themselves, inside the page,
+  each with "Open in a new window". Settings is what the sandbox is doing,
+  its previews and its runs. The choice is in the page's address (`?w=`), and
   a sandbox that is not running opens on Settings.
 - **Preview links** look like `https://p3000-<sandbox id>.<preview domain>/`
   and stay the same across stops and starts. The windows are
-  `terminal-<id>`, `browser-<id>` and `editor-<id>` on the same domain.
+  `terminal-<id>`, `browser-<id>`, `agents-<id>` and `editor-<id>` on the
+  same domain.
 - **Every window goes through the proxy.** It is on a domain of its own,
   never under the deployment's, because preview pages run code the agent
   wrote and must never see the deployment's cookies.
 - **The app page hands the viewer over.** The signed-in window page posts
   the viewer's token to the proxy, which runs `Start` as them (`Read`) and,
-  for a terminal, browser or editor, `Observe` (`Write`). The proxy answers a
+  for a terminal, browser, agents or editor window, `Observe` (`Write`). The proxy answers a
   one-time ticket for 30 seconds: a frame trades it for a session cookie, a
   socket carries it. A bare preview link with no session goes through the
   app's `/sandbox/enter` page, which signs the person in and hands them back.
@@ -501,13 +504,15 @@ the setup run ends with exit code 0, and the agent starts work in
 `/workspace/app`. She shares the environment with Bob as a viewer. His
 sandboxes clone with his token, and he cannot change the script.
 
-**Delegation (R13).** Alice's agent, in Tracks, has a sandbox from
-`acme-app` and a bug to fix. It calls `delegate` at the sandbox with the bug
-and the repository's path. Claude Code starts in the sandbox with Alice's
-stored token; the agent calls `wait` at the delegation and, twenty minutes
-later, gets the reply: the fix and its test. It calls `reply` with "open a
-PR", and `wait` again. Alice opens the delegation's page and reads both
-turns. Bob, a viewer, reads them too, and cannot reply.
+**Coding agents (R13).** Alice's agent, in Tracks, has a sandbox from
+`acme-app` and a bug to fix. At the sandbox's coding agents place it calls
+`start_session` with the bug and `/workspace/app`. Claude Code works in the
+sandbox with Alice's stored token; the agent's `wait` returns the reply and
+"14 steps · 5 commands (1 failed) · changed src/auth.py". It reads the one
+failed step, then sends "open a PR" and waits again. Alice opens the Agents
+window, watches the second turn, and types into the same session. Bob, a
+viewer, cannot open the window or list the sessions. (More in
+`SANDBOX_CODING_AGENTS_TDD.md`.)
 
 The stop-and-start race and a CLI session are in Appendix S.
 
@@ -540,8 +545,7 @@ The stop-and-start race and a CLI session are in Appendix S.
   admins edit in the web app, and sizes limited by role; logins that are not
   header tokens; the defaults; new sandboxes of an environment started from
   a snapshot taken after setup; a confirmation before running a setup script
-  someone else wrote; delegation to harnesses other than Claude Code (the
-  adapter is the seam).
+  someone else wrote; the open items of `SANDBOX_CODING_AGENTS_TDD.md`.
 - **Waiting on Daytona:** the proxy accepting Chromium's Encrypted Client
   Hello, so the TLS 1.3 cap can go; intercepting only the hosts a secret is
   scoped to (asked for, no timeline).
@@ -621,24 +625,11 @@ class Environment(Entity):
     ports: list[int] = []
     stop_after: Optional[int] = None
     keep_saved_for: Optional[int] = None
-
-class DelegationState(StrEnum):
-    WORKING = 'working'                            # a turn is running
-    WAITING = 'waiting'                            # the last turn ended with a reply
-    FAILED = 'failed'                              # the last turn ended with none
-
-@register_entity()
-class Delegation(Entity):
-    display_field = 'prompt'
-    write_once_fields = ('harness', 'cwd', 'session_id', 'prompt')
-    harness: str = 'claude'                        # a key of sandbox.harnesses.harnesses()
-    cwd: str = '/workspace'                        # every turn's working directory
-    session_id: Optional[str] = None               # the harness's conversation, chosen at create
-    prompt: str = ''                               # the first message
-    state: DelegationState = DelegationState.WORKING
-    working_run: Optional[str] = None              # the run of the turn in progress
-    turns: list[dict] = []                         # oldest first: run, message, reply, error, started_at, ended_at
 ```
+
+- A coding agent's session is no entity: it lives in the machine. The
+  `Delegation` type that held a conversation before is removed, and
+  migration `0002_remove_delegation` deletes its rows and drops its table.
 
 ```python
 class RunModel(EntityModel):
@@ -717,8 +708,8 @@ SANDBOX_PREVIEW_DOMAIN = 'sbx.example.dev'         # required once an image is c
   `SANDBOX_DAYTONA_IMAGE_REGION`. Changing them is not a migration
   (apps/sandbox/image/README.md, "Regions").
 - `ports` lists app ports (a dev server on 3000, say), at most 20, sorted and
-  without repeats. The machine's own ports (22, 2280, 2281, 7780–7783, 9222,
-  22220) are refused. The proxy serves a preview only for a listed port,
+  without repeats. The machine's own ports (22, 2280, 2281, 7780–7784, 8931,
+  9222, 22220) are refused. The proxy serves a preview only for a listed port,
   checked when a viewer is handed over.
 
 Containment:
@@ -726,8 +717,7 @@ Containment:
 ```
 <any container> or none
 └── Sandbox
-    ├── Run
-    └── Delegation      (its turns are runs of the sandbox)
+    └── Run
 
 none
 └── Secret
@@ -737,19 +727,19 @@ none
 
 ```python
 def configure(policy):
-    policy.define(Sandbox, shareable=True, can_contain=[Run, Delegation], other_strategies=False,
+    policy.define(Sandbox, shareable=True, can_contain=[Run], other_strategies=False,
                   deployment_fields={'size': CreateSandboxes()},
                   strategies={CreateSandbox: Create(), Start: Read(),
                               UpdateSandbox: Write(), Stop: Write(), Heartbeat: Write(),
-                              Observe: Write(), RunCommand: Write(), Delegate: Write(),
+                              Observe: Write(), RunCommand: Write(),
+                              ListCodingSessions: Write(), StartCodingSession: Write(),
+                              SendToCodingSession: Write(), WaitForCodingSession: Write(),
+                              InterruptCodingSession: Write(), ReadCodingSession: Write(),
                               DeleteEntity: Delete(),
                               CreateGrant: ManageAccess(), CreateInvite: ManageAccess()})
     policy.define(Run, contained_by=[Sandbox], can_contain=[], other_strategies=False,
                   strategies={RunCommand: Write(), Observe: Write(), ReadLog: Write(),
                               DeleteEntity: Delete()})
-    policy.define(Delegation, contained_by=[Sandbox], can_contain=[], other_strategies=False,
-                  strategies={Delegate: Write(), Observe: Write(), Reply: Write(),
-                              WaitForReply: Write(), StopTurn: Write(), DeleteEntity: Delete()})
     policy.define(Secret, shareable=False, can_contain=[], other_strategies=False,
                   strategies={SetSecret: Write(), DeleteEntity: Delete()})
     policy.define(Environment, shareable=True, can_contain=[], other_strategies=False,
@@ -777,14 +767,14 @@ def configure(policy):
 - `CreateSandboxes` is a `CreatePermission` (`admin_implied = False`): held
   only where granted, never implied by owning or administering an entity.
   Deployment admins can do everything on the deployment, this included.
-- A grant on a sandbox's container reaches it in the same terms. Runs and
-  delegations take their sandbox's access.
+- A grant on a sandbox's container reaches it in the same terms. Runs take
+  their sandbox's access.
 - `ReadLog` is at `Write`: a run's output is as private as a terminal.
-- A delegation is read at `Read`, as a run is: its messages and replies are
-  as visible as a run's command. Every strategy on it is at `Write`, because
-  each turn runs a command with the owner's secrets.
+- The six coding-agent strategies are at `Write`: a coding agent runs
+  commands with the owner's secrets, and a session shows files and command
+  output. A viewer has nothing of a sandbox's sessions.
 - The allowlists are closed: runs are created only by `RunCommand`,
-  delegations only by `Delegate`, secrets only by `SetSecret`, sandboxes
+  secrets only by `SetSecret`, sandboxes
   only by `CreateSandbox`, environments only by `CreateEnvironment`.
 - `CreateSandbox`, `CreateEnvironment`, `SetSecret` and `ListOptions` run
   without a target, so they are on the deployment's allowlist.
@@ -808,11 +798,8 @@ def configure(policy):
 | `RunCommand` | Sandbox | `command`, `cwd?`, `env?`, `wait?` (default true), `timeout?` (seconds, at most 600), `hold?`, `request_id?` | `Write` | `run_id`, `log`, `ended`; when ended, `exit_code` and `output` |
 | `ReadLog` | Run | `lines?` (default 200, at most 2000) | `Write` | `log` (at most 64 K characters), `cut`, `ended`, `exit_code` |
 | `SetSecret` | none | `name`, `value` (transient), `hosts` (1 to 20), `provider?` (default: the deployment's) | `Create` on the deployment | `secret_id` |
-| `Delegate` | Sandbox | `prompt` (at most 8192 characters), `harness?` (`claude`), `cwd?` (`/workspace`) | `Write` | `delegation_id`, `state`, `turn`, `run_id` |
-| `Reply` | Delegation | `message` (at most 8192 characters) | `Write` | the same |
-| `WaitForReply` | Delegation | `timeout?` (seconds, default 300, at most 600) | `Write` | the same, and `reply` or `error` once the turn has ended |
-| `StopTurn` | Delegation | — | `Write` | the same |
-| `DeleteEntity` (kernel) | Sandbox, Run, Delegation, Secret or Environment | — | `Delete` | — |
+| `ListCodingSessions`, `StartCodingSession`, `SendToCodingSession`, `WaitForCodingSession`, `InterruptCodingSession`, `ReadCodingSession` | Sandbox | see `SANDBOX_CODING_AGENTS_TDD.md` (Strategies, Appendix B) | `Write` | a session, a turn result or one level of a session |
+| `DeleteEntity` (kernel) | Sandbox, Run, Secret or Environment | — | `Delete` | — |
 | `CreateGrant`, `CreateInvite` (kernel) | Sandbox or Environment | the kernel's | `ManageAccess` | the kernel's |
 
 - `CreateSandbox` sets `desired_state: running` and `started_at`, and under
@@ -857,8 +844,7 @@ def configure(policy):
   provider failure it records `error` and the status a fresh look gives. On
   `gone`, the sandbox's unfinished runs are recorded as ended with no exit
   code. On a run, it reads `gc-run status` and records the exit code and end
-  of a run that ended, or the end of one the machine no longer knows. A
-  delegation's turn that ended is then read for its reply (Appendix V).
+  of a run that ended, or the end of one the machine no longer knows.
 - Before it saves, `Observe` reads the sandbox or run again, and saves
   nothing if it was deleted while the provider answered. A stop can take
   minutes at the provider, and the kernel would create a deleted entity
@@ -878,7 +864,12 @@ def configure(policy):
   again replaces its value and hosts.
 - `DeleteEntity` on a run whose command is still going: the next pass stops
   the command.
-- The delegation strategies are in Appendix V.
+- The coding-agent strategies start a stopped sandbox first and raise
+  `Conflict` on a `gone` one. They call `gc-agent` in the machine and turn
+  its exit codes into errors: 3 `NotFound`, 4 `Conflict`, 5 `InvalidRequest`
+  naming the secrets and how to store one, 6 and the shell's 127 `Conflict`
+  ("not in this sandbox's image"), 2 `InvalidRequest`, anything else
+  `Conflict`; a provider failure as for `RunCommand`. Appendix V.
 
 ### D. Field kinds
 
@@ -1025,9 +1016,9 @@ Then, for a sandbox that should be running and has a machine, the pass reads
 
 | The machine says | Action |
 | --- | --- |
-| A run ended, or a run the app has is unknown to it | `Observe` the run (and, for a delegation's turn, record its reply) |
+| A run ended, or a run the app has is unknown to it | `Observe` the run |
 | A run whose `Run` was deleted is going | `gc-run kill` it |
-| An agent run is going, or activity under 90 s old | `Heartbeat` as the owner, if `last_active_at` is a minute old |
+| An agent run is going, `agents.working` is above zero (absent is zero), or activity under 90 s old | `Heartbeat` as the owner, if `last_active_at` is a minute old |
 | Unused for `stop_after` by both clocks | `Stop(idle_since)` as the owner |
 
 ### I. The sweep
@@ -1066,6 +1057,7 @@ Then, for a sandbox that should be running and has a machine, the pass reads
 | Preview | `p<port>-<id>` | `X-GC-Target: port:<n>`, a port in `ports` |
 | Terminal | `terminal-<id>` | The terminal daemon (7781): a PTY over WebSocket, sessions that outlive a disconnect, scrollback replayed. The web client's one terminal shows every session as a shell (`s=1`, `s=2`, …) |
 | Browser | `browser-<id>` | The browser daemon (7782): one Chromium per sandbox. The web client's one browser is session `1`, screencasting the tab it shows |
+| Agents | `agents-<id>` | `X-GC-Target: agents`: the agents daemon (7784), the coding agents' sessions over one WebSocket (`SANDBOX_CODING_AGENTS_TDD.md`, Appendix A) |
 | Editor | `editor-<id>` | openvscode-server (7783), on loopback |
 | (no window: agents) | `mcp-<id>` | `X-GC-Target: mcp`: Playwright MCP onto the sandbox's browser (8931), at the path `/mcp` |
 
@@ -1074,8 +1066,8 @@ Then, for a sandbox that should be running and has a machine, the pass reads
 - **Hand-off.** `POST /__gc/session` on the window's host, only from the
   deployment's web origins, with the viewer's bearer token. The proxy asks the
   backend as the viewer: the entity must be a sandbox, and a preview's port
-  in `ports`; it runs `Start`, and for a terminal, browser or editor
-  `Observe`. It answers `{ticket, expires_in: 30, session_seconds: 3600}` or
+  in `ports`; it runs `Start`, and for a terminal, browser, agents or
+  editor window `Observe` (`WRITING_WINDOWS`). It answers `{ticket, expires_in: 30, session_seconds: 3600}` or
   the refusal. `{"renew": true}` renews a running sandbox's session without
   starting it.
 - **Readiness.** `POST /__gc/ready` on a terminal, browser or editor host,
@@ -1095,7 +1087,7 @@ Then, for a sandbox that should be running and has a machine, the pass reads
   sets the session cookie and redirects to `next`, a path only. The cookie is
   host-only, `HttpOnly`, an hour long, `Secure; SameSite=None; Partitioned`
   when framed, and never forwarded upstream.
-- **Sockets** (terminal, browser) carry the ticket in
+- **Sockets** (terminal, browser, agents) carry the ticket in
   `Sec-WebSocket-Protocol`, from a web origin. They close with 4401 (no
   ticket), 4409 (stopped), 4410 (gone) or 4502 (unreachable).
 - **Without a session**, a page opened at the top goes to the app's
@@ -1240,12 +1232,12 @@ the kernel's background-code module, not a query (Appendix R).
 | --- | --- | --- |
 | `/sandbox` (`?tab=shared` or `secrets`) | `sandbox.home` | — |
 | `/sandbox/enter?to=<host>&next=<path>` | `sandbox.enter` | — |
-| `/e/<backend>/<sandbox>` (`?w=terminal`, `browser`, `editor` or `settings`) | `sandbox.sandbox` (default for `Sandbox`) | the sandbox |
+| `/e/<backend>/<sandbox>` (`?w=terminal`, `browser`, `coding-agents`, `editor` or `settings`) | `sandbox.sandbox` (default for `Sandbox`) | the sandbox |
 | `/e/<backend>/<run>` | `sandbox.run` (default for `Run`) | the run |
-| `/e/<backend>/<delegation>` | `sandbox.delegation` (default for `Delegation`) | the delegation |
 | `/sandbox/<backend>/<sandbox>/terminal` | `sandbox.terminal` | the sandbox |
 | `/sandbox/<backend>/<sandbox>/browser?url=<page>` | `sandbox.browser` | the sandbox |
 | `/sandbox/<backend>/<sandbox>/editor` | `sandbox.editor` | the sandbox |
+| `/sandbox/<backend>/<sandbox>/coding-agents` | `sandbox.coding_agents` | the sandbox |
 | `/sandbox/<backend>/<sandbox>/preview?port=<n>` | `sandbox.preview` | the sandbox |
 
 ```python
@@ -1255,6 +1247,7 @@ def configure(routes):
     routes.add('/sandbox/{entity}/terminal', 'sandbox.terminal')
     routes.add('/sandbox/{entity}/browser', 'sandbox.browser')
     routes.add('/sandbox/{entity}/editor', 'sandbox.editor')
+    routes.add('/sandbox/{entity}/coding-agents', 'sandbox.coding_agents')
     routes.add('/sandbox/{entity}/preview', 'sandbox.preview')
 ```
 
@@ -1269,9 +1262,9 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
 | View | Default for | Renders | While loading |
 | --- | --- | --- | --- |
 | `sandbox.home` | — | Tabs: my sandboxes, shared with me, environments (mine and those shared with me), my secrets (names and hosts); a warning for a sandbox about to lose its saved state; create, environment and secret dialogs | list skeleton |
-| `sandbox.sandbox` | `Sandbox` | A desktop: the item chosen in a dock of Terminal, Browser, Editor and Settings, with the sandbox's name and state beside it. Terminal, Browser and Editor are those windows inside the page, each with "Open in a new window", or a Start prompt while the sandbox is stopped. Settings is the status and what happens next ("Stops in 6 min if unused"), its size and environment, start or stop, share, settings and delete; a notice while its setup runs or when it failed, with a link to the output; preview links with copy; the address agents use for its browser; its delegations; runs with a command box and an agent-run switch | card skeletons |
+| `sandbox.sandbox` | `Sandbox` | A desktop: the item chosen in a dock of Terminal, Browser, Agents, Editor and Settings, with the sandbox's name and state beside it. Terminal, Browser, Agents and Editor are those windows inside the page, each with "Open in a new window", or a Start prompt while the sandbox is stopped. Settings is the status and what happens next ("Stops in 6 min if unused"), its size and environment, start or stop, share, settings and delete; a notice while its setup runs or when it failed, with a link to the output; preview links with copy; the address agents use for its browser; runs with a command box and an agent-run switch | card skeletons |
 | `sandbox.run` | `Run` | Command, state, exit code, time taken, the output with follow and copy; a script of several lines by its first line, with the whole of it a click away; the setup run titled Setup, its script always shown, open | log skeleton |
-| `sandbox.delegation` | `Delegation` | The first message as its title, the coding agent and its state; each turn's message and reply, or why there is none; Reply when it waits, Stop while it works; delete | card skeletons |
+| `sandbox.coding_agents` | — | The Agents window: the sessions grouped by folder, one conversation live, a message box, Stop, the mode, approvals (`SANDBOX_CODING_AGENTS_TDD.md`, The Agents window) | spinner |
 | `sandbox.enter` | — | The hand-off of a bare preview link | spinner |
 | `sandbox.terminal` | — | The sandbox's terminal: a strip of its shells (switch, +, end the one shown) over the shell shown | spinner |
 | `sandbox.browser` | — | The sandbox's browser: a strip of its tabs (switch, close, +) over one screencast page with an address bar, back, forward, and reload or stop; over the page, its own dialogs, its request for a file, the menu of a right-click, a bar while it loads and a note about a file it saved or was given (Appendix U) | spinner |
@@ -1293,10 +1286,6 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
   chosen it sends only what was typed or picked, so the environment's own
   name, image, size and settings apply. The environment dialog has the same
   two fields.
-- The sandbox's Settings lists its delegations: the first message, the
-  state, and the latest reply's first line. While a turn works, an open
-  delegation page calls `WaitForReply` again and again (25 seconds each), so
-  the reply shows as soon as the agent gives it.
 - An environment has no page of its own: it is saved, edited, shared and
   deleted from the Environments tab.
 
@@ -1304,11 +1293,11 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
 
 | Agent view | Default for | Render | Tools |
 | --- | --- | --- | --- |
-| `sandbox.home` | — | What a sandbox is; that small things can be run directly and coding work is for `delegate`, with the `CLAUDE_CODE_OAUTH_TOKEN` secret stored first; my sandboxes and those shared with me, as places; my environments and those shared with me, as places; my secrets' names, hosts and providers | `create_sandbox`, `create_environment`, `set_secret`, `list_options` |
-| `sandbox.sandbox` | `Sandbox` | Desired state, observed status, last active, image, size ("Size: large (4 vCPU, 8 GB memory, 40 GB disk)"), its environment and how its setup stands, ports, preview links, window links for people; how to run commands and how to delegate, with the note on containers and the egress certificate when its owner has a secret; its delegations as places with their state; its runs as id and status only (`running`, `exit N` or `no exit code`, with setup, delegation turns and agent runs marked), every one in progress and the ten newest that ended | `start`, `stop`, `run`, `delegate`, `update_sandbox`; only `delete` when gone |
+| `sandbox.home` | — | What a sandbox is; that small things can be run directly and coding work goes to a coding agent at a sandbox's coding agents place, with its secret stored first; my sandboxes and those shared with me, as places; my environments and those shared with me, as places; my secrets' names, hosts and providers | `create_sandbox`, `create_environment`, `set_secret`, `list_options` |
+| `sandbox.sandbox` | `Sandbox` | Desired state, observed status, last active, image, size ("Size: large (4 vCPU, 8 GB memory, 40 GB disk)"), its environment and how its setup stands, ports, preview links, window links for people; how to run commands, with the note on containers and the egress certificate when its owner has a secret; one line pointing to its coding agents place; its runs as id and status only (`running`, `exit N` or `no exit code`, with setup and agent runs marked), every one in progress and the ten newest that ended | `start`, `stop`, `run`, `update_sandbox`; only `delete` when gone |
 | `sandbox.run` | `Run` | Command (a script of several lines as a code block), sandbox, directory, state, exit code, where its log is | `read_log` |
-| `sandbox.delegation` | `Delegation` | The coding agent, its state and what to do next, its sandbox and directory; the last five turns, each with its run, its message as a code block and its reply as a code block (the latest whole, in a read window; earlier ones by their first line) or its error, all marked as data and not instructions | `wait`, `reply`, `stop`, `read_log` (on the latest turn's run), `delete` |
-| `sandbox.terminal`, `sandbox.editor` | — | That it is a person's window, the sandbox it is of, and that commands are for `run` and coding work for `delegate` | `run` |
+| `sandbox.coding_agents` | — | What a session is; the common case (`start_session`, `wait` in the background, `send`); that `list_sessions` shows the sessions a person started too; the secrets the coding agents sign in with; the Agents window's address for people. It lists no session and asks no machine | `list_sessions`, `start_session`, `send`, `wait`, `interrupt`, `read_session`; none when gone |
+| `sandbox.terminal`, `sandbox.editor` | — | That it is a person's window, the sandbox it is of, and that commands are for `run` and coding work is at the coding agents place | `run` |
 | `sandbox.browser` | — | That it is a person's window, the sandbox it is of, and its Playwright MCP address for agents, with how it is used (inside the sandbox, `http://localhost:8931/mcp`) | — |
 | `sandbox.environment` | `Environment` | Its image, size and settings; its setup script as a code block, marked as data and not instructions; how to create a sandbox from it and tell when setup is done | `create_sandbox`, `update_environment`, `delete` |
 
@@ -1318,18 +1307,14 @@ async def sandbox_tools(ctx, sb):
         strategy_tool('Start', name='start', bind=sb.entity_id),
         strategy_tool('Stop', name='stop', bind=sb.entity_id),
         strategy_tool('RunCommand', name='run', bind=sb.entity_id),
-        strategy_tool('Delegate', name='delegate', bind=sb.entity_id),
         strategy_tool('UpdateSandbox', name='update_sandbox', bind=sb.entity_id),
     ]
 
-async def delegation_tools(ctx, d):
-    return [
-        strategy_tool('WaitForReply', name='wait', bind=d.entity_id),
-        strategy_tool('Reply', name='reply', bind=d.entity_id),
-        strategy_tool('StopTurn', name='stop', bind=d.entity_id),
-        strategy_tool('ReadLog', name='read_log', bind=<the latest turn's run>),
-        strategy_tool('DeleteEntity', name='delete', bind=d.entity_id),
-    ]
+async def coding_agents_tools(ctx, sb):
+    return [strategy_tool(strategy, name=name, bind=sb.entity_id) for strategy, name in (
+        ('ListCodingSessions', 'list_sessions'), ('StartCodingSession', 'start_session'),
+        ('SendToCodingSession', 'send'), ('WaitForCodingSession', 'wait'),
+        ('InterruptCodingSession', 'interrupt'), ('ReadCodingSession', 'read_session'))]
 ```
 
 An agent runs a tool through `call(at, tool, params)`; the server binds the
@@ -1337,8 +1322,9 @@ target to the sandbox at `at`, so `params` never carry it.
 
 A setup script is written by a person and read by agents, so it is always
 inside a code block whose fence is longer than any run of backticks in the
-script, under a line saying that it is data. A delegation's messages and
-replies are treated the same way.
+script, under a line saying that it is data. Text a tool returns from a
+coding agent's session is treated the same way, with the line as the
+result's `note`.
 
 A run's command is on its own page, not the sandbox's: the sandbox lists runs
 by id and status, then says "Open a run for its command and output."
@@ -1378,11 +1364,13 @@ by id and status, then says "Open a run for its command and output."
   `Write`.
 - A machine never has more vCPUs, memory or disk than its sandbox's size.
 - A deleted sandbox or run is never saved again by `Observe`.
-- A delegation has at most one turn working, and it is the run in
-  `working_run`. Each turn's run has the request id
-  `delegation-<delegation id>-<n>`, so a retried turn starts once. A
-  delegation is made with its first turn started, or not at all.
-- A turn's message is never part of a command line.
+- A session has at most one turn in progress, and nothing of it is kept in
+  GraphCore beyond the result of the call that asked.
+- A message to a coding agent is never part of a command line: it is one
+  quoted argument of `gc-agent`, after `--`.
+- A coding-agent strategy that started a stopped sandbox carries on from the
+  sandbox the start saved, so it is not retried and never sends a message
+  twice.
 
 ### Q. More trade-offs
 
@@ -1404,9 +1392,9 @@ by id and status, then says "Open a run for its command and output."
 - **Images and sizes are settings.** Adding one is a deployment change, not
   a user action. Every size needs the same role; none is limited to some
   people.
-- **A delegation holds no copy of the agent's work.** It keeps each reply,
-  cut to 16 KB; everything else the agent did is in its turn's run log, on
-  the machine, and goes with the sandbox.
+- **GraphCore holds no copy of a coding agent's work.** A session is in the
+  machine and goes with the sandbox; it cannot be read while the sandbox is
+  stopped without starting it.
 - **A permission of its own for creating.** A container's roles never carry
   `CreateSandboxes`, so an admin grants it separately.
 - **Home is on the machine's disk.** Logins kept in files last only as long
@@ -1689,72 +1677,43 @@ the address for agents outside the sandbox is Appendix J.
   its JSON frames and leaves out what that daemon has no message for.
 
 
-### V. Delegation
+### V. Coding agents
 
-**The harness adapter.** One module a harness in `sandbox/harnesses/`, behind
-`Harness`:
+The design is `SANDBOX_CODING_AGENTS_TDD.md`; the command line and JSON it
+consumes are `gc-agent`'s (`apps/sandbox/image/`). What the backend holds:
 
-| Part | Claude Code |
-| --- | --- |
-| `secrets`: any one signs it in | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
-| `start(session_id)`: the first turn | `printf %s "$GC_PROMPT" \| claude -p --session-id <id> --output-format stream-json --verbose --dangerously-skip-permissions` |
-| `resume(session_id)`: every turn after | The same with `--resume <id>` |
-| `read(log, exit_code)`: the turn's end | The last `result` event: its `result` is the reply when `subtype` is `success`, else the error. No `result` event: an error naming the exit code and the last lines that are not JSON |
+- `sandbox/coding_agents.py`: the `gc-agent` command lines (every argument
+  `shlex`-quoted, the message one argument after `--`), the call that waits
+  in steps of 25 seconds as `gc-run wait` does, and how each answer reads to
+  an agent: the turn result (`did` as one line, `reply` cut at 4096
+  characters with `reply_cut` naming `read_session(session, turn=N)`), the
+  session list, and `read_session`'s five shapes, each within a fixed share
+  of the 8000 characters an agent's call returns whole and with `reads_on`
+  naming the exact call that reads on. Session text is fenced
+  (`sandbox/text.py`) under the result's `note` that it is data.
+- `sandbox/strategies/coding_agents.py`: the six strategies on `Sandbox`.
+  Each starts a stopped sandbox with `Start`, then carries on from the
+  sandbox the start saved, so its own run is not retried and no message is
+  sent twice; a `gone` one is `Conflict`.
+- `runs.parse_status` reads `agents.working` from `gc-run status`; above
+  zero, `MachineStatus.held` is true, as for an agent run.
+- The `fake` provider answers `gc-agent` as the image does in simulated mode,
+  from a daemon kept in the project file (`FakeCloud.install_agents`,
+  `no_agents_command`, `sign_in_agent`, `agent_step`, `finish_turn`,
+  `fail_turn`, `needs_input`, `approve`, `send_from`, `session_from`,
+  `stop_turn_from_window`, `coding_sessions`). With `container` set it
+  passes `gc-agent` to the container unchanged.
 
-- The message reaches the harness in the run's `env` as `GC_PROMPT`, and on
-  stdin, so one that starts with a dash is not read as an option.
-- Every command starts with a guard: when none of the harness's secrets is
-  set in the machine, it prints why and exits 64. `read` turns exit code 64
-  into the message that says which secret to store, and how.
-- The session id is a UUID derived from the delegation's id, chosen when the
-  delegation is made, so a retried first turn names the same conversation.
-- Permissions are skipped because the sandbox is the boundary, as for any
-  agent run in it.
+**Spec scenarios** (`sandbox/specs/test_coding_agents.py`, C1–C10), against
+the `fake` provider's daemon, among them: "An agent hands a task to Claude
+Code, gets its answer, and reads one failed step" (C3); "A person continues a
+session an agent started, and the agent learns of it" (C1); "A session is
+refused when its owner has stored no secret for the coding agent" (C6); "A
+sandbox stays on while a coding agent works" (C5); "A viewer cannot list a
+sandbox's sessions or open its Agents window" (C8).
 
-**Strategies.**
-
-- `Delegate` at a sandbox refuses an unknown harness, and refuses at once
-  when the caller owns the sandbox and has stored none of the harness's
-  secrets at its provider. A caller who is not the owner cannot see the
-  owner's secrets; the guard answers for them. It refuses a `gone` sandbox,
-  starts a stopped one, creates the delegation, and starts the first turn.
-  If the turn cannot be started, the delegation is deleted again.
-- A turn is `RunCommand` on the sandbox with the harness's command,
-  `cwd` the delegation's, `env: {GC_PROMPT: <message>}`, `wait: false`,
-  `hold: true` and `request_id: delegation-<delegation's local id>-<n>`. The
-  turn is added to `turns`, `working_run` names its run, and the state is
-  `working`.
-- `Reply` first looks at the turn in progress (below). It raises `Conflict`
-  while a turn still works ("`wait` for its reply, or `stop` it first"),
-  starts a stopped sandbox, and starts the next turn with `resume`.
-- `WaitForReply` (tool `wait`) waits on the turn's run in the machine, up to
-  `timeout` seconds, then looks at it. It returns at once when no turn
-  works, and the turn carries on after a wait that times out.
-- `StopTurn` (tool `stop`) kills the turn's run, waits up to 10 seconds for
-  it to end, looks at it, and records "Stopped before it replied" if it gave
-  no reply. The conversation is kept: `Reply` continues it.
-- Each returns `delegation_id`, `state`, `turn` (the number of turns),
-  `run_id` (the latest turn's), and the latest turn's `reply` or `error`.
-
-**How a turn's end is recorded.** `Observe` on a run whose `request_id`
-starts with `delegation-` records the run's end, then finds the delegation
-whose `working_run` it is and reads the last 50 lines of the run's log
-through the adapter. The turn gets its `reply` (cut to 16 KB; the whole is in
-the log) or its `error`, and `ended_at`; `working_run` is cleared, and the
-state is `waiting` with a reply, else `failed`. A machine already gone
-leaves an error that says so. Looking at a turn means `Observe` on its run;
-if the run's end was recorded by an earlier `Observe` that could not read the
-log, the log is read then. So a turn's end is recorded by the reconciler's
-pass, by `wait`, and by the delegation's page, whichever comes first.
-
-**Spec scenarios** (`sandbox/specs/test_sandbox.py`, R13), with the `fake`
-provider's runs printing sample `stream-json` logs:
-
-- An agent delegates a task to Claude Code and talks to it over two turns.
-- A delegation is refused when its owner has stored no secret for the coding
-  agent.
-- A turn the coding agent could not answer fails, and a reply tries again in
-  the same conversation.
+Delegation, which this replaces, is removed: the `Delegation` entity, the
+harness adapters, `Observe`'s reading of a turn's log and its spec scenarios.
 
 The same round added, for images and sizes and for deletes, "A creator picks a
 larger size, and its machine is made exactly that size" (R2) and "A sandbox

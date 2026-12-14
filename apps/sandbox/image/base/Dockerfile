@@ -5,7 +5,9 @@
 #   gc-init (the entrypoint) supervises dockerd, the router (0.0.0.0:7780) and,
 #   behind the router on loopback, the terminal daemon (7781), the browser
 #   daemon (7782, one Chromium) and the editor (7783, openvscode-server).
-#   gc-run runs detached commands for agents. The wire protocol is PROTOCOL.md.
+#   gc-run runs detached commands for agents. The agents daemon (7784) drives
+#   the coding agents an image installs, and gc-agent is the command for it.
+#   The wire protocol is PROTOCOL.md.
 #
 # Build context: apps/sandbox/image (see build.sh). Builds for linux/amd64
 # (production) and linux/arm64 (Apple silicon laptops).
@@ -75,7 +77,7 @@ RUN python3 -m venv /opt/gc \
  && echo /opt/gc/src > "$(/opt/gc/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/gcd.pth"
 
 COPY gcd /opt/gc/src/gcd
-COPY base/gc-init base/gc-run /usr/local/bin/
+COPY base/gc-init base/gc-run base/gc-agent /usr/local/bin/
 COPY base/profile.d/ /etc/profile.d/
 COPY base/gitconfig /etc/gitconfig
 # The editor's settings for everyone who opens it in this machine: its theme follows the viewer's
@@ -85,7 +87,7 @@ COPY base/editor-settings.json /root/.openvscode-server/data/Machine/settings.js
 # Interactive shells that are not login shells (the editor's terminals) read
 # /etc/bash.bashrc, not /etc/profile.d. Login shells read it too, after /etc/profile.
 COPY base/bashrc /tmp/gc-bashrc
-RUN chmod 0755 /usr/local/bin/gc-init /usr/local/bin/gc-run \
+RUN chmod 0755 /usr/local/bin/gc-init /usr/local/bin/gc-run /usr/local/bin/gc-agent \
  && chmod 0644 /etc/profile.d/gc-env.sh /etc/profile.d/gc-secrets.sh /etc/gitconfig \
  && cat /tmp/gc-bashrc >> /etc/bash.bashrc && rm /tmp/gc-bashrc \
  && /opt/gc/bin/python -m compileall -q /opt/gc/src/gcd \

@@ -13,6 +13,21 @@ from sandbox.strategies.sandboxes import GONE, Observe
 _VARIABLE = "^[A-Za-z_][A-Za-z0-9_]*$"
 
 
+async def running_machine(strategy: Strategy, provider: SandboxProvider, sandbox: Sandbox) -> Machine:
+    """The machine of a sandbox that should be running, started first when a start is still under way."""
+    found = await provider.find(keys.key_of(sandbox.entity_id))
+    if found.machine is not None:
+        return found.machine
+    async with locks.sandbox_lock(sandbox.entity_id):
+        sandbox = await strategy.get_entity(sandbox.entity_id)
+        if sandbox.desired_state != DesiredState.RUNNING:
+            raise Conflict("The sandbox is stopped. Start it first.")
+        outcome = await actions.converge(sandbox)
+    if outcome.machine is None:
+        raise Conflict(GONE)
+    return outcome.machine
+
+
 @register_strategy(Sandbox)
 class RunCommand(Strategy):
     strategy_description = (
@@ -101,18 +116,7 @@ class RunCommand(Strategy):
         return next((run for run in found if isinstance(run, Run)), None)
 
     async def _machine(self, provider: SandboxProvider, sandbox: Sandbox) -> Machine:
-        """The sandbox's machine, started first when a start is still under way."""
-        found = await provider.find(keys.key_of(sandbox.entity_id))
-        if found.machine is not None:
-            return found.machine
-        async with locks.sandbox_lock(sandbox.entity_id):
-            sandbox = await self.get_entity(sandbox.entity_id)
-            if sandbox.desired_state != DesiredState.RUNNING:
-                raise Conflict("The sandbox is stopped. Start it first.")
-            outcome = await actions.converge(sandbox)
-        if outcome.machine is None:
-            raise Conflict(GONE)
-        return outcome.machine
+        return await running_machine(self, provider, sandbox)
 
     async def _wait(self, provider: SandboxProvider, machine: Machine, run: Run, timeout: int) -> None:
         try:

@@ -8,14 +8,15 @@ code that talks to one.
 | Path | What |
 |---|---|
 | `base/Dockerfile` | `gc-sandbox-base`: Debian 13, Docker, Chromium, openvscode-server, the daemons. Every image here builds on it. |
-| `base/gc-init` | The entrypoint: a supervisor that trusts the platform's CA, prepares Docker, and keeps dockerd, the router, the terminal daemon, the browser daemon and the editor running. |
+| `base/gc-init` | The entrypoint: a supervisor that trusts the platform's CA, prepares Docker, and keeps dockerd, the router, the terminal daemon, the browser daemon, the agents daemon and the editor running. |
+| `base/gc-agent` | The command the backend calls the coding agents through: sessions, turns, bounded reads of them. |
 | `base/gc-run` | The command the backend calls through the platform's exec API: detached runs, status, secrets. |
 | `base/profile.d/` | `IS_SANDBOX=1`, the locale, and the secrets file, for every login shell. |
 | `base/bashrc` | Added to `/etc/bash.bashrc`: the same for interactive shells that are not login shells, the prompt, and the check that gives an open shell a secret stored or removed after it started. |
 | `base/gitconfig` | Installed as `/etc/gitconfig`: git signs in to `https://github.com` with `GH_TOKEN` (Git and GitHub, below). |
-| `gcd/` | The daemons (`router`, `activity`, `terminal`, `session`, `browser`, `cdp_forwarder`, `mcp`, `health`) and `gcrun`. Installed at `/opt/gc/src/gcd`, run by the venv at `/opt/gc`. |
+| `gcd/` | The daemons (`router`, `activity`, `terminal`, `session`, `browser`, `cdp_forwarder`, `mcp`, `health`, `agents`, `journal`), `gcrun` and `gcagent`. Installed at `/opt/gc/src/gcd`, run by the venv at `/opt/gc`. |
 | `gcd/tests/` | Their tests. They run inside the image: they need its shells, Chromium and paths. |
-| `standard/Dockerfile` | `gc-sandbox-standard`: the base plus Python tooling and uv, `python3.14` beside Debian's `python3`, Node, git, gh, ripgrep, jq, build tools, Claude Code, Codex and Playwright MCP, with the machine's browser registered for Claude Code and Codex. |
+| `standard/Dockerfile` | `gc-sandbox-standard`: the base plus Python tooling and uv, `python3.14` beside Debian's `python3`, Node, git, gh, ripgrep, jq, build tools, Claude Code, Codex, their ACP adapters (`claude-agent-acp`, `codex-acp`) and Playwright MCP, with the machine's browser registered for Claude Code and Codex. |
 | `build.sh` | Builds both locally. |
 
 Both Dockerfiles build for `linux/amd64` (production) and `linux/arm64`
@@ -157,7 +158,7 @@ emulated machine, `-e GC_TEST_BROWSER_WAIT=120` gives Chromium more time.
   slower copying snapshotter (it says so in `/var/log/gc/init.log`). Add
   `-v machine-docker:/var/lib/docker` to get overlayfs locally.
 - Logs are in `/var/log/gc/` (`init`, `dockerd`, `router`, `terminal`,
-  `browser`, `editor`); the supervisor's also go to `docker logs`.
+  `browser`, `agents`, `editor`); the supervisor's also go to `docker logs`.
 - `docker pause` and `docker unpause` approximate a snapshot restore: the
   processes freeze and carry on. They do not reproduce the new network
   identity or the dropped connections.
@@ -243,6 +244,27 @@ itself is started only by the first tool that needs a page.
 opens straight at its prompt, signed in with the sandbox's
 `CLAUDE_CODE_OAUTH_TOKEN` secret, with no first-run screens.
 
+## Coding agents
+
+The agents daemon (`gcd/agents.py`, loopback port 7784) drives the coding
+agents the image installs over the Agent Client Protocol: Claude Code through
+`claude-agent-acp`, Codex through `codex-acp`. The Agents window reaches it
+through the router's target `agents`, and the backend through `gc-agent`
+([PROTOCOL.md](PROTOCOL.md), Agents WebSocket and gc-agent). The base image
+has neither adapter: there `gc-agent list` shows both agents with
+`installed: false`, and `start` exits 6.
+
+An adapter signs in with the sandbox's secrets, as a run does: Claude Code
+with `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`), Codex with
+`OPENAI_API_KEY`. Conversations stay in each harness's own store, so
+`claude --resume` in a terminal continues one the window or an agent
+started, and a session started in a terminal is listed and can be read.
+
+Settings, all optional: `GC_AGENTS_IDLE_S` (`600`), the seconds after which
+an adapter with no turn in progress and no window attached is stopped (`0`:
+never), and `GC_AGENTS_CLAUDE_COMMAND` / `GC_AGENTS_CODEX_COMMAND`, how an
+adapter is started, as shell words (the tests start a fake one this way).
+
 ## Git, Python and HTTPS
 
 - **Git and GitHub.** `/etc/gitconfig` gives `https://github.com` a
@@ -295,6 +317,15 @@ pull.
   run the tests marked `chromium`.
 - `NODE_MAJOR`, `UV_VERSION`, `PYTHON_NEW`, `CLAUDE_CODE_VERSION` and
   `CODEX_VERSION`, in `standard/Dockerfile`.
+- `CLAUDE_AGENT_ACP_VERSION` and `CODEX_ACP_VERSION`, in `standard/Dockerfile`,
+  are exact on purpose: the agents daemon knows their mode ids
+  (`bypassPermissions` and `default`; `full-access` and `auto`) and how
+  codex-acp signs in (`AGENTS` in `gcd/agents.py`). After raising one, run
+  the daemon against it (`initialize` names its capabilities and sign-in
+  methods, `session/new` its modes) and one real turn of each.
+- `agent-client-protocol` in `gcd/requirements.txt` is the ACP SDK the daemon
+  is built on; `gcd/tests/test_agents.py` runs it against a fake agent made
+  with the same SDK.
 - `PLAYWRIGHT_MCP_VERSION`, in `standard/Dockerfile`, is exact on purpose: the
   browser daemon starts the server with its flags (`--cdp-endpoint`, `--host`,
   `--port`, `--output-dir`, `--file-paths`) and knows by name the tools that

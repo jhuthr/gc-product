@@ -30,7 +30,7 @@ import signal
 import sys
 import time
 
-from . import CDP_PORT, RESERVED_PORTS, activity, health, private_ports, state_dir, workspace_dir
+from . import CDP_PORT, RESERVED_PORTS, activity, agents_port, health, private_ports, state_dir, workspace_dir
 
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -46,6 +46,7 @@ START_GRACE = 10              # a run directory this young without a supervisor 
 KILL_GRACE = 5.0              # SIGTERM, then SIGKILL
 WAIT_STAMP_EVERY = 30.0       # someone waiting on a run is using the machine
 DEFAULT_TAIL_BYTES = 16384
+AGENTS_TIMEOUT = 0.5          # the Agents daemon's answer to "how many turns are in progress"
 # Never reported as app ports: ours, the platform's, ssh, dockerd's TCP API.
 _INFRA_PORTS = frozenset({22, 2375, 2376})
 _INFRA_COMMS = frozenset({"dockerd", "containerd", "sshd"})
@@ -412,7 +413,7 @@ def listening_ports() -> "list[int]":
                         listeners.setdefault(port, set()).add(fields[9])
         except OSError:
             continue
-    hidden = RESERVED_PORTS | _INFRA_PORTS | private_ports() | {CDP_PORT}
+    hidden = RESERVED_PORTS | _INFRA_PORTS | private_ports() | {CDP_PORT, agents_port()}
     candidates = {port: inodes for port, inodes in listeners.items() if port not in hidden}
     if candidates:
         infra = _infra_inodes()
@@ -428,6 +429,26 @@ def _prune_reference(path: str, meta: dict, ended: "float | None") -> float:
         return int(os.stat(os.path.join(path, "log")).st_mtime)
     except OSError:
         return _started_at(path, meta)
+
+
+def agents_working() -> int:
+    """How many coding-agent sessions have a turn in progress, as the Agents
+    daemon counts them (agents.py); 0 when it does not answer. A session that
+    waits for a person's approval is not one: nothing in it is working."""
+    import http.client
+
+    port = agents_port()
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=AGENTS_TIMEOUT)
+        try:
+            connection.request("GET", "/v1/working")
+            response = connection.getresponse()
+            value = json.loads(response.read(4096)).get("working") if response.status == 200 else 0
+        finally:
+            connection.close()
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        return 0
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
 def cmd_status(args) -> int:
@@ -463,6 +484,7 @@ def cmd_status(args) -> int:
         "runs": runs,
         "ports": listening_ports(),
         "daemons": health.check_daemons(),
+        "agents": {"working": agents_working()},
     })
     return 0
 

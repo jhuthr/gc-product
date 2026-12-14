@@ -1,6 +1,7 @@
 """The sandbox app's vocabulary: people create sandboxes, start and stop them,
-run commands in them, store secrets and share them; time passes and the
-reconciler makes its passes. The only module that names the app's strategies,
+run commands in them, store secrets and share them, and hand coding work to
+the coding agents in them; coding agents work, people step in from the
+Agents window or a terminal; time passes and the reconciler makes its passes. The only module that names the app's strategies,
 types and seams.
 
 The stack runs on the `fake` provider, in a project of the scenario's own that
@@ -243,6 +244,57 @@ class Person(Actor):
         assert not result.get('isError'), result
         return result['content'][0]['text']
 
+    # Coding agents: an agent over MCP at a sandbox's coding agents place, and the web client through the
+    # same strategies.
+
+    async def agent_works_with_coding_agents(self, sandbox: str, tool: str, **params) -> dict:
+        """An agent's call of a tool at the sandbox's coding agents place: the tool's result."""
+        return (await self.agent_calls(coding_agents_place(sandbox), tool, **params))['result']
+
+    async def agent_is_refused_coding_agents(self, sandbox: str, tool: str, **params) -> str:
+        return await self.agent_refusal(coding_agents_place(sandbox), tool, **params)
+
+    async def agent_hands_a_task(self, sandbox: str, prompt: str, **params) -> str:
+        """An agent starts a session with a coding agent: the session."""
+        return (await self.agent_works_with_coding_agents(sandbox, 'start_session', prompt=prompt, **params))['session']
+
+    async def agent_waits_for(self, sandbox: str, session: str, timeout: int = 5) -> dict:
+        return await self.agent_works_with_coding_agents(sandbox, 'wait', session=session, timeout=timeout)
+
+    async def agent_reads(self, sandbox: str, session: str, **params) -> dict:
+        return await self.agent_works_with_coding_agents(sandbox, 'read_session', session=session, **params)
+
+    async def lists_sessions(self, sandbox: str, **params) -> dict:
+        """The web client's list of a sandbox's sessions, through the HTTP API."""
+        return await self._run('ListCodingSessions', sandbox, **params)
+
+    async def tries_to_list_sessions(self, sandbox: str, **params) -> dict:
+        return await self._try('ListCodingSessions', sandbox, **params)
+
+    async def starts_a_session(self, sandbox: str, prompt: str, **params) -> dict:
+        return await self._run('StartCodingSession', sandbox, prompt=prompt, **params)
+
+    async def tries_to_start_a_session(self, sandbox: str, prompt: str, **params) -> dict:
+        return await self._try('StartCodingSession', sandbox, prompt=prompt, **params)
+
+    async def connects_to_the_agents_window(self, sandbox: str, message: str) -> dict:
+        """Opens the Agents window and sends on its socket: the machine that answered, and what came back."""
+        proxy = await self.dsl.the_proxy()
+        handed = await self.opens(sandbox, 'agents')
+        assert handed['status'] == 200, handed
+        async with proxy.http.ws_connect(
+            proxy.url, headers={'Host': proxy.host(sandbox, 'agents'), 'Origin': WEB},
+            protocols=['gc', f"gc.ticket.{handed['ticket']}"],
+        ) as socket:
+            asked = json.loads(await socket.receive_str(timeout=SETTLE))
+            await socket.send_str(message)
+            return {**asked, 'echo': await socket.receive_str(timeout=SETTLE)}
+
+
+def coding_agents_place(sandbox: str) -> str:
+    """Where an agent works with a sandbox's coding agents: the Agents window's address."""
+    return f'/sandbox/{sandbox}/coding-agents'
+
 
 class _Proxy:
     """The preview proxy, serving this scenario's deployment, and what stands in for the router of
@@ -403,6 +455,36 @@ class SandboxDsl(Dsl):
 
     def the_run_ends(self, sandbox: str, run: str, exit_code: int = 0, prints: Optional[str] = None) -> None:
         self.project.finish_run(keys.key_of(sandbox), run.rsplit('/', 1)[1], exit_code=exit_code, output=prints)
+
+    # What happens in a machine's agents daemon: coding agents at work, and people at the Agents window or a
+    # terminal.
+
+    def the_coding_agent_does(self, sandbox: str, session: str, kind: str, title: str, **step) -> int:
+        """One step of the turn in progress: a file read or edited, a command run. Its number."""
+        return self.project.agent_step(keys.key_of(sandbox), session, kind, title, **step)
+
+    def the_coding_agent_answers(self, sandbox: str, session: str, reply: str, **finish) -> None:
+        """The turn in progress ends with this reply."""
+        self.project.finish_turn(keys.key_of(sandbox), session, reply, **finish)
+
+    def someone_in_the_agents_window_sends(self, sandbox: str, session: str, message: str) -> int:
+        """A person stops the turn in progress in the Agents window and sends another message. The turn."""
+        return self.project.send_from(keys.key_of(sandbox), session, message, via='window')
+
+    def someone_starts_a_session_in_the_terminal(self, sandbox: str, message: str, agent: str = 'claude') -> str:
+        """`claude` run by hand in the sandbox's terminal: the session, its first turn in progress."""
+        return self.project.session_from(keys.key_of(sandbox), message, via='terminal', agent=agent)
+
+    def the_coding_agent_asks_a_person(self, sandbox: str, session: str, title: str = 'Run npm install') -> None:
+        """A person switched the session to ask first, and its turn waits on an approval in the window."""
+        self.project.needs_input(keys.key_of(sandbox), session, title)
+
+    def someone_approves_in_the_agents_window(self, sandbox: str, session: str) -> None:
+        self.project.approve(keys.key_of(sandbox), session)
+
+    def sessions_in(self, sandbox: str) -> dict[str, dict]:
+        """The sessions the machine's agents daemon keeps, by id."""
+        return self.project.coding_sessions(keys.key_of(sandbox))
 
     def someone_uses(self, sandbox: str) -> None:
         """A keystroke in a terminal, a page load in a preview."""

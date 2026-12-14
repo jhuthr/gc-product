@@ -51,7 +51,8 @@ class KeyTests(SimpleTestCase):
     def test_a_windows_host_label_is_a_dns_label_and_reads_back(self):
         for window, port, label in (
             ('terminal', None, 'terminal-dy4es0hc560f'), ('browser', None, 'browser-dy4es0hc560f'),
-            ('editor', None, 'editor-dy4es0hc560f'), ('preview', 3000, 'p3000-dy4es0hc560f'),
+            ('agents', None, 'agents-dy4es0hc560f'), ('editor', None, 'editor-dy4es0hc560f'),
+            ('preview', 3000, 'p3000-dy4es0hc560f'),
             ('mcp', None, 'mcp-dy4es0hc560f'),
         ):
             with self.subTest(window=window):

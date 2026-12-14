@@ -125,10 +125,14 @@ its backend starts, and after changing the image locally you build it with
 `python manage.py sandbox_image standard --ensure` (see
 [apps/sandbox/image/README.md](apps/sandbox/image/README.md)).
 
-An agent hands coding work to Claude Code in a sandbox with `delegate`, and
-talks to it there over several turns. Claude Code signs in with the sandbox
-owner's `CLAUDE_CODE_OAUTH_TOKEN` secret (the output of `claude
-setup-token`, for `api.anthropic.com`), so store that first.
+A sandbox's coding agents (Claude Code, Codex) are in its Agents window, and
+an agent hands them work from the sandbox's coding agents place
+(`/sandbox/<backend>/<sandbox>/coding-agents`: `start_session`, `wait`,
+`send`, `read_session`); see
+[docs/SANDBOX_CODING_AGENTS_TDD.md](docs/SANDBOX_CODING_AGENTS_TDD.md).
+Claude Code signs in with the sandbox owner's `CLAUDE_CODE_OAUTH_TOKEN`
+secret (the output of `claude setup-token`, for `api.anthropic.com`), Codex
+with `OPENAI_API_KEY`, so store one first.
 
 The browser specs (`sandbox.*.spec.ts`) need the proxy and the container.
 `sandbox.windows` also runs in Firefox and WebKit; the others in Chromium.

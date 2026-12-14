@@ -8,6 +8,7 @@ vi.mock('react-router-dom', async () => (await import('./kernel')).routerModule)
 vi.mock('../windows/TerminalView', () => ({ TerminalPane: () => <div data-testid="terminal-pane" /> }));
 vi.mock('../windows/BrowserView', () => ({ BrowserPane: () => <div data-testid="browser-pane" /> }));
 vi.mock('../windows/FrameViews', () => ({ EditorPane: () => <div data-testid="editor-pane" /> }));
+vi.mock('../windows/AgentsView', () => ({ AgentsPane: () => <div data-testid="agents-pane" /> }));
 
 import { SandboxView } from '../SandboxView';
 import {

@@ -114,7 +114,7 @@ class CreateTests(SandboxTestCase):
         client = (await self.sandbox(sandbox_id)).to_client()
         self.assertEqual(client['preview_urls'], {'3000': f'http://p3000-{local_id}.sbx.localhost:8144/'})
         self.assertEqual(client['window_urls'], {
-            window: f'http://{window}-{local_id}.sbx.localhost:8144' for window in ('terminal', 'browser', 'editor')
+            window: f'http://{window}-{local_id}.sbx.localhost:8144' for window in ('terminal', 'browser', 'agents', 'editor')
         })
         self.assertEqual(client['mcp_url'], f'http://mcp-{local_id}.sbx.localhost:8144/mcp')
 
@@ -222,7 +222,7 @@ class StartStopTests(SandboxTestCase):
             (DesiredState.RUNNING, self.now, ObservedStatus.RUNNING, None),
         )
         self.assertEqual(started['preview_urls'], sandbox.to_client()['preview_urls'])
-        self.assertEqual(set(started['window_urls']), {'terminal', 'browser', 'editor'})
+        self.assertEqual(set(started['window_urls']), {'terminal', 'browser', 'agents', 'editor'})
 
     async def test_start_makes_the_machine_itself_without_waiting_for_a_worker(self):
         ana = await self.creator()

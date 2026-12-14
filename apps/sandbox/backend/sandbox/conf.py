@@ -27,7 +27,7 @@ DEFAULT_MAX_KEEP_SAVED_FOR = 30
 
 MAX_PORTS = 20
 # The base image's own ports (PROTOCOL.md) and the provider's: never a preview link.
-RESERVED_PORTS = frozenset({22, 2280, 2281, 7780, 7781, 7782, 7783, 8931, 9222, 22220})
+RESERVED_PORTS = frozenset({22, 2280, 2281, 7780, 7781, 7782, 7783, 7784, 8931, 9222, 22220})
 
 # The provider deletes a machine this long after it was created or last renewed.
 MACHINE_LIFETIME = timedelta(hours=24)

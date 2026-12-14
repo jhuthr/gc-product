@@ -294,7 +294,7 @@ export function sandbox(fields: Partial<SandboxEntity> = {}): SandboxEntity {
     entity_id, entity_type_id: 'sandbox.Sandbox', owner: ME, name: 'scratch', image: 'standard', size: 'standard', provider: 'fake',
     ports, stop_after: 30, keep_saved_for: 14, desired_state: 'running', started_at: ago(30), last_active_at: ago(1),
     observed_status: 'running', saved_at: null, error: null,
-    window_urls: { terminal: host('terminal'), browser: host('browser'), editor: host('editor') },
+    window_urls: { terminal: host('terminal'), browser: host('browser'), agents: host('agents'), editor: host('editor') },
     preview_urls: Object.fromEntries(ports.map((port) => [String(port), `${host(`p${port}`)}/`])),
     ...fields,
   };

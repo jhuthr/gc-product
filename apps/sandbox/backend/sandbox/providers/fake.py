@@ -1,5 +1,6 @@
 """A provider that keeps its project in a file, so a stack's web process and
-worker see the same machines, and answers `gc-run` as the base image does.
+worker see the same machines, and answers `gc-run` and `gc-agent` as the base
+image does.
 
 `FakeCloud` is the project: what tests plant in it, script and read back.
 `FakeProvider` is the adapter the app reaches it through."""
@@ -33,7 +34,20 @@ def _moment(value: str) -> datetime:
 
 
 def _fresh_inside() -> dict:
-    return {'runs': {}, 'last_activity': None, 'ports': [], 'aliases': []}
+    return {'runs': {}, 'last_activity': None, 'ports': [], 'aliases': [], 'agents': _fresh_agents()}
+
+
+def _fresh_agents() -> dict:
+    """A machine's agents daemon: the coding agents its image has (None: an image from before them, with no
+    `gc-agent`), who is signed in (unset: whoever has a secret attached), and its sessions."""
+    return {'installed': list(CODING_AGENTS), 'signed_in': {}, 'sessions': {}, 'seq': 0}
+
+
+# The image's coding agents, as the daemon's table names them: a title, and the secrets one signs in with.
+CODING_AGENTS = {
+    'claude': {'title': 'Claude Code', 'secrets': ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']},
+    'codex': {'title': 'Codex', 'secrets': ['OPENAI_API_KEY']},
+}
 
 
 class FakeCloud:
@@ -107,6 +121,99 @@ class FakeCloud:
         """The machine loses a run's record and log."""
         with self._state() as state:
             del self._machine(state, key)['inside']['runs'][run_id]
+
+    # What happens in a machine's agents daemon (`gc-agent` and the Agents window).
+
+    def _agents(self, state: dict, key: str) -> dict:
+        return self._machine(state, key)['inside'].setdefault('agents', _fresh_agents())
+
+    def install_agents(self, key: str, *names: str) -> None:
+        """The coding agents the machine's image has: none of them when no name is given."""
+        with self._state() as state:
+            self._agents(state, key)['installed'] = list(names)
+
+    def no_agents_command(self, key: str) -> None:
+        """The machine's image is from before coding agents: it has no `gc-agent` and no agents daemon."""
+        with self._state() as state:
+            self._agents(state, key)['installed'] = None
+
+    def sign_in_agent(self, key: str, agent: str, signed_in: bool = True) -> None:
+        """Whether a coding agent has a secret in the machine, whatever secrets the machine was given."""
+        with self._state() as state:
+            self._agents(state, key)['signed_in'][agent] = signed_in
+
+    def agent_step(self, key: str, session: str, kind: str, title: str, *, status: str = 'ok',
+                   note: Optional[str] = None, input: str = '', output: str = '', files: Sequence[str] = (),
+                   text: Optional[str] = None) -> int:
+        """The coding agent does one thing in its turn in progress. Returns the step's number."""
+        with self._state() as state:
+            turn = _session(self._agents(state, key), session)['turns'][-1]
+            return _add_step(turn, kind, title, status=status, note=note, input=input, output=output,
+                             files=files, text=text)
+
+    def finish_turn(self, key: str, session: str, reply: Optional[str] = 'Done', *, steps: Sequence[dict] = (),
+                    ended: str = 'end_turn', error: Optional[str] = None, took: Optional[int] = None) -> None:
+        """The coding agent ends its turn in progress with a reply, after these steps (each the keywords of
+        `agent_step`)."""
+        with self._state() as state:
+            found = _session(self._agents(state, key), session)
+            turn = found['turns'][-1]
+            for step in steps:
+                _add_step(turn, **step)
+            _end_turn(found, self._now().timestamp(), reply=reply, ended=ended, error=error, took=took)
+
+    def fail_turn(self, key: str, session: str, error: str = 'The model did not answer') -> None:
+        """The turn in progress ends with no reply."""
+        self.finish_turn(key, session, reply=None, ended='error', error=error)
+
+    def needs_input(self, key: str, session: str, title: str = 'Run npm install') -> None:
+        """A person switched the session to ask first, and its turn in progress waits for an approval."""
+        with self._state() as state:
+            found = _session(self._agents(state, key), session)
+            found.update(mode='ask', state='needs_input', updated_at=self._now().timestamp())
+            found['turns'][-1]['doing'] = title
+
+    def approve(self, key: str, session: str) -> None:
+        """A person answers the approval in the Agents window: the turn carries on."""
+        with self._state() as state:
+            found = _session(self._agents(state, key), session)
+            found.update(state='working', updated_at=self._now().timestamp())
+            self._machine(state, key)['inside']['last_activity'] = self._now().timestamp()
+
+    def send_from(self, key: str, session: str, message: str, via: str = 'window') -> int:
+        """A person sends the session a message from the Agents window (or the coding agent's own command
+        does, in a terminal), stopping a turn in progress first as the window's Stop does. Returns the turn."""
+        with self._state() as state:
+            found = _session(self._agents(state, key), session)
+            now = self._now().timestamp()
+            if found['state'] in ('working', 'needs_input'):
+                _end_turn(found, now, reply=None, ended='cancelled')
+            self._machine(state, key)['inside']['last_activity'] = now
+            return _new_turn(found, message, via, now)
+
+    def session_from(self, key: str, message: str, *, via: str = 'window', agent: str = 'claude',
+                     cwd: str = '/workspace', mode: str = 'auto') -> str:
+        """A session a person started in the Agents window, or with the coding agent's own command in a
+        terminal. Returns its id; its first turn is in progress."""
+        with self._state() as state:
+            now = self._now().timestamp()
+            found = _new_session(self._agents(state, key), agent, cwd, mode, now)
+            _new_turn(found, message, via, now)
+            # A new session from the window is use of the machine, as typing in a terminal is.
+            self._machine(state, key)['inside']['last_activity'] = now
+            return found['session']
+
+    def stop_turn_from_window(self, key: str, session: str) -> None:
+        """A person presses Stop in the Agents window."""
+        with self._state() as state:
+            found = _session(self._agents(state, key), session)
+            if found['state'] in ('working', 'needs_input'):
+                _end_turn(found, self._now().timestamp(), reply=None, ended='cancelled')
+
+    def coding_sessions(self, key: str) -> dict[str, dict]:
+        """The machine's sessions as its daemon keeps them, by id."""
+        with self._state(write=False) as state:
+            return copy.deepcopy(self._agents(state, key)['sessions'])
 
     def touch(self, key: str, at: Optional[datetime] = None) -> None:
         """Someone used the machine."""
@@ -416,6 +523,8 @@ def _run_in(machine: dict, command: str, scripts: list) -> ExecResult:
         argv = shlex.split(command)
     except ValueError:
         argv = []
+    if argv[:1] == ['gc-agent']:
+        return _agent_command(machine, argv[1:])
     if argv[:1] != ['gc-run'] or len(argv) < 2:
         script = _scripted(scripts, command)
         if script is not None:
@@ -436,10 +545,17 @@ def _run_in(machine: dict, command: str, scripts: list) -> ExecResult:
             {key: run[key] for key in ('id', 'state', 'exit_code', 'hold', 'started_at', 'ended_at')}
             for run in inside['runs'].values()
         ]
-        return ExecResult(0, json.dumps({
+        answer = {
             'now': now, 'last_activity': inside['last_activity'], 'runs': runs, 'ports': inside['ports'],
             'daemons': {'terminal': True, 'browser': True, 'editor': True, 'docker': True},
-        }))
+        }
+        agents = inside.get('agents') or _fresh_agents()
+        if agents['installed'] is not None:
+            # A session waiting on a person's approval is not working: the sandbox stops as idle.
+            working = sum(1 for session in agents['sessions'].values() if session['state'] == 'working')
+            answer['agents'] = {'working': working}
+            answer['daemons']['agents'] = True
+        return ExecResult(0, json.dumps(answer))
     if verb == 'sync-secrets':
         from sandbox import keys
 
@@ -512,3 +628,291 @@ async def _run_in_container(container: str, command: str, secrets: Sequence[str]
 
 def _all(argv: list[str], name: str) -> list[str]:
     return [argv[index + 1] for index, arg in enumerate(argv[:-1]) if arg == name]
+
+
+# --- the agents daemon, as `gc-agent` answers for it -----------------------
+
+REPLY_MAX = 4096
+LINE_MAX = 2000
+OUTPUT_MARK = '--- output ---'
+
+
+def _session(agents: dict, session: str) -> dict:
+    found = agents['sessions'].get(session)
+    if found is None:
+        raise KeyError(f'no session {session!r}')
+    return found
+
+
+def _new_session(agents: dict, agent: str, cwd: str, mode: str, now: float) -> dict:
+    agents['seq'] += 1
+    session = f"{agent}:{agents['seq']:04d}-fake-session"
+    agents['sessions'][session] = {
+        'session': session, 'agent': agent, 'cwd': cwd, 'title': '', 'state': 'idle', 'mode': mode,
+        'updated_at': now, 'turns': [],
+    }
+    return agents['sessions'][session]
+
+
+def _new_turn(session: dict, message: str, via: str, now: float) -> int:
+    number = len(session['turns']) + 1
+    session['turns'].append({
+        'turn': number, 'via': via, 'message': message, 'started_at': now, 'ended': None, 'error': None,
+        'took': None, 'reply': None, 'doing': None, 'steps': [],
+    })
+    if number == 1:
+        session['title'] = (message.strip().splitlines() or [''])[0][:80]
+    session.update(state='working', updated_at=now)
+    return number
+
+
+def _add_step(turn: dict, kind: str, title: str, *, status: str = 'ok', note: Optional[str] = None,
+              input: str = '', output: str = '', files: Sequence[str] = (), text: Optional[str] = None) -> int:
+    number = len(turn['steps']) + 1
+    turn['steps'].append({
+        'step': number, 'kind': kind, 'title': title, 'status': status, 'note': note, 'input': input,
+        'output': output, 'files': list(files), 'text': text,
+    })
+    turn['doing'] = title if status == 'running' else None
+    return number
+
+
+def _end_turn(session: dict, now: float, *, reply: Optional[str], ended: str, error: Optional[str] = None,
+              took: Optional[int] = None) -> None:
+    turn = session['turns'][-1]
+    for step in turn['steps']:
+        if step['status'] == 'running':
+            step['status'] = 'failed' if ended != 'end_turn' else 'ok'
+    if reply is not None:
+        # The reply is the turn's last message: a step like any other thing the agent said.
+        _add_step(turn, 'said', (reply.strip().splitlines() or [''])[0][:120], text=reply)
+    turn.update(reply=reply, ended=ended, error=error, doing=None,
+                took=int(now - turn['started_at']) if took is None else took)
+    session.update(state='idle' if reply is not None or ended == 'cancelled' else 'failed', updated_at=now)
+
+
+def _did(turn: dict) -> dict:
+    kinds: dict[str, int] = {}
+    changed: list[str] = []
+    for step in turn['steps']:
+        kinds[step['kind']] = kinds.get(step['kind'], 0) + 1
+        if step['kind'] in ('edit', 'delete', 'move'):
+            changed += [path for path in step['files'] if path not in changed]
+    return {
+        'steps': len(turn['steps']), 'kinds': kinds,
+        'failed': sum(1 for step in turn['steps'] if step['kind'] == 'execute' and step['status'] == 'failed'),
+        'changed': changed[:3], 'changed_more': max(0, len(changed) - 3),
+    }
+
+
+def _as_session(session: dict) -> dict:
+    return {**{name: session[name] for name in ('session', 'agent', 'cwd', 'title', 'state', 'mode', 'updated_at')},
+            'turns': len(session['turns'])}
+
+
+def _turn_result(session: dict) -> dict:
+    head = {name: session[name] for name in ('session', 'agent', 'cwd', 'state', 'mode')}
+    if not session['turns']:
+        return {**head, 'turn': 0, 'via': None, 'reply': None, 'reply_chars': None, 'doing': None,
+                'did': {'steps': 0, 'kinds': {}, 'failed': 0, 'changed': [], 'changed_more': 0}, 'took': 0,
+                'ended': None, 'error': None}
+    turn = session['turns'][-1]
+    reply = turn['reply']
+    return {
+        **head, 'turn': turn['turn'], 'via': turn['via'],
+        'reply': reply[:REPLY_MAX] if reply is not None else None,
+        'reply_chars': len(reply) if reply is not None else None,
+        'doing': turn['doing'] if turn['ended'] is None else None, 'did': _did(turn),
+        'took': turn['took'] if turn['took'] is not None else int(conf.now().timestamp() - turn['started_at']),
+        'ended': turn['ended'], 'error': turn['error'],
+    }
+
+
+def _lines(text: str) -> list[str]:
+    return [line if len(line) <= LINE_MAX else line[:LINE_MAX] + '…' for line in text.splitlines()]
+
+
+def _first_line(text: Optional[str], limit: int) -> Optional[str]:
+    if text is None:
+        return None
+    return (text.strip().splitlines() or [''])[0][:limit]
+
+
+def _step_lines(step: dict) -> list[str]:
+    if step['kind'] in ('said', 'thought', 'plan', 'message'):
+        return _lines(step.get('text') or '')
+    return [*_lines(step['input']), OUTPUT_MARK, *_lines(step['output'])]
+
+
+def _step_row(step: dict) -> dict:
+    return {name: step[name] for name in ('step', 'kind', 'title', 'status', 'note')}
+
+
+def _steps_of(turn: dict) -> list[dict]:
+    """A turn's steps, with its message as step 0."""
+    message = {'step': 0, 'kind': 'message', 'title': _first_line(turn['message'], 120), 'status': 'ok',
+               'note': None, 'input': '', 'output': '', 'files': [], 'text': turn['message']}
+    return [message, *turn['steps']]
+
+
+class _AgentExit(Exception):
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+def _signed_in(machine: dict, agents: dict, name: str) -> bool:
+    """Whether the coding agent has a secret in the machine: what a test said, else what the machine was given."""
+    if name in agents['signed_in']:
+        return bool(agents['signed_in'][name])
+    from sandbox import keys
+
+    attached = {parsed[1] for parsed in (keys.owner_and_name(secret) for secret in machine['secrets']) if parsed}
+    return bool(attached & set(CODING_AGENTS[name]['secrets']))
+
+
+def _require_secret(machine: dict, agents: dict, name: str) -> None:
+    if not _signed_in(machine, agents, name):
+        table = CODING_AGENTS[name]
+        raise _AgentExit(5, f"{table['title']} needs a {' or '.join(table['secrets'])} secret, and this sandbox has none")
+
+
+def _agent_command(machine: dict, argv: list[str]) -> ExecResult:
+    """What the image's `gc-agent` prints: one line of JSON, or `gc-agent: <message>` and an exit code."""
+    inside = machine['inside']
+    agents = inside.setdefault('agents', _fresh_agents())
+    if agents['installed'] is None:
+        return ExecResult(127, 'sh: 1: gc-agent: not found\n')
+    try:
+        return ExecResult(0, json.dumps(_agent_answer(machine, agents, argv)) + '\n')
+    except _AgentExit as refused:
+        return ExecResult(refused.code, f'gc-agent: {refused.message}\n')
+
+
+def _agent_answer(machine: dict, agents: dict, argv: list[str]) -> dict:
+    inside, now = machine['inside'], conf.now().timestamp()
+    verb = argv[0] if argv else ''
+    options = argv[1:argv.index('--')] if '--' in argv else argv[1:]
+    message = argv[argv.index('--') + 1] if '--' in argv and len(argv) > argv.index('--') + 1 else None
+
+    def option(name: str) -> Optional[str]:
+        return options[options.index(name) + 1] if name in options and options.index(name) + 1 < len(options) else None
+
+    def number(name: str, default: Optional[int] = None) -> Optional[int]:
+        value = option(name)
+        if value is None:
+            return default
+        if not value.isdigit():
+            raise _AgentExit(2, f'{name} takes a number')
+        return int(value)
+
+    if verb == 'list':
+        limit = min(number('--limit', 10), 50)
+        found = sorted(agents['sessions'].values(), key=lambda s: (s['updated_at'], s['session']), reverse=True)
+        for name, field in (('--agent', 'agent'), ('--cwd', 'cwd'), ('--state', 'state')):
+            if option(name) is not None:
+                found = [session for session in found if session[field] == option(name)]
+        return {
+            'agents': [
+                {'name': name, 'title': table['title'], 'installed': name in agents['installed'],
+                 'signed_in': _signed_in(machine, agents, name), 'secrets': table['secrets']}
+                for name, table in CODING_AGENTS.items()
+            ],
+            'sessions': [_as_session(session) for session in found[:limit]], 'more': max(0, len(found) - limit),
+        }
+    if verb == 'start':
+        agent, cwd = option('--agent'), option('--cwd')
+        if agent not in CODING_AGENTS:
+            raise _AgentExit(2, f"no coding agent named {agent}: {', '.join(CODING_AGENTS)}")
+        if not message or not cwd or not cwd.startswith('/'):
+            raise _AgentExit(2, 'usage: gc-agent start --agent A --cwd DIR -- <message>')
+        if agent not in agents['installed']:
+            raise _AgentExit(6, f"{CODING_AGENTS[agent]['title']} is not installed in this image")
+        _require_secret(machine, agents, agent)
+        session = _new_session(agents, agent, cwd, 'auto', now)
+        turn = _new_turn(session, message, 'tools', now)
+        inside['last_activity'] = now
+        return {'session': session['session'], 'agent': agent, 'cwd': cwd, 'state': 'working', 'turn': turn}
+    if verb not in ('send', 'wait', 'stop', 'read'):
+        raise _AgentExit(2, f'unknown command {verb}')
+    session = agents['sessions'].get(option('--session') or '')
+    if session is None:
+        raise _AgentExit(3, f"no session {option('--session')}")
+    if verb == 'send':
+        if not message:
+            raise _AgentExit(2, 'usage: gc-agent send --session ID -- <message>')
+        if session['state'] in ('working', 'needs_input'):
+            raise _AgentExit(4, 'a turn is in progress on that session')
+        _require_secret(machine, agents, session['agent'])
+        turn = _new_turn(session, message, 'tools', now)
+        inside['last_activity'] = now
+        return {'session': session['session'], 'agent': session['agent'], 'cwd': session['cwd'],
+                'state': 'working', 'turn': turn}
+    if verb == 'wait':
+        number('--timeout', 30)
+        working = session['state'] == 'working'
+        if working:
+            inside['last_activity'] = now
+        return {**_turn_result(session), 'timed_out': working}
+    if verb == 'stop':
+        stopped = session['state'] in ('working', 'needs_input')
+        if stopped:
+            _end_turn(session, now, reply=None, ended='cancelled')
+        return {**_turn_result(session), 'stopped': stopped}
+    return _agent_read(session, option, number, '--steps' in options)
+
+
+def _agent_read(session: dict, option, number, steps: bool) -> dict:
+    turns, name = session['turns'], session['session']
+    turn_number, step_number, search = number('--turn'), number('--step'), option('--search')
+    offset = number('--offset', 0)
+    turn = None
+    if turn_number is not None:
+        if not 1 <= turn_number <= len(turns):
+            raise _AgentExit(2, f"no turn {turn_number}: the session has turns 1 to {len(turns)}")
+        turn = turns[turn_number - 1]
+    elif steps or step_number is not None:
+        raise _AgentExit(2, '--steps and --step need --turn')
+    if search is not None:
+        matches = [
+            {'turn': each['turn'], **_step_row(step)}
+            for each in ([turn] if turn is not None else turns) for step in _steps_of(each)
+            if search.lower() in '\n'.join([step['title'] or '', step['input'], step['output'], step.get('text') or '']).lower()
+        ]
+        return {'level': 'search', 'session': name, 'turn': turn_number, 'query': search,
+                'more': max(0, len(matches) - 20), 'matches': matches[:20]}
+    if turn is None:
+        limit = min(number('--limit', 10), 10)
+        end = max(0, len(turns) - offset)
+        shown = turns[max(0, end - limit):end]
+        return {
+            'level': 'session', **_as_session(session), 'total': len(turns), 'offset': offset,
+            'turns': [
+                {'turn': each['turn'], 'via': each['via'], 'message': _first_line(each['message'], 160),
+                 'reply': _first_line(each['reply'], 160), 'did': _did(each), 'ended': each['ended'],
+                 'took': each['took']}
+                for each in shown
+            ],
+        }
+    if step_number is not None:
+        every = _steps_of(turn)
+        if step_number >= len(every):
+            raise _AgentExit(2, f"no step {step_number}: turn {turn_number} has steps 0 to {len(every) - 1}")
+        step, limit = every[step_number], min(number('--limit', 200), 200)
+        lines = _step_lines(step)
+        return {'level': 'step', 'session': name, 'turn': turn_number, 'step': step_number, 'kind': step['kind'],
+                'title': step['title'], 'status': step['status'], 'files': step['files'],
+                'lines': lines[offset:offset + limit], 'total': len(lines), 'offset': offset}
+    if steps:
+        limit = min(number('--limit', 50), 50)
+        return {'level': 'steps', 'session': name, 'turn': turn_number, 'total': len(turn['steps']), 'offset': offset,
+                'steps': [_step_row(step) for step in turn['steps'][offset:offset + limit]]}
+    limit = min(number('--limit', 200), 200)
+    message, reply = _lines(turn['message']), turn['reply']
+    answer = {'level': 'turn', 'session': name, 'turn': turn_number, 'via': turn['via'], 'ended': turn['ended'],
+              'error': turn['error'], 'took': turn['took'], 'did': _did(turn),
+              'message': {'lines': message[:20], 'total': len(message)}, 'reply': None}
+    if reply is not None:
+        lines = _lines(reply)
+        answer['reply'] = {'lines': lines[offset:offset + limit], 'total': len(lines), 'offset': offset}
+    return answer

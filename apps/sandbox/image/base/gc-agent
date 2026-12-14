@@ -1,0 +1,8 @@
+#!/opt/gc/bin/python -sE
+# The gc-agent CLI (gcd/gcagent.py). -sE: nothing in the caller's environment or
+# home directory changes which modules this imports.
+import sys
+
+from gcd.gcagent import main
+
+sys.exit(main())

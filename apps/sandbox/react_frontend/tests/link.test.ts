@@ -87,7 +87,7 @@ const last = () => FakeSocket.made[FakeSocket.made.length - 1];
 beforeEach(() => { vi.useFakeTimers(); FakeSocket.made = []; });
 afterEach(() => { vi.useRealTimers(); });
 
-function terminal(w: World, kind: 'terminal' | 'browser' = 'terminal') {
+function terminal(w: World, kind: 'terminal' | 'browser' | 'agents' = 'terminal') {
   const sockets: unknown[] = [];
   const link = new SocketLink(ORIGIN, w.io, {
     kind, query: () => 's=1', onSocket: (socket) => sockets.push(socket), WebSocket: FakeSocket as unknown as typeof WebSocket,
@@ -529,6 +529,92 @@ describe('a terminal or browser window', () => {
     link.send('now');
 
     expect(last().sent).toEqual(['now']);
+  });
+});
+
+describe('the Agents window on a machine with no agents daemon', () => {
+  it('says the image has none once the machine has refused its handshake twice, and goes on asking without starting anything', async () => {
+    const w = world();
+    const { link, phase } = terminal(w, 'agents');
+    link.open();
+    await settle();
+
+    // The machine's router answers the handshake with 502: a browser gives that no code of the proxy's.
+    last().shut(1006);
+    expect(phase()).toBe('opening');
+    await after(500);
+    last().shut(1006);
+    expect(phase()).toBe('missing');
+
+    // A daemon that was only late to come up is found on a later try.
+    await after(10_000);
+    expect(w.renews).toEqual([false, true, true]);
+    last().accept();
+    expect([phase(), link.connected]).toEqual(['live', true]);
+  });
+
+  it('says so at once when the proxy closes the socket to say it', async () => {
+    const w = world();
+    const { link, phase } = terminal(w, 'agents');
+    link.open();
+    await settle();
+
+    last().shut(4404);
+
+    expect(phase()).toBe('missing');
+  });
+
+  it('takes a drop of a connection that had opened for a drop, however often', async () => {
+    const w = world();
+    const { link, phase } = terminal(w, 'agents');
+    link.open();
+    await settle();
+    for (let round = 0; round < 3; round += 1) {
+      last().accept();
+      last().shut(1006);
+      expect(phase()).toBe('reconnecting');
+      await after(10_000);
+    }
+  });
+
+  it('takes a machine that does not answer, or a sandbox with none, for what it is', async () => {
+    const w = world();
+    const { link, phase } = terminal(w, 'agents');
+    link.open();
+    await settle();
+    last().shut(4502);
+    await after(500);
+    last().shut(4502);
+    await after(1000);
+    last().shut(4409);
+
+    expect(phase()).toBe('opening');
+  });
+
+  it('lets go when the sandbox is stopped under it', async () => {
+    const w = world();
+    const { link, phase } = terminal(w, 'agents');
+    link.open();
+    await settle();
+    last().shut(4404);
+    w.wanted = false;
+
+    link.wantedChanged();
+    await after(60_000);
+
+    expect([phase(), w.renews]).toEqual(['stopped', [false]]);
+  });
+
+  it('leaves a terminal whose handshake is refused to come back as it always has', async () => {
+    const w = world();
+    const { link, phase } = terminal(w);
+    link.open();
+    await settle();
+    last().shut(1006);
+    await after(500);
+    last().shut(1006);
+
+    expect(phase()).toBe('opening');
   });
 });
 

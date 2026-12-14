@@ -4,7 +4,7 @@ import type { Phase } from '../model';
 import type { LinkPhase } from '../windows/link';
 import { ACTION_LABEL, overlayOf } from '../windows/overlay';
 
-const of = (phase: Phase, link: LinkPhase, more: { message?: string; shown?: boolean; port?: number; kind?: 'terminal' | 'preview' } = {}) =>
+const of = (phase: Phase, link: LinkPhase, more: { message?: string; shown?: boolean; port?: number; kind?: 'terminal' | 'preview' | 'agents' } = {}) =>
   overlayOf({ phase, link: { phase: link, message: more.message }, kind: more.kind ?? 'terminal', port: more.port, shown: more.shown ?? false });
 
 describe('what a window shows while it is not live', () => {
@@ -59,6 +59,12 @@ describe('what a window shows while it is not live', () => {
     expect(of('running', 'signin')?.action).toBe('signin');
     expect(of('running', 'ended')).toMatchObject({ title: 'The shell exited', action: 'new-shell' });
     expect(of('running', 'blocked')?.action).toBe('new-tab');
+  });
+
+  it('says the image has no coding agents where the machine has no agents daemon, and offers the terminal', () => {
+    expect(of('running', 'missing', { kind: 'agents' })).toMatchObject({
+      look: 'cover', busy: false, title: 'Coding agents are not in this sandbox’s image', action: 'terminal',
+    });
   });
 
   it('has words for every action', () => {

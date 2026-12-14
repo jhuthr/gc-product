@@ -24,6 +24,8 @@ class HomeTests(SandboxTestCase):
         self.assertIn('None yet. Create one with `create_sandbox`', place.text)
         self.assertIn('`sandbox.creator` role', place.text)
         self.assertIn('`CLAUDE_CODE_OAUTH_TOKEN` for `api.anthropic.com`', place.text)
+        self.assertIn("For coding work, hand the task to a coding agent in the sandbox", place.text)
+        self.assertIn('`/sandbox/<sandbox id>/coding-agents`', place.text)
         self.assertEqual(place.tools, ('create_sandbox', 'create_environment', 'set_secret', 'list_options'))
 
     async def test_home_lists_my_sandboxes_with_what_each_is_doing(self):
@@ -108,13 +110,14 @@ class SandboxPlaceTests(SandboxTestCase):
         self.assertIn(f"- 3000: http://p3000-{local_id}.sbx.localhost:8144/", place.text)
         self.assertIn('`wait: false`, and `hold: true`', place.text)
         self.assertIn('wait in the background so you stay free to talk', place.text)
-        self.assertIn('A reply can take a while: if you can, wait in the background', place.text)
         self.assertNotIn('start_task', place.text)
-        self.assertIn('`delegate(prompt=...)`', place.text)
+        self.assertIn(
+            f"Coding agents (Claude Code, Codex) work here: open `/sandbox/{sandbox_id}/coding-agents` to hand one "
+            "a task.", place.text)
         self.assertIn('## Runs\nNone yet.', place.text)
         self.assertNotIn('MCP', place.text)
         self.assertNotIn("egress certificate", place.text)
-        self.assertEqual(place.tools, ('start', 'stop', 'run', 'delegate', 'update_sandbox'))
+        self.assertEqual(place.tools, ('start', 'stop', 'run', 'update_sandbox'))
 
     async def test_a_sandbox_placed_in_something_says_where(self):
         ana = await self.creator()
@@ -146,7 +149,7 @@ class SandboxPlaceTests(SandboxTestCase):
 
         self.assertIn('State: stopped', place.text)
         self.assertIn('Saved: 2027-01-04 13:00 UTC. Its disk is deleted on 2027-01-11', place.text)
-        self.assertEqual(place.tools, ('start', 'stop', 'run', 'delegate', 'update_sandbox'))
+        self.assertEqual(place.tools, ('start', 'stop', 'run', 'update_sandbox'))
 
     async def test_a_sandbox_on_its_way_up_says_whether_it_comes_back_as_it_was_left(self):
         ana = await self.creator()
@@ -222,6 +225,7 @@ class SandboxPlaceTests(SandboxTestCase):
                 self.assertIn(f"This is Web app's {kind} window, for a person", place.text)
                 self.assertIn(f"Its sandbox: Web app · sandbox.Sandbox · {sandbox_id}", place.text)
                 self.assertIn('use `run` here or at the sandbox', place.text)
+                self.assertIn(f"coding agents place: `/sandbox/{sandbox_id}/coding-agents`", place.text)
                 self.assertEqual(place.tools, ('run',))
 
     async def test_the_note_on_containers_shows_only_when_the_owner_has_a_secret(self):

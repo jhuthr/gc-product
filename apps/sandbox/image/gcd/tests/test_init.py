@@ -451,3 +451,24 @@ def test_the_installed_supervisor_is_the_image_entrypoint():
         assert f.readline().startswith("#!/opt/gc/bin/python")
     check = subprocess.run(["/opt/gc/bin/python", "-m", "py_compile", "/usr/local/bin/gc-init"], capture_output=True)
     assert check.returncode == 0, check.stderr
+
+
+def test_the_image_runs_every_daemon_of_gcd():
+    """gc-init's services are the daemons gcd names, the agents daemon among them, in the workspace: the
+    coding agents' adapters are its children and start where a person's work is."""
+    import importlib.machinery
+    import importlib.util
+
+    import gcd
+
+    # The gc-init beside this gcd: the one installed is its copy in the image, and may be another's elsewhere.
+    path = os.path.join(os.path.dirname(os.path.abspath(gcd.__file__)), "..", "base", "gc-init")
+    if not os.path.exists(path):
+        path = "/usr/local/bin/gc-init"
+    loader = importlib.machinery.SourceFileLoader("gc_init_services", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("gc_init_services", loader))
+    loader.exec_module(module)
+    services = {service.name: service for service in module.services()}
+    assert set(gcd.DAEMON_PORTS) - {"editor"} <= set(services) and "editor" in services
+    agents = services["agents"]
+    assert agents.argv == [module.PYTHON, "-m", "gcd.agents"] and agents.cwd == module.WORKSPACE

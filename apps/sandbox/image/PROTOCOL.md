@@ -12,6 +12,7 @@ calls GraphCore.
 | 7781 | `127.0.0.1` | Terminal daemon (WebSocket). |
 | 7782 | `127.0.0.1` | Browser daemon (WebSocket). |
 | 7783 | `127.0.0.1` | Editor (openvscode-server, no connection token, folder `/workspace`). |
+| 7784 | `127.0.0.1` | Agents daemon: the coding agents' sessions (WebSocket for the Agents window, HTTP for `gc-agent`). |
 | 9222 | `127.0.0.1` | CDP endpoint for agents inside the machine. Never routed. |
 | 8931 | `127.0.0.1` | Playwright MCP onto the same browser, for agents inside the machine; the router's target `mcp` for agents outside it. Never an app port. |
 
@@ -23,10 +24,10 @@ trusts whoever reaches it.
 Every request to port 7780, HTTP or WebSocket, carries one header set by
 GraphCore's proxy and never by a browser:
 
-    X-GC-Target: terminal | browser | editor | mcp | port:<n>
+    X-GC-Target: terminal | browser | editor | agents | mcp | port:<n>
 
 `<n>` is a decimal port, 1 to 65535, no leading zero. The router removes the
-header and forwards the request to `127.0.0.1` on 7781, 7782, 7783, 8931 or
+header and forwards the request to `127.0.0.1` on 7781, 7782, 7783, 7784, 8931 or
 `<n>` (for `port:<n>`, `[::1]:<n>` is tried when `127.0.0.1:<n>` refuses).
 
 Forwarded unchanged: method, path, query string, body, and all end-to-end
@@ -42,7 +43,9 @@ both directions without buffering. For `port:<n>` only:
 For `mcp`, `Host` becomes `127.0.0.1:8931` and `Origin` is dropped: the
 server behind it answers its own loopback name and no page in a browser
 (Agents in the browser), and whoever comes this way was let in by GraphCore's
-proxy.
+proxy. The same for `agents`, with `127.0.0.1:7784`: the Agents window is a
+page, and its socket comes with the `Origin` of the window's host, which
+GraphCore's proxy has judged before it let the socket in.
 
 WebSockets are relayed message by message in both directions, with the
 subprotocol the target chose, pings and pongs, and the close code and reason
@@ -56,7 +59,7 @@ is owed data.
 
 | Status | Body | When |
 |---|---|---|
-| 400 | `{"code":"bad_target"}` | `X-GC-Target` is missing, repeated or malformed, or names a refused port: 7780 to 7783, 2280, 2281, 22220, 9222, 8931, Chromium's own debugging port and the port the Playwright MCP process listens on. |
+| 400 | `{"code":"bad_target"}` | `X-GC-Target` is missing, repeated or malformed, or names a refused port: 7780 to 7784, 2280, 2281, 22220, 9222, 8931, Chromium's own debugging port and the port the Playwright MCP process listens on. |
 | 502 | `{"code":"not_listening","target":"port:3000"}` | Nothing accepts connections on the target's port. Answered at once, no retry. `target` is the header value. |
 | 502 | `{"code":"upstream_error","target":"port:3000"}` | The target accepted the connection and failed before answering. |
 | target's 4xx/5xx | `{"code":"websocket_refused","target":"port:3000"}` | The target answered a WebSocket handshake with an HTTP error. |
@@ -66,7 +69,7 @@ is owed data.
 
 | Request | Target header | Response |
 |---|---|---|
-| `GET /__gc/health` | none | 200 `{"ok": true, "daemons": {"terminal": true, "browser": true, "editor": true, "docker": true}}`. Each value is a loopback check made for this request (a TCP connect; for `docker`, `/_ping` on its socket). `ok` is true when all four are. Always 200. |
+| `GET /__gc/health` | none | 200 `{"ok": true, "daemons": {"terminal": true, "browser": true, "editor": true, "agents": true, "docker": true}}`. Each value is a loopback check made for this request (a TCP connect; for `docker`, `/_ping` on its socket). `ok` is true when all five are. Always 200. |
 | `POST /__gc/activity` | any or none | 204. Stamps activity. Other methods: 405. |
 | `GET /__gc/activity.js` | any or none | 200, the script below. |
 
@@ -102,8 +105,10 @@ written at most once per second and reported by `gc-run status` as
 | `mcp` (the router) | A `POST`: an agent outside the machine asking something of the browser. | `GET` (the stream it listens on) and `DELETE`. |
 | `editor` (the router) | `POST /__gc/activity`. | Everything else, including the editor's own WebSocket. |
 | `port:<n>` (the router) | Any request whose method is not GET, HEAD or OPTIONS. A GET whose `Sec-Fetch-Dest` is `document`; when that header is absent, a GET whose `Accept` starts with `text/html`. | Every other GET (polling, assets, `Sec-Fetch-Dest: iframe`), HEAD, OPTIONS, WebSocket handshakes and traffic. |
+| `agents` (the daemon) | Window messages `new`, `send`, `stop`, `answer`. | Connect, `open`, `close`, `mode`. `gc-agent` calls other than `wait`. A turn in progress keeps the machine on another way (`gc-run status`'s `agents`). |
 | `gc-run start` | Each call. | |
 | `gc-run wait` | When it starts waiting and every 30 s while it waits. | |
+| `gc-agent wait` | When it starts waiting and every 30 s while it waits. | |
 
 ## Terminal WebSocket
 
@@ -366,6 +371,227 @@ agent that plays by the rules: a script run over CDP (`Runtime.evaluate`) is
 reading as far as port 9222 can tell, so a CDP client that changes a page
 from a script is not stopped there.
 
+## Agents WebSocket
+
+Target `agents`, any path. Text frames, one JSON object each. The Agents
+window's view of the machine's coding agents: every session, and the events
+of the ones it opens as they happen.
+
+The Agents daemon (`gcd.agents`) is the client of the Agent Client Protocol
+(ACP) to each coding agent's adapter, which it starts on its stdio when a
+session first needs it, keeps between turns, and stops after 10 minutes with
+no turn in progress and no window attached (`GC_AGENTS_IDLE_S`). A
+conversation lives in the coding agent's own store (`~/.claude` for Claude
+Code), so the harness's own command in a terminal continues the same ones.
+
+| Agent | Title | Adapter | Signs in with any of |
+|---|---|---|---|
+| `claude` | Claude Code | `claude-agent-acp`, with `CLAUDE_CODE_EXECUTABLE` naming the image's `claude` | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
+| `codex` | Codex | `codex-acp`, which is told to `authenticate` with `openai-api-key` (or `codex-api-key`) when that key is in its environment | `OPENAI_API_KEY` |
+
+- **Installed** is the adapter found on `PATH`. An image without one lists
+  the agent with `installed: false`.
+- **Environment.** An adapter starts with the daemon's environment, then
+  `secrets.env`. When `secrets.env` has changed since it started and no turn
+  of its is in progress, it is started again before its next turn: a
+  stored secret reaches the next message. **Signed in** is one of the
+  agent's secrets in that environment.
+- **Sessions.** A session's id is `<agent>:<the agent's own id>`. The list
+  is each agent's `session/list` merged with the daemon's journals, so a
+  session started in a terminal is listed. After an adapter restart a
+  session is reattached with `session/resume`, or `session/load` where the
+  agent has only that. One turn at a time.
+- **Modes.** `auto` is the agent's mode that allows every tool call
+  (`bypassPermissions` for Claude Code, `full-access` for Codex): a
+  permission the agent asks for anyway is granted by the daemon, with the
+  first `allow_once` option. `ask` is the agent's default mode (`default`,
+  Codex's `auto`); its permission requests go to the windows that have the
+  session open, and the session is `needs_input` until one answers.
+- **Settings.** An agent's ACP session config options (Claude Code: model,
+  effort, fast mode, ultracode, mode) are a session's settings, a select's
+  groups flattened; an agent with modes and no mode option gets a `mode`
+  setting made from its modes. A window sets one with `set`. The agent's own
+  mode is the `mode` setting, and the session's `auto` or `ask` follows it:
+  `auto` is the allow-everything mode, any other asks. When the agent changes
+  mode itself (it leaves plan mode), the session follows. What a person set
+  is journaled and set again when an adapter takes the session up again,
+  which starts it with the agent's defaults. A new session's settings are
+  the agent's `session/options` (asked at most every 5 minutes), in the mode
+  an `auto` session gets; what `new` chose is set as the session starts
+  (`configOptions` on `session/new`).
+- **Commands, context and title.** An agent's slash commands
+  (`available_commands_update`), the context used (`usage_update`) and the
+  title it gives a session (`session_info_update`) reach the windows that
+  have the session open. Its last commands are kept under
+  `/var/lib/gc/agents/<agent>/commands.json`, for a new session's box; the
+  context used after a turn and the title are journaled. A command runs by
+  sending it as the message (`/compact`), as in the agent's own terminal.
+- **Images** go with a message when the agent takes them (ACP
+  `promptCapabilities.image`): at most 4, PNG, JPEG, GIF or WebP, 5 MB each,
+  in base64. They are kept in the session's data file, and a window fetches
+  one with `image`.
+- **Journal.** For each session the daemon keeps a line a turn and a line a
+  step under `/var/lib/gc/agents/` (Files). Streamed text is one `said` (or
+  `thought`) step. A session the daemon did not drive has no journal: the
+  first read loads it, and the history the agent replays is journaled with
+  `via: terminal`, a turn per user message (when each was sent and how long
+  it took are not in a replay).
+- The daemon refuses with 403 a request with an `Origin` header or a `Host`
+  other than `127.0.0.1:7784` or `localhost:7784`, as port 8931 does.
+
+Server to client:
+
+| Message | Meaning |
+|---|---|
+| `{"type":"agents","agents":[{"name","title","installed","signed_in","secrets":[…]}]}` | On connect, and when it changes. |
+| `{"type":"sessions","sessions":[Session…]}` | Every session, newest first. On connect, and on every change. |
+| `{"type":"folders","root":<the workspace>,"folders":[<path>…],"more":<int>}` | The folders directly in the workspace (`/workspace`), hidden ones left out, sorted, at most 200, for a new session's folder. On connect, and as the answer to `folders`. |
+| `{"type":"started","ref":<the new's ref>,"session":<id>}` | The `new` with that `ref` started this session. |
+| `{"type":"history","session","mode","state","turns":[Turn…],"more":<int>,"ask":Ask\|null,"title","settings":Settings}` | Answer to `open`: the last 20 turns in order (those before `before` when it was given), with their steps; `more` is how many earlier turns were not sent; `ask` is an approval still waiting. Opened (not a page of earlier turns), the session is taken up by its agent's adapter, and its settings and commands follow as events. |
+| `{"type":"options","agent","options":[Option…]\|null,"commands":[Command…]\|null,"images":<bool>}` | Answer to `options`: what a new session of that agent would have. `null`: the agent did not say. |
+| `{"type":"image","session","turn","index","mime","data"}` | Answer to `image`: one image sent with a turn's message, in base64. |
+| `{"type":"update","session":<id>,"event":Event}` | One event of a session this socket has open. |
+| `{"type":"error","re":<client message type>,"message":<one line>,"code":"conflict"\|"no_secret"\|"not_found"\|"invalid"\|"error"}` | A message could not be done. |
+
+    Session = {"session","agent","cwd","title","state","mode","turns","updated_at"}
+    Turn    = {"turn","via","message","started_at","ended","error","took","images":[{"mime"}],"steps":[Step…]}
+    Step    = {"step","kind","title","status","text","input","output","files":[…],
+               "diffs":[{"path","old","new"}]|null,"plan":[{"content","status"}]|null,"cut",
+               "at":<epoch>|null,"took":<seconds>|null}
+    Settings = {"options":[Option…]|null,"commands":[Command…]|null,"usage":Usage|null}
+    Option  = {"id","name","description","category","type":"select"|"boolean","value",
+               "choices":[{"value","name","description","group"}]}
+    Command = {"name","description","hint"}
+    Usage   = {"used","size","cost":{"amount","currency"}|null}
+    Ask     = {"id","turn","step","title","options":[{"id","name","kind"}]}
+    Event   = {"kind":"turn","turn":Turn}                 a turn started (steps empty)
+            | {"kind":"step","turn":n,"step":Step}        a step started or changed: replaces that step
+            | {"kind":"text","turn":n,"step":k,"append"}  streamed text added to a said or thought step
+            | {"kind":"ask","ask":Ask}
+            | {"kind":"asked","id"}                       that approval was answered or withdrawn
+            | {"kind":"mode","mode"}
+            | {"kind":"options","options":[Option…]}      the session's settings changed
+            | {"kind":"commands","commands":[Command…]}
+            | {"kind":"usage","usage":Usage}              the context used, as the agent says it
+            | {"kind":"title","title"}                    the agent named the session
+            | {"kind":"end","turn":n,"ended","error","took"}
+
+`state` is `idle`, `working`, `needs_input` or `failed` (the last turn
+ended `error`). `via` is `tools` (gc-agent), `window` or `terminal`.
+`ended` is `end_turn`, `cancelled`, `refusal`, `max_tokens` or `error`. A
+step's `kind` is `said`, `thought`, `plan` or ACP's tool kind (`read`,
+`edit`, `execute`, `search`, `fetch`, `think`, `delete`, `move`, `other`);
+its `status` is `running`, `ok` or `failed`. `input`, `output` and each side
+of a diff are cut at 16384 characters, and `cut` says one was. `diffs` are
+an edit's ACP diffs, paths relative to the session's folder. A step seen
+live has `at`, when it started, and `took` once it is done (a thought is
+done when the next step starts). An option's `category` is ACP's (`model`,
+`thought_level`, `mode`, …), or null.
+
+Client to server:
+
+| Message | Meaning |
+|---|---|
+| `{"type":"open","session":<id>,"before":<turn>}` | Follow the session; answered with `history`. `before` (optional) asks for the page of turns before that one. |
+| `{"type":"close","session":<id>}` | Stop following it. |
+| `{"type":"new","ref":<string>,"agent","cwd","message","mode":"auto"\|"ask","options":{<id>:<value>},"images":[Image…]}` | Start a session and its first turn; answered with `started` or `error`. `options` (optional) are its settings; a `mode` among them decides `auto` or `ask`. |
+| `{"type":"send","session":<id>,"message","images":[Image…]}` | The next turn. With images, the message may be empty. |
+| `{"type":"set","session":<id>,"option":<id>,"value"}` | Set one of the session's settings: the model, the effort, the mode… |
+| `{"type":"options","agent"}` | Ask what a new session of the agent would have; answered with `options`. |
+| `{"type":"image","session":<id>,"turn":n,"index":i}` | Ask for an image sent with a turn's message; answered with `image`. |
+| `{"type":"stop","session":<id>}` | Cancel the turn in progress. |
+| `{"type":"answer","session":<id>,"id":<ask id>,"option":<option id>}` | Answer an approval. |
+| `{"type":"mode","session":<id>,"mode":"auto"\|"ask"}` | Set the session's mode. Switching to `auto` grants an approval still waiting. |
+| `{"type":"folders"}` | Ask again for the workspace's folders; answered with `folders`. |
+
+Turns a window sends are `via: window`. Unknown types are ignored. The
+server pings every 20 s, and closes a client more than 4096 messages behind
+with 1013. Largest client message: 16 MiB (its images are in it).
+
+    Image = {"mime":"image/png"|"image/jpeg"|"image/gif"|"image/webp","data":<base64>}
+
+## gc-agent
+
+`/usr/local/bin/gc-agent`, called through the host platform's exec API, as
+`gc-run` is. It asks the Agents daemon over loopback (`POST
+http://127.0.0.1:7784/v1/<call>` with a JSON object; a refusal is
+`{"error":{"code","message"}}` with a 4xx or 5xx status; `GET /v1/working`
+is `{"working":<n>}`) and prints one line of JSON on stdout, exit 0.
+Errors: one line on stderr, `gc-agent: <message>`, never containing an
+environment value, and exit 2 (bad usage, an unknown agent, a folder that
+is not one, a turn or step that does not exist), 3 (unknown session), 4 (a
+turn in progress), 5 (no secret for the coding agent; the message names
+them), 6 (the coding agent is not in this image) or 1 (anything else, the
+daemon not running included).
+
+The message is one argument after `--`. It reaches the coding agent as an
+ACP prompt: no shell reads it. At most 65536 characters.
+
+`gc-agent list [--agent A] [--cwd DIR] [--state S] [--limit N]`
+
+    {"agents":[{"name","title","installed","signed_in","secrets":[…]}],
+     "sessions":[Session…], "more":<int>}
+
+Sessions newest first, at most `N` (default 10, at most 50); `more` is how
+many more match.
+
+`gc-agent start [--agent A] [--cwd DIR] -- <message>`
+
+    {"session","agent","cwd","state":"working","turn":1}
+
+`A` defaults to `claude`, `DIR` to `/workspace`. Mode `auto`, `via: tools`.
+
+`gc-agent send --session ID -- <message>`
+
+    {"session","agent","cwd","state":"working","turn":<n>}
+
+`gc-agent wait --session ID --timeout S`
+
+    TurnResult + {"timed_out":<bool>}
+
+    TurnResult = {"session","agent","cwd","state","mode","turn","via",
+                  "reply":<at most 4096 chars>|null,"reply_chars":<int>|null,
+                  "doing":<the step in progress>|null,"did":Did,"took":<s>,
+                  "ended":…|null,"error":<one line>|null}
+    Did = {"steps","kinds":{<kind>:<n>},"failed":<failed execute steps>,
+           "changed":[<at most 3 files>],"changed_more":<int>}
+
+The latest turn's result, when the session's state leaves `working` (so also
+on `needs_input`) or after `S` seconds; at once when no turn is in progress.
+A session with no turn: `turn` 0, `reply` null. `reply` is the turn's last
+`said` step; `reply_chars` over 4096 means it was cut. `doing` is set only
+while working.
+
+`gc-agent stop --session ID`
+
+    TurnResult + {"stopped":<bool>}
+
+`stopped` is false when no turn was in progress. The agent is asked to
+cancel; a turn it has not ended after 10 s is ended here.
+
+`gc-agent read --session ID [--turn N] [--steps] [--step K] [--search T] [--offset N] [--limit N]`
+
+One of five shapes. Each list is cut to its bound whatever `--limit` asks;
+`offset` is 0-based; a line is cut at 2000 characters (with `…`).
+
+    session  {"level":"session",…Session,"total","offset","turns":[{"turn","via",
+              "message":<first line, 160>,"reply":<first line, 160>|null,"did","ended","took"}]}
+              the last 10 turns in order; offset counts back from the newest
+    turn     {"level":"turn","session","turn","via","ended","error","took","did",
+              "message":{"lines":[≤20],"total"},"reply":{"lines":[≤200],"total","offset"}}
+    steps    {"level":"steps","session","turn","total","offset",
+              "steps":[{"step","kind","title":<one line, 120>,"status","note"}]}     50 at most
+    step     {"level":"step","session","turn","step","kind","title","status","files",
+              "lines":[≤200],"total","offset"}
+              the input, a line "--- output ---", the output (an edit's diffs after it);
+              a said, thought or plan step's text; step 0 is the turn's message (kind "message")
+    search   {"level":"search","session","turn":<n>|null,"query","more",
+              "matches":[{"turn","step","kind","title","status","note"}]}         20 at most
+
+`note` is `exit <n>` for a command that exited non-zero, `failed` or
+`interrupted` for another failed step. `search` matches titles, inputs,
+outputs and messages, without regard to case.
+
 ## gc-run
 
 `/usr/local/bin/gc-run`, called through the host platform's exec API. Each
@@ -394,7 +620,8 @@ run then exits 127).
      "runs":[{"id":"<id>","state":"running"|"exited","exit_code":<int|null>,
               "hold":<bool>,"started_at":<epoch s>,"ended_at":<epoch s, to the ms|null>}],
      "ports":[<int>],
-     "daemons":{"terminal":<bool>,"browser":<bool>,"editor":<bool>,"docker":<bool>}}
+     "daemons":{"terminal":<bool>,"browser":<bool>,"editor":<bool>,"agents":<bool>,"docker":<bool>},
+     "agents":{"working":<int>}}
 
 `runs` is ordered by `started_at`, then id. `exit_code` is the command's exit
 status, or 128 + the signal number when a signal ended it. A run whose
@@ -402,8 +629,12 @@ processes are gone without a recorded exit (the machine was killed) is
 `exited` with `exit_code` and `ended_at` null. Runs that ended more than 7
 days ago are deleted by this call. `ports` lists, ascending, the TCP ports
 with a listener on any address, without 22, 2280, 2281, 2375, 2376, 7780 to
-7783, 8931, 9222, 22220, Chromium's debugging port, the Playwright MCP
+7784, 8931, 9222, 22220, Chromium's debugging port, the Playwright MCP
 process's own port, and sockets held by `dockerd`, `containerd` or `sshd`. `daemons` is as in `/__gc/health`.
+`agents.working` is the number of coding-agent sessions with a turn in
+progress, asked of the Agents daemon with a half-second timeout: 0 when it
+does not answer. A session waiting for a person's approval (`needs_input`)
+is not counted.
 
 `gc-run wait --id <id> --timeout <seconds>`
 
@@ -478,7 +709,10 @@ A process already running does not see a later change.
       runs/<id>/pid        pid of the run's process group leader
       runs/<id>/exit       the exit code, written when the run ends
       browser/shared/      Chromium's user-data-dir
-    /var/log/gc/<name>.log init, dockerd, router, terminal, browser, editor
+      agents/<agent>/<session>.jsonl  the Agents daemon's journal of a session (Agents WebSocket)
+      agents/<agent>/<session>.data   what its steps said, took and gave, and its images, which the journal points into
+      agents/<agent>/commands.json    the agent's slash commands, as it last named them
+    /var/log/gc/<name>.log init, dockerd, router, terminal, browser, agents, editor
     /workspace             default working directory of shells, runs and the editor
 
 ## Changes from v1

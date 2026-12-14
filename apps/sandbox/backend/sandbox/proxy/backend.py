@@ -2,8 +2,8 @@
 
 The proxy holds no opinion about access. It runs, with the viewer's own token,
 the strategies the window needs them to be allowed: `Start` (which needs Read,
-and starts a stopped sandbox) and, for the terminal, the browser, the editor
-and an agent's way to the browser, `Observe` (which needs Write and changes
+and starts a stopped sandbox) and, for the terminal, the browser, the coding
+agents, the editor and an agent's way to the browser, `Observe` (which needs Write and changes
 nothing a person set).
 
 A window that is already open asks again by itself, when its socket dropped or
@@ -28,7 +28,7 @@ RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp'
 START_TIMEOUT = 180
 READ_TIMEOUT = 20
 # Windows that reach into the machine as its owner would, and the agents' address, which does the same.
-WRITING_WINDOWS = frozenset({'terminal', 'browser', 'editor', 'mcp'})
+WRITING_WINDOWS = frozenset({'terminal', 'browser', 'agents', 'editor', 'mcp'})
 
 # The kernel's error codes (graphcore.public.errors), as the HTTP status the app page is answered with.
 _STATUS_OF = {
@@ -79,7 +79,8 @@ class Backend:
             except Refused as refused:
                 if refused.status != 403:
                     raise
-                doing = 'driving its browser' if window == 'mcp' else f'opening its {window}'
+                doing = ('driving its browser' if window == 'mcp' else 'opening its coding agents'
+                         if window == 'agents' else f'opening its {window}')
                 raise Refused(
                     403, f"You can see this sandbox, but {doing} needs permission to change it.", 'forbidden')
         return Admitted(provider=str(entity.get('provider') or ''), name=str(entity.get('name') or ''))

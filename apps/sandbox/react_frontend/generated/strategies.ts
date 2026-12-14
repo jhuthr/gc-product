@@ -172,21 +172,118 @@ export const SandboxStrategies = {
     };
   },
 
-  delegate(
+  listCodingSessions(
+    targetEntityId: string | null,
+    params: {
+      agent?: string;
+      cwd?: string;
+      state?: 'idle' | 'working' | 'needs_input' | 'failed';
+      limit?: number;
+    },
+  ) {
+    return {
+      strategy_name: 'ListCodingSessions',
+      target_entity_id: targetEntityId,
+      param_config: {
+        agent: params.agent,
+        cwd: params.cwd,
+        state: params.state,
+        limit: params.limit,
+      },
+    };
+  },
+
+  startCodingSession(
     targetEntityId: string | null,
     params: {
       prompt: string;
-      harness?: 'claude';
+      agent?: string;
       cwd?: string;
     },
   ) {
     return {
-      strategy_name: 'Delegate',
+      strategy_name: 'StartCodingSession',
       target_entity_id: targetEntityId,
       param_config: {
         prompt: params.prompt,
-        harness: params.harness,
+        agent: params.agent,
         cwd: params.cwd,
+      },
+    };
+  },
+
+  sendToCodingSession(
+    targetEntityId: string | null,
+    params: {
+      session: string;
+      message: string;
+    },
+  ) {
+    return {
+      strategy_name: 'SendToCodingSession',
+      target_entity_id: targetEntityId,
+      param_config: {
+        session: params.session,
+        message: params.message,
+      },
+    };
+  },
+
+  waitForCodingSession(
+    targetEntityId: string | null,
+    params: {
+      session: string;
+      timeout?: number;
+    },
+  ) {
+    return {
+      strategy_name: 'WaitForCodingSession',
+      target_entity_id: targetEntityId,
+      param_config: {
+        session: params.session,
+        timeout: params.timeout,
+      },
+    };
+  },
+
+  interruptCodingSession(
+    targetEntityId: string | null,
+    params: {
+      session: string;
+    },
+  ) {
+    return {
+      strategy_name: 'InterruptCodingSession',
+      target_entity_id: targetEntityId,
+      param_config: {
+        session: params.session,
+      },
+    };
+  },
+
+  readCodingSession(
+    targetEntityId: string | null,
+    params: {
+      session: string;
+      turn?: number;
+      steps?: boolean;
+      step?: number;
+      search?: string;
+      offset?: number;
+      limit?: number;
+    },
+  ) {
+    return {
+      strategy_name: 'ReadCodingSession',
+      target_entity_id: targetEntityId,
+      param_config: {
+        session: params.session,
+        turn: params.turn,
+        steps: params.steps,
+        step: params.step,
+        search: params.search,
+        offset: params.offset,
+        limit: params.limit,
       },
     };
   },
@@ -203,44 +300,6 @@ export const SandboxStrategies = {
       param_config: {
         lines: params.lines,
       },
-    };
-  },
-
-  reply(
-    targetEntityId: string | null,
-    params: {
-      message: string;
-    },
-  ) {
-    return {
-      strategy_name: 'Reply',
-      target_entity_id: targetEntityId,
-      param_config: {
-        message: params.message,
-      },
-    };
-  },
-
-  waitForReply(
-    targetEntityId: string | null,
-    params: {
-      timeout?: number;
-    },
-  ) {
-    return {
-      strategy_name: 'WaitForReply',
-      target_entity_id: targetEntityId,
-      param_config: {
-        timeout: params.timeout,
-      },
-    };
-  },
-
-  stopTurn(targetEntityId: string | null) {
-    return {
-      strategy_name: 'StopTurn',
-      target_entity_id: targetEntityId,
-      param_config: {},
     };
   },
 

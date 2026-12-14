@@ -236,10 +236,10 @@ function useWanted(link: Link | null, wanted: boolean): void {
 }
 
 /**
- * A terminal's or a browser window's link, for as long as the view is on the page. `session` names which
+ * A terminal's, a browser window's or the Agents window's link, for as long as the view is on the page. `session` names which
  * terminal or browser window; `onSocket` is given each new socket before it opens.
  */
-export function useSocketLink(sandbox: SandboxEntity | null, kind: 'terminal' | 'browser', session: string, options: {
+export function useSocketLink(sandbox: SandboxEntity | null, kind: 'terminal' | 'browser' | 'agents', session: string, options: {
   query: () => string; onSocket: (socket: WebSocket) => void;
 }): { link: SocketLink | null; state: LinkState; origin: string | null } {
   const origin = sandbox ? windowOrigin(sandbox, kind) : null;

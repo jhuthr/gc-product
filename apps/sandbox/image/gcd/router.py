@@ -4,11 +4,11 @@ gcd.router: the only port the outside reaches, 0.0.0.0:7780.
 HTTP and WebSocket, streamed in both directions, nothing buffered. GraphCore's
 proxy (never a browser) names the destination in one header:
 
-    X-GC-Target: terminal | browser | editor | mcp | port:<n>
+    X-GC-Target: terminal | browser | editor | agents | mcp | port:<n>
 
 The router strips the header and forwards the request, otherwise unchanged, to
-127.0.0.1:7781 / 7782 / 7783, to the Playwright MCP port the browser daemon
-holds (8931), or to the app listening on <n>. The contract
+127.0.0.1:7781 / 7782 / 7783 / 7784, to the Playwright MCP port the browser
+daemon holds (8931), or to the app listening on <n>. The contract
 (status codes, /__gc/ paths, activity rules) is PROTOCOL.md; keep the two in
 step.
 
@@ -51,7 +51,8 @@ from aiohttp.abc import AbstractResolver
 from multidict import CIMultiDict
 from yarl import URL
 
-from . import DAEMON_PORTS, RESERVED_PORTS, ROUTER_PORT, activity, editor_settings, health, mcp_port, private_ports
+from . import (DAEMON_PORTS, RESERVED_PORTS, ROUTER_PORT, activity, daemon_ports, editor_settings, health, mcp_port,
+               private_ports)
 
 log = logging.getLogger("gcd.router")
 
@@ -95,7 +96,7 @@ PORTS = web.AppKey("ports", dict)
 
 class Target(NamedTuple):
     label: str   # the header value, echoed in errors: "editor", "port:3000"
-    kind: str    # "terminal" | "browser" | "editor" | "mcp" | "port"
+    kind: str    # "terminal" | "browser" | "editor" | "agents" | "mcp" | "port"
     port: int
 
 
@@ -128,8 +129,8 @@ def counts_as_activity(target: Target, request: web.Request) -> bool:
     of it (a POST) is that agent's person using the machine, and the stream
     it listens on (a GET) is not. An agent inside reaches the server without
     the router, and keeps the machine on as its run does.
-    The terminal and browser daemons stamp for themselves; the editor stamps
-    through POST /__gc/activity.
+    The terminal, browser and agents daemons stamp for themselves; the editor
+    stamps through POST /__gc/activity.
     """
     if target.kind == "mcp":
         return request.method == "POST"
@@ -165,9 +166,10 @@ def upstream_headers(request: web.Request, target: Target, websocket: bool = Fal
     if websocket:
         skip |= WS_HANDSHAKE
     headers = CIMultiDict((k, v) for k, v in request.headers.items() if k.lower() not in skip)
-    if target.kind == "mcp":
+    if target.kind in ("mcp", "agents"):
         # The server answers its own loopback address only, and no page in a browser: whoever comes
         # this way has been let in by GraphCore's proxy, with a credential no page elsewhere holds.
+        # (The Agents window's socket comes from a page, so it carries an Origin the proxy has judged.)
         headers["Host"] = f"127.0.0.1:{target.port}"
         headers.popall("Origin", None)
     if target.kind == "port":
@@ -500,9 +502,9 @@ class LoopbackResolver(AbstractResolver):
         pass
 
 
-def make_app(daemon_ports: "dict[str, int] | None" = None) -> web.Application:
+def make_app(ports: "dict[str, int] | None" = None) -> web.Application:
     app = web.Application()
-    app[PORTS] = dict(daemon_ports or DAEMON_PORTS)
+    app[PORTS] = dict(ports or daemon_ports())
 
     async def open_session(app: web.Application) -> None:
         app[SESSION] = ClientSession(

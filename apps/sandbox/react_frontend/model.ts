@@ -27,7 +27,7 @@ export interface SandboxEntity extends Entity {
   /** The environment it was created from, and the run of that environment's setup script, if it had one. */
   environment?: string | null;
   setup_run?: string | null;
-  /** Where its terminal, browser and editor are served, by window. */
+  /** Where its terminal, browser, coding agents and editor are served, by window. */
   window_urls?: Record<string, string>;
   /** Its preview links, by port. */
   preview_urls?: Record<string, string>;
@@ -317,14 +317,18 @@ export function ago(iso: string | null | undefined, now: number): string {
 
 // --- addresses ---------------------------------------------------------------
 
-export type WindowKind = 'terminal' | 'browser' | 'editor' | 'preview';
+export type WindowKind = 'terminal' | 'browser' | 'agents' | 'editor' | 'preview';
 export const WINDOW_LABEL: Record<WindowKind, string> = {
-  terminal: 'Terminal', browser: 'Browser', editor: 'Editor', preview: 'Preview',
+  terminal: 'Terminal', browser: 'Browser', agents: 'Agents', editor: 'Editor', preview: 'Preview',
+};
+/** The last part of a window's address in the app. The Agents window's says what it holds: coding agents. */
+const WINDOW_SEGMENT: Record<WindowKind, string> = {
+  terminal: 'terminal', browser: 'browser', agents: 'coding-agents', editor: 'editor', preview: 'preview',
 };
 
 const ID = '[0-9a-hjkmnp-tv-z]';
 const ENTITY_ID = new RegExp(`^gc://(${ID}{10})/(${ID}{12})$`);
-const HOST_LABEL = new RegExp(`^(?:(terminal|browser|editor)|p(\\d{1,5}))-(${ID}{12})$`);
+const HOST_LABEL = new RegExp(`^(?:(terminal|browser|agents|editor)|p(\\d{1,5}))-(${ID}{12})$`);
 
 /** `<backend>/<local>` of an entity id, as a route's `{entity}` takes it. */
 export function routeIdOf(entityId: string): string | null {
@@ -333,11 +337,11 @@ export function routeIdOf(entityId: string): string | null {
 }
 
 /**
- * A window's address in the app. A sandbox has one terminal, one browser and one editor; a preview names its
- * port in the query, so one route serves them all.
+ * A window's address in the app. A sandbox has one terminal, one browser, one Agents window and one editor; a
+ * preview names its port in the query, so one route serves them all.
  */
 export function windowPath(sandboxId: string, kind: WindowKind, options: { port?: number; url?: string } = {}): string {
-  const base = `/sandbox/${routeIdOf(sandboxId) ?? ''}/${kind}`;
+  const base = `/sandbox/${routeIdOf(sandboxId) ?? ''}/${WINDOW_SEGMENT[kind]}`;
   if (kind === 'preview') return options.port ? `${base}?port=${options.port}` : base;
   // Where the browser opens if it has not started yet.
   return kind === 'browser' && options.url ? `${base}?url=${encodeURIComponent(options.url)}` : base;
@@ -356,7 +360,7 @@ export function windowOrigin(sandbox: SandboxEntity, kind: WindowKind, port?: nu
 
 export interface Place { kind: WindowKind; port?: number; localId: string }
 
-/** What a proxy host's first label names (`terminal-<id>`, `p3000-<id>`); null for anything else. */
+/** What a proxy host's first label names (`terminal-<id>`, `agents-<id>`, `p3000-<id>`); null for anything else. */
 export function placeOfLabel(label: string): Place | null {
   const match = HOST_LABEL.exec(label);
   if (!match) return null;
@@ -443,7 +447,7 @@ export function plainLog(log: string): string {
 // --- what a person types -----------------------------------------------------
 
 /** Ports the machine uses itself (the backend's `RESERVED_PORTS`); the backend refuses them, and says so. */
-export const RESERVED_PORTS = [22, 2280, 2281, 7780, 7781, 7782, 7783, 9222, 22220];
+export const RESERVED_PORTS = [22, 2280, 2281, 7780, 7781, 7782, 7783, 7784, 9222, 22220];
 
 /** Ports typed as `3000, 5173 8080`: each once, ascending, or why not. */
 export function parsePorts(text: string, max = 20): { ports: number[]; error: string | null } {

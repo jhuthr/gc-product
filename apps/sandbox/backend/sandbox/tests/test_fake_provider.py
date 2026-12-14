@@ -1,9 +1,11 @@
 import asyncio
+import json
 import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+from sandbox import coding_agents as agents
 from sandbox import conf, keys, runs
 from sandbox.providers.contract import ProviderContract
 from sandbox.providers.fake import FakeCloud, FakeProvider
@@ -201,6 +203,107 @@ class FakeProviderTests(FakeCase):
         self.assertEqual([(s.id, s.key) for s in inventory.snapshots], [(snapshot_id, '')])
 
 
+class FakeCodingAgentsTests(FakeCase):
+    """`gc-agent` as the image answers it, and what a test scripts of the daemon's sessions."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.provider = FakeProvider(None, {})
+        self.key = keys.key_of('gc://8dgz5jc2fy/dy4es0hc560f')
+
+    async def create(self):
+        from sandbox.providers.port import MachineSpec
+        return await self.provider.create(MachineSpec('image', 1, 2, 10), self.key)
+
+    async def agent(self, machine, command: str) -> tuple[int, dict | str]:
+        result = await self.provider.exec(machine, command)
+        return result.exit_code, json.loads(result.output) if result.exit_code == 0 else result.output.strip()
+
+    async def test_a_session_is_started_worked_and_read_as_gc_agent_prints_it(self):
+        machine = await self.create()
+        self.cloud.sign_in_agent(self.key, 'claude')
+
+        code, started = await self.agent(machine, agents.start_command('claude', '/workspace/app', "fix it; rm -rf / `x`"))
+        session = started['session']
+        self.cloud.agent_step(self.key, session, 'execute', 'npm test', status='failed', note='exit 1',
+                              input='npm test', output='1 failed')
+        self.cloud.finish_turn(self.key, session, 'Fixed it.', steps=[
+            {'kind': 'edit', 'title': 'src/auth.py', 'files': ['src/auth.py']}])
+        _, waited = await self.agent(machine, agents.wait_command(session, 25))
+        _, step = await self.agent(machine, agents.read_command(session, turn=1, step=1))
+        _, listed = await self.agent(machine, agents.list_command())
+
+        self.assertEqual((code, started['state'], started['turn'], started['cwd']), (0, 'working', 1, '/workspace/app'))
+        self.assertEqual(self.cloud.coding_sessions(self.key)[session]['turns'][0]['message'], "fix it; rm -rf / `x`")
+        self.assertEqual((waited['state'], waited['reply'], waited['via'], waited['timed_out']),
+                         ('idle', 'Fixed it.', 'tools', False))
+        self.assertEqual(waited['did'], {'steps': 3, 'kinds': {'execute': 1, 'edit': 1, 'said': 1}, 'failed': 1,
+                                         'changed': ['src/auth.py'], 'changed_more': 0})
+        self.assertEqual(step['lines'], ['npm test', '--- output ---', '1 failed'])
+        self.assertEqual([s['session'] for s in listed['sessions']], [session])
+        self.assertEqual([(a['name'], a['installed'], a['signed_in']) for a in listed['agents']],
+                         [('claude', True, True), ('codex', True, False)])
+
+    async def test_its_refusals_are_gc_agents_exit_codes(self):
+        machine = await self.create()
+        self.cloud.install_agents(self.key, 'claude')
+        session = self.cloud.session_from(self.key, 'Hello')
+
+        self.assertEqual(await self.agent(machine, agents.send_command('claude:nope', 'hi')), (3, 'gc-agent: no session claude:nope'))
+        self.assertEqual((await self.agent(machine, agents.send_command(session, 'hi')))[0], 4)
+        no_secret = await self.agent(machine, agents.start_command('claude', '/workspace', 'hi'))
+        self.assertEqual(no_secret[0], 5)
+        self.assertIn('CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY', no_secret[1])
+        self.assertEqual((await self.agent(machine, agents.start_command('codex', '/workspace', 'hi')))[0], 6)
+        self.assertEqual((await self.agent(machine, agents.start_command('gemini', '/workspace', 'hi')))[0], 2)
+        self.assertEqual((await self.agent(machine, agents.read_command(session, turn=9)))[0], 2)
+
+    async def test_a_secret_attached_to_the_machine_signs_its_coding_agent_in(self):
+        name = keys.provider_secret('gc://8dgz5jc2fy/000000000001', 'ANTHROPIC_API_KEY')
+        await self.provider.put_secret(name, 'the-real-value', ['api.anthropic.com'])
+        machine = await self.create()
+        await self.provider.attach_secrets(machine, [name])
+
+        code, _ = await self.agent(machine, agents.start_command('claude', '/workspace', 'hi'))
+
+        self.assertEqual(code, 0)
+
+    async def test_gc_run_status_counts_the_turns_in_progress_but_not_one_waiting_on_a_person(self):
+        machine = await self.create()
+        first = self.cloud.session_from(self.key, 'One')
+        second = self.cloud.session_from(self.key, 'Two')
+        self.cloud.needs_input(self.key, second)
+
+        working = await runs.status(self.provider, machine)
+        self.cloud.finish_turn(self.key, first)
+
+        self.assertEqual((working.agents_working, working.held), (1, True))
+        self.assertEqual((await runs.status(self.provider, machine)).agents_working, 0)
+
+    async def test_an_image_from_before_coding_agents_has_no_gc_agent(self):
+        machine = await self.create()
+        self.cloud.no_agents_command(self.key)
+
+        result = await self.provider.exec(machine, agents.list_command())
+        status = await runs.status(self.provider, machine)
+
+        self.assertEqual(result.exit_code, 127)
+        self.assertEqual(status.agents_working, 0)
+
+    async def test_a_turn_a_person_sends_from_the_window_stops_the_one_in_progress_and_is_use(self):
+        machine = await self.create()
+        session = self.cloud.session_from(self.key, 'One', via='terminal')
+        self.advance(minutes=5)
+
+        turn = self.cloud.send_from(self.key, session, 'Use the helper instead')
+        _, waited = await self.agent(machine, agents.wait_command(session, 5))
+        _, first = await self.agent(machine, agents.read_command(session, turn=1))
+
+        self.assertEqual((turn, waited['turn'], waited['via'], waited['state']), (2, 2, 'window', 'working'))
+        self.assertEqual((first['via'], first['ended']), ('terminal', 'cancelled'))
+        self.assertEqual((await runs.status(self.provider, machine)).idle_for, timedelta(0))
+
+
 class _Process:
     """What `docker exec` answers, without docker."""
 
@@ -250,6 +353,16 @@ class LocalContainerTests(FakeCase):
 
         self.assertEqual((result.exit_code, result.output), (3, 'no such run\n'))
         self.assertEqual(self.ran, [['docker', 'exec', 'gc-machine', 'sh', '-c', 'gc-run tail --id r1']])
+
+    async def test_gc_agent_runs_in_the_container_unchanged(self):
+        machine = await self.create()
+        self.docker(_Process(0, b'{"agents": [], "sessions": [], "more": 0}\n'))
+        command = agents.send_command('claude:7f3a', "it's `done`")
+
+        result = await self.provider.exec(machine, command)
+
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(self.ran, [['docker', 'exec', 'gc-machine', 'sh', '-c', command]])
 
     async def test_an_attached_secret_is_there_as_a_placeholder_never_its_value(self):
         name = keys.provider_secret('gc://8dgz5jc2fy/000000000001', 'API_KEY')

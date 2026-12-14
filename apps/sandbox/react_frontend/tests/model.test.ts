@@ -203,6 +203,7 @@ describe('addresses', () => {
     expect(windowPath(ID, 'browser')).toBe('/sandbox/0123456789/abcdefgh0123/browser');
     expect(windowPath(ID, 'terminal', { url: 'localhost:3000' })).toBe('/sandbox/0123456789/abcdefgh0123/terminal');
     expect(windowPath(ID, 'preview', { port: 3000 })).toBe('/sandbox/0123456789/abcdefgh0123/preview?port=3000');
+    expect(windowPath(ID, 'agents')).toBe('/sandbox/0123456789/abcdefgh0123/coding-agents');
   });
 
   it('reads a window’s origin from the sandbox, and has none where the deployment serves none', () => {
@@ -214,6 +215,7 @@ describe('addresses', () => {
 
   it('reads what a proxy host names', () => {
     expect(placeOfLabel('terminal-abcdefgh0123')).toEqual({ kind: 'terminal', localId: 'abcdefgh0123' });
+    expect(placeOfLabel('agents-abcdefgh0123')).toEqual({ kind: 'agents', localId: 'abcdefgh0123' });
     expect(placeOfLabel('p3000-abcdefgh0123')).toEqual({ kind: 'preview', port: 3000, localId: 'abcdefgh0123' });
     expect(placeOfLabel('p0-abcdefgh0123')).toBeNull();
     expect(placeOfLabel('p70000-abcdefgh0123')).toBeNull();

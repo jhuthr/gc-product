@@ -17,10 +17,11 @@ _SECRET = re.compile(rf'^gcs_({_ID}{{10}})_({_ID}{{12}})__([A-Za-z_][A-Za-z0-9_]
 # What a person may name a secret: it is the environment variable their sandboxes see.
 SECRET_NAME = r'^[A-Za-z_][A-Za-z0-9_]{0,127}$'
 
-WINDOWS = ('terminal', 'browser', 'editor')
+# `agents` is the coding agents' window: the sessions in the machine, for a person.
+WINDOWS = ('terminal', 'browser', 'agents', 'editor')
 # The agents' way to the sandbox's browser: an MCP server, not a window a person opens.
 MCP = 'mcp'
-_HOST_LABEL = re.compile(rf'^(?:(terminal|browser|editor|mcp)|p(\d{{1,5}}))-({_ID}{{12}})$')
+_HOST_LABEL = re.compile(rf'^(?:(terminal|browser|agents|editor|mcp)|p(\d{{1,5}}))-({_ID}{{12}})$')
 
 
 def _parts(entity_id: str) -> tuple[str, str]:

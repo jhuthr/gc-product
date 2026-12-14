@@ -34,6 +34,7 @@ WEB = 'https://gc.example.test'
 SECRET = tokens.signing_key('a-test-secret')
 
 TERMINAL, BROWSER, EDITOR = f'terminal-{LOCAL}', f'browser-{LOCAL}', f'editor-{LOCAL}'
+AGENTS = f'agents-{LOCAL}'
 MCP = f'mcp-{LOCAL}'
 ISSUER = 'https://id.example.test/realms/gc'
 APP = f'p3000-{LOCAL}'
@@ -269,7 +270,7 @@ class HostTests(ProxyCase):
             self.assertEqual(answer.status, 404, host)
 
     async def test_the_machines_own_ports_are_never_a_preview(self):
-        for port in (22, 7780, 7781, 7782, 7783, 8931, 9222):
+        for port in (22, 7780, 7781, 7782, 7783, 7784, 8931, 9222):
             answer = await self.request(f'p{port}-{LOCAL}', '/')
             self.assertEqual(answer.status, 404, port)
 
@@ -431,6 +432,19 @@ class HandOffTests(ProxyCase):
             self.assertEqual((answer.status, body['code']), (403, 'forbidden'), label)
             self.assertIn(f'opening its {window} needs permission to change it', body['error'])
             self.assertNotIn('ticket', body)
+
+    async def test_the_agents_window_is_a_writing_window(self):
+        owner = await self.hand_off(AGENTS)
+        self.deployment.calls.clear()
+        viewer = await self.hand_off(AGENTS, 'viewer-token')
+
+        self.assertEqual(owner.status, 200)
+        self.assertIn('ticket', await owner.json())
+        body = await viewer.json()
+        self.assertEqual((viewer.status, body['code']), (403, 'forbidden'))
+        self.assertIn('opening its coding agents needs permission to change it', body['error'])
+        self.assertNotIn('ticket', body)
+        self.assertEqual([call[1] for call in self.asked()], ['get_entity', 'Start', 'Observe'])
 
     async def test_someone_it_is_not_shared_with_learns_nothing_from_the_address(self):
         stranger = await self.hand_off(APP, 'stranger-token')
@@ -775,6 +789,29 @@ class SocketTests(ProxyCase):
             await self.socket(TERMINAL, ticket=await self.ticket(TERMINAL), origin='https://evil.example')
 
         self.assertEqual(refused.exception.status, 403)
+
+    async def test_an_agents_socket_opens_with_a_ticket_and_names_the_agents_daemon(self):
+        socket = await self.socket(AGENTS, ticket=await self.ticket(AGENTS))
+
+        seen = json.loads(await socket.receive_str())
+        await socket.send_str('{"type":"open","session":"claude:1"}')
+        text = await socket.receive_str()
+        await socket.close()
+
+        self.assertEqual(seen['headers']['X-GC-Target'], 'agents')
+        self.assertEqual(text, 'echo:{"type":"open","session":"claude:1"}')
+
+    async def test_an_agents_socket_without_a_ticket_or_from_another_site_is_refused(self):
+        socket = await self.socket(AGENTS)
+        await socket.receive()
+        with self.assertRaises(aiohttp.WSServerHandshakeError) as refused:
+            await self.socket(AGENTS, ticket=await self.ticket(AGENTS), origin='https://evil.example')
+
+        self.assertEqual((socket.close_code, refused.exception.status), (4401, 403))
+        self.assertEqual(len(self.router.requests), 0)
+
+    async def test_the_agents_host_serves_nothing_but_its_socket(self):
+        self.assertEqual((await self.request(AGENTS, '/')).status, 404)
 
     async def test_the_terminal_host_serves_nothing_but_its_socket(self):
         answer = await self.request(TERMINAL, '/')

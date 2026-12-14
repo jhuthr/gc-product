@@ -6,7 +6,7 @@
     3. /__gc/enter          a ticket becomes a session cookie on this host
        /__gc/ready          whether the machine's terminal, browser and editor answer yet, asked by the app page
                             as the viewer (Read is enough); it starts nothing and is no use of the sandbox
-    4. the credential       terminal, browser: a ticket in the WebSocket's subprotocols
+    4. the credential       terminal, browser, agents: a ticket in the WebSocket's subprotocols
                             editor, preview: the session cookie
                             mcp: the agent's own bearer token on every request, asked about at the backend
                             and remembered for a minute; it is never passed on to the machine
@@ -51,7 +51,7 @@ CLOSE_GONE = 4410
 CLOSE_UNREACHABLE = 4502
 
 # Windows that are one WebSocket and nothing else, opened by the app's own page.
-SOCKET_WINDOWS = frozenset({'terminal', 'browser'})
+SOCKET_WINDOWS = frozenset({'terminal', 'browser', 'agents'})
 # The agents' address serves one path, Playwright MCP over Streamable HTTP, and says where to sign in.
 MCP_PATH = '/mcp'
 RESOURCE_METADATA = '/.well-known/oauth-protected-resource'

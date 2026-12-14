@@ -9,8 +9,9 @@ The host platform runs its own init as PID 1 and then this, as root. Locally
      (system store for curl/git/dockerd, NSS database for Chromium)
   2. creates /var/lib/gc, /var/lib/gc/runs, /var/log/gc and /workspace
   3. writes secrets.env from its own environment (`gc-run sync-secrets`)
-  4. starts dockerd, the router, the terminal daemon, the browser daemon and
-     the editor, each in its own session, logging to /var/log/gc/<name>.log
+  4. starts dockerd, the router, the terminal daemon, the browser daemon, the
+     agents daemon and the editor, each in its own session, logging to
+     /var/log/gc/<name>.log
   5. restarts any that exits, with backoff; reaps orphans; forwards SIGTERM
      to all of them and then exits
 
@@ -459,6 +460,8 @@ def services() -> "list[Service]":
         Service("router", daemon("gcd.router")),
         Service("terminal", daemon("gcd.terminal")),
         Service("browser", daemon("gcd.browser")),
+        # The coding agents' adapters are its children: they start in the workspace, with its environment.
+        Service("agents", daemon("gcd.agents"), cwd=WORKSPACE),
         Service("editor", [
             EDITOR, "--host", "127.0.0.1", "--port", "7783",
             # Single tenant behind the router, which is the access control.

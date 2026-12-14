@@ -16,8 +16,10 @@ import pytest
 
 from gcd import activity, gcrun
 
-# The installed command when the tests run in the image, the module anywhere else.
-GC_RUN = ["/usr/local/bin/gc-run"] if os.path.exists("/usr/local/bin/gc-run") else [sys.executable, "-m", "gcd.gcrun"]
+# The installed command when the tests run against the installed package (in the image), the module
+# anywhere else (a machine with an older gc-run installed included).
+GC_RUN = (["/usr/local/bin/gc-run"] if os.path.dirname(os.path.abspath(gcrun.__file__)) == "/opt/gc/src/gcd"
+          and os.path.exists("/usr/local/bin/gc-run") else [sys.executable, "-m", "gcd.gcrun"])
 CANARY = "canary-value-that-must-never-be-printed"
 DAY = 24 * 3600
 
@@ -346,13 +348,14 @@ def test_start_stamps_activity_each_call(machine, stamps):
 
 def test_status_of_a_fresh_machine(machine):
     result = status()
-    assert set(result) == {"now", "last_activity", "runs", "ports", "daemons"}
+    assert set(result) == {"now", "last_activity", "runs", "ports", "daemons", "agents"}
     assert abs(result["now"] - time.time()) < 5 and isinstance(result["now"], int)
     assert result["last_activity"] is None
     assert result["runs"] == []
     assert isinstance(result["ports"], list)
-    assert set(result["daemons"]) == {"terminal", "browser", "editor", "docker"}
+    assert set(result["daemons"]) == {"terminal", "browser", "editor", "agents", "docker"}
     assert all(isinstance(v, bool) for v in result["daemons"].values())
+    assert result["agents"] == {"working": 0}, "no agents daemon here: nothing is working"
 
 
 def test_status_reports_last_activity_and_does_not_stamp(machine, stamps):
@@ -493,7 +496,7 @@ def test_status_lists_listening_ports_on_any_address(machine):
             sock.close()
 
 
-@pytest.mark.parametrize("port", [7780, 7781, 7782, 7783, 2280, 2281, 22220, 9222, 22, 2375, 2376])
+@pytest.mark.parametrize("port", [7780, 7781, 7782, 7783, 7784, 2280, 2281, 22220, 9222, 22, 2375, 2376])
 def test_status_never_lists_the_machines_own_ports(machine, port):
     try:
         sock = listener("127.0.0.1", port)
@@ -1067,3 +1070,17 @@ def test_secrets_render_and_parse_round_trip(machine):
 
 def test_read_secrets_of_a_missing_file_is_empty(machine):
     assert gcrun.read_secrets() == {}
+
+
+def test_agents_working_is_0_when_the_agents_daemon_does_not_answer_in_time(monkeypatch):
+    """A hung daemon costs status half a second, and counts as nothing working."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)   # accepts, never answers
+    monkeypatch.setenv("GC_AGENTS_PORT", str(sock.getsockname()[1]))
+    try:
+        began = time.monotonic()
+        assert gcrun.agents_working() == 0
+        assert time.monotonic() - began < gcrun.AGENTS_TIMEOUT + 0.5
+    finally:
+        sock.close()

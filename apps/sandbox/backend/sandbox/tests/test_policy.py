@@ -5,7 +5,7 @@ from graphcore.public.strategies import CreateEntity, DeleteEntity, SetAttribute
 from sandbox.authorization import CreateSandboxes
 from sandbox.entities.sandbox import DesiredState, Run, Sandbox, Secret
 from sandbox.strategies import (
-    Heartbeat, ListOptions, Observe, RunCommand, Start, Stop, UpdateSandbox,
+    Heartbeat, ListCodingSessions, ListOptions, Observe, RunCommand, Start, Stop, UpdateSandbox,
 )
 from sandbox.tests.support import SandboxTestCase
 
@@ -93,6 +93,8 @@ class RoleTests(SandboxTestCase):
             'Heartbeat': Heartbeat.request_constructor(self.sandbox_id),
             'Observe': Observe.request_constructor(self.sandbox_id),
             'RunCommand': RunCommand.request_constructor(self.sandbox_id, command='true'),
+            # A session shows files and command output, as a terminal does: a viewer has nothing of them.
+            'ListCodingSessions': ListCodingSessions.request_constructor(self.sandbox_id),
         }
 
     async def allowed(self, principal) -> set[str]:
