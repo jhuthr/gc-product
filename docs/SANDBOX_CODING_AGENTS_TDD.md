@@ -219,7 +219,7 @@ A turn's steps read:
 | Agent view | Change |
 | --- | --- |
 | `sandbox.home` | Says small things are run directly and coding work goes to a coding agent, at a sandbox's coding agents place, with the secret stored first |
-| `sandbox.sandbox` | One line in place of delegations: "Coding agents (Claude Code, Codex) work here: open `<the coding agents place>` to hand one a task." Its tools stay `start`, `stop`, `run`, `update_sandbox`: none is added |
+| `sandbox.sandbox` | One line in place of delegations: "Coding agents (Claude Code, Codex) work here: open `<the coding agents place>` to hand one a task." Its tools stay `start`, `stop`, `run`, `update_sandbox` and `delete` (SANDBOX_TDD.md, Agent views): none is added |
 | `sandbox.delegation` | Removed |
 | `sandbox.coding_agents` | The place an agent works with coding agents from, at the Agents window's address (`/sandbox/<backend>/<sandbox>/coding-agents`): what a session is, the calls of the common case (`start_session`, `wait`, `send`), that `list_sessions` shows the sessions including ones a person started, and that a wait can be long and is best done in the background. Tools: the six above |
 | `sandbox.terminal`, `sandbox.editor` | Say coding work is at the coding agents place |

@@ -21,7 +21,7 @@ RUNS_SHOWN = 10
 ABOUT = (
     "A sandbox is a Linux machine with Docker that you start, stop and run commands in. Stopped, it keeps its disk "
     "and its processes as they were and costs no compute. Left unused, it stops by itself. Open a sandbox to run "
-    "commands in it."
+    "commands in it. When you no longer need one, delete it at its page: that is permanent."
 )
 CODING_ABOUT = (
     "You can run commands in a sandbox yourself, which is fine for small things. For coding work, hand the task to "
@@ -61,6 +61,16 @@ RUN_HINT = (
     "`run` waits for the command and returns its exit code and the end of its output. For anything long, pass "
     "`wait: false`, and `hold: true` to keep the sandbox on until it ends. Open a run for its command and output. "
     "If it can take a while and you can, wait in the background so you stay free to talk."
+)
+DELETE_DESCRIPTION = (
+    "Deletes the sandbox and its runs, for good. Its machine and saved disk at the provider are removed shortly "
+    "after, within about 30 seconds, and what was on its disk cannot be recovered. To pause it and keep its disk, "
+    "use stop instead"
+)
+FINISHING = (
+    "`stop` pauses it: it keeps its disk and its processes and costs no compute, and `start` brings it back as it "
+    "was. When you no longer need it, `delete` removes it for good: the sandbox and its runs at once, and its machine "
+    "and saved disk at the provider within about 30 seconds. Nothing on its disk can be recovered after that."
 )
 CONTAINERS_NOTE = (
     "Containers here don't trust the egress certificate, which can change: pass it in when a container runs or "
@@ -186,14 +196,17 @@ async def home(ctx) -> list:
 # --- sandbox ------------------------------------------------------------
 
 async def sandbox_tools(ctx, sandbox) -> list:
+    """Its tools by state; `delete` in every one, as a sandbox can be deleted whatever it is doing."""
     bound = sandbox.entity_id
+    delete = strategy_tool('DeleteEntity', name='delete', bind=bound, description=DELETE_DESCRIPTION)
     if state_of(sandbox) == 'gone':
-        return [strategy_tool('DeleteEntity', name='delete', bind=bound, description='Deletes the sandbox and its runs')]
+        return [delete]
     return [
         strategy_tool('Start', name='start', bind=bound),
         strategy_tool('Stop', name='stop', bind=bound),
         strategy_tool('RunCommand', name='run', bind=bound),
         strategy_tool('UpdateSandbox', name='update_sandbox', bind=bound),
+        delete,
     ]
 
 
@@ -202,7 +215,7 @@ def _state_lines(sandbox) -> list[str]:
     if state == 'gone':
         return [
             "State: gone. Its saved state was kept longer than its limit, or was deleted at the provider, so it "
-            "cannot be started. Delete it with `delete` and create another.",
+            "cannot be started. Delete it with `delete`, which removes it and its runs for good, and create another.",
         ]
     lines = [f"State: {state}"]
     if state == 'running':
@@ -338,6 +351,7 @@ async def sandbox(ctx, sb) -> list:
           if all(url for _, url in windows) else []),
         _section("Running commands", [RUN_HINT, _coding_pointer(sb)],
                  CONTAINERS_NOTE if await _has_secrets(ctx, sb) else ''),
+        _section("Stopping and deleting", [FINISHING]),
         *await _runs(ctx, sb),
     ]
 

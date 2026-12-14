@@ -11,6 +11,7 @@ from sandbox.strategies import CreateSandbox
 from sandbox.tests.support import SandboxTestCase
 
 HOME = '/sandbox'
+LIVE_TOOLS = ('start', 'stop', 'run', 'update_sandbox', 'delete')
 TOKEN = 'ghp_never-shown-anywhere'
 
 
@@ -21,6 +22,7 @@ class HomeTests(SandboxTestCase):
         place = await self.open_place(dan, HOME)
 
         self.assertIn('Linux machine with Docker', place.text)
+        self.assertIn('When you no longer need one, delete it at its page: that is permanent.', place.text)
         self.assertIn('None yet. Create one with `create_sandbox`', place.text)
         self.assertIn('`sandbox.creator` role', place.text)
         self.assertIn('`CLAUDE_CODE_OAUTH_TOKEN` for `api.anthropic.com`', place.text)
@@ -117,7 +119,7 @@ class SandboxPlaceTests(SandboxTestCase):
         self.assertIn('## Runs\nNone yet.', place.text)
         self.assertNotIn('MCP', place.text)
         self.assertNotIn("egress certificate", place.text)
-        self.assertEqual(place.tools, ('start', 'stop', 'run', 'update_sandbox'))
+        self.assertEqual(place.tools, LIVE_TOOLS)
 
     async def test_a_sandbox_placed_in_something_says_where(self):
         ana = await self.creator()
@@ -149,7 +151,7 @@ class SandboxPlaceTests(SandboxTestCase):
 
         self.assertIn('State: stopped', place.text)
         self.assertIn('Saved: 2027-01-04 13:00 UTC. Its disk is deleted on 2027-01-11', place.text)
-        self.assertEqual(place.tools, ('start', 'stop', 'run', 'update_sandbox'))
+        self.assertEqual(place.tools, LIVE_TOOLS)
 
     async def test_a_sandbox_on_its_way_up_says_whether_it_comes_back_as_it_was_left(self):
         ana = await self.creator()
@@ -186,6 +188,76 @@ class SandboxPlaceTests(SandboxTestCase):
         self.assertIn('State: stopping', place.text)
         self.assertIn('Problem: Snapshot quota reached', place.text)
 
+    async def arrange_every_state(self, ana) -> dict:
+        """A sandbox in each state `state_of` names, by state. The gone one first: the pass that expires it
+        would carry the others on, and the starting one last, as any visit after its refused start retries it."""
+        gone = await self.create_sandbox(ana, name='gone', keep_saved_for=3)
+        await self.stop(ana, gone)
+        self.advance(days=3, seconds=1)
+        await self.run_pass()
+        running = await self.create_sandbox(ana, name='running')
+        stopped = await self.create_sandbox(ana, name='stopped')
+        await self.stop(ana, stopped)
+        stopping = await self.create_sandbox(ana, name='stopping')
+        self.cloud.fail('snapshot', code='refused', retryable=False, message='Snapshot quota reached')
+        await self.stop(ana, stopping)
+        starting = await self.create_sandbox(ana, name='starting')
+        await self.stop(ana, starting)
+        self.cloud.fail('restore', code='refused', retryable=False, message='No capacity')
+        with self.assertRaises(Conflict):
+            await self.start(ana, starting)
+        return {'running': running, 'starting': starting, 'stopping': stopping, 'stopped': stopped, 'gone': gone}
+
+    async def test_delete_is_listed_in_every_state_and_says_what_it_cleans_up(self):
+        ana = await self.creator()
+        sandboxes = await self.arrange_every_state(ana)
+        tools = {'running': LIVE_TOOLS, 'starting': LIVE_TOOLS, 'stopping': LIVE_TOOLS, 'stopped': LIVE_TOOLS,
+                 'gone': ('delete',)}
+
+        for state, sandbox_id in sandboxes.items():
+            with self.subTest(state=state):
+                place = await self.open_place(ana, sandbox_id)
+
+                self.assertIn(f'State: {state}', place.text)
+                self.assertEqual(place.tools, tools[state])
+                listed = next(line for line in place.text.splitlines() if line.lstrip('- `').startswith('delete('))
+                self.assertIn('Deletes the sandbox and its runs, for good.', listed)
+                self.assertIn('Its machine and saved disk at the provider are removed shortly after, within about '
+                              '30 seconds', listed)
+                self.assertIn('use stop instead', listed)
+                self.assertNotIn('Daytona', listed)
+
+    async def test_its_page_says_how_to_pause_it_and_how_to_delete_it_for_good(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+
+        place = await self.open_place(ana, sandbox_id)
+
+        self.assertIn('## Stopping and deleting\n`stop` pauses it', place.text)
+        self.assertIn('`delete` removes it for good: the sandbox and its runs at once, and its machine and saved '
+                      'disk at the provider within about 30 seconds', place.text)
+        self.assertNotIn('Daytona', place.text)
+
+    async def test_deleting_a_running_sandbox_with_its_tool_removes_it_its_runs_and_then_its_machine(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+        await self.run_command(ana, sandbox_id, 'true')
+        stopped_id = await self.create_sandbox(ana)
+        await self.stop(ana, stopped_id)
+        self.assertTrue(await self.runs_of(sandbox_id))
+        self.assertTrue(self.machines(sandbox_id) and self.snapshots(stopped_id))
+
+        await self.call_tool(ana, sandbox_id, 'delete')
+        await self.call_tool(ana, stopped_id, 'delete')
+
+        with self.assertRaises(AgentError):
+            await self.open_place(ana, sandbox_id)
+        self.assertEqual(await self.runs_of(sandbox_id), [])
+        self.assertEqual([s.entity_id for s in await self.every_sandbox()], [])
+        await self.run_pass()
+        self.assertEqual((self.machines(sandbox_id), self.snapshots(sandbox_id)), ([], []))
+        self.assertEqual((self.machines(stopped_id), self.snapshots(stopped_id)), ([], []))
+
     async def test_a_sandbox_whose_saved_state_is_gone_says_so_and_offers_only_delete(self):
         ana = await self.creator()
         sandbox_id = await self.create_sandbox(ana, keep_saved_for=3)
@@ -196,6 +268,7 @@ class SandboxPlaceTests(SandboxTestCase):
         place = await self.open_place(ana, sandbox_id)
 
         self.assertIn('State: gone', place.text)
+        self.assertIn('Delete it with `delete`, which removes it and its runs for good', place.text)
         self.assertNotIn('## Preview links', place.text)
         self.assertEqual(place.tools, ('delete',))
         await self.call_tool(ana, sandbox_id, 'delete')

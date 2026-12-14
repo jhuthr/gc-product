@@ -212,7 +212,7 @@ the machine only through the proxy, for a viewer the app has checked.
 | `SetSecret` | Deployment member | Sends the value to the provider's secret store; records the name and hosts |
 | `ListOptions` | Deployment member | The images and sizes, the defaults, and the bounds of each setting |
 | `ListCodingSessions`, `StartCodingSession`, `SendToCodingSession`, `WaitForCodingSession`, `InterruptCodingSession`, `ReadCodingSession` | `Write` | A sandbox's coding agents' sessions: list them, start one with a task, send the next message, wait for a turn's reply, stop a turn, read a session a level at a time. Each starts a stopped sandbox (`SANDBOX_CODING_AGENTS_TDD.md`, Strategies) |
-| `DeleteEntity` (kernel) | `Delete` | Deletes the entity; the reconciler deletes what it had at the provider |
+| `DeleteEntity` (kernel) | `Delete` | Deletes the entity, and a sandbox's runs with it, in any state; the reconciler's next pass (within about 30 seconds) deletes what it had at the provider, its machine and its snapshot. Agents see it as `delete` at the sandbox in every state |
 | `CreateGrant`, `CreateInvite` (kernel) | `ManageAccess` | Shares a sandbox or an environment |
 
 ### Desired state and observed status
@@ -1293,8 +1293,8 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
 
 | Agent view | Default for | Render | Tools |
 | --- | --- | --- | --- |
-| `sandbox.home` | — | What a sandbox is; that small things can be run directly and coding work goes to a coding agent at a sandbox's coding agents place, with its secret stored first; my sandboxes and those shared with me, as places; my environments and those shared with me, as places; my secrets' names, hosts and providers | `create_sandbox`, `create_environment`, `set_secret`, `list_options` |
-| `sandbox.sandbox` | `Sandbox` | Desired state, observed status, last active, image, size ("Size: large (4 vCPU, 8 GB memory, 40 GB disk)"), its environment and how its setup stands, ports, preview links, window links for people; how to run commands, with the note on containers and the egress certificate when its owner has a secret; one line pointing to its coding agents place; its runs as id and status only (`running`, `exit N` or `no exit code`, with setup and agent runs marked), every one in progress and the ten newest that ended | `start`, `stop`, `run`, `update_sandbox`; only `delete` when gone |
+| `sandbox.home` | — | What a sandbox is, and that one no longer needed is deleted at its page, for good; that small things can be run directly and coding work goes to a coding agent at a sandbox's coding agents place, with its secret stored first; my sandboxes and those shared with me, as places; my environments and those shared with me, as places; my secrets' names, hosts and providers | `create_sandbox`, `create_environment`, `set_secret`, `list_options` |
+| `sandbox.sandbox` | `Sandbox` | Desired state, observed status, last active, image, size ("Size: large (4 vCPU, 8 GB memory, 40 GB disk)"), its environment and how its setup stands, ports, preview links, window links for people; how to run commands, with the note on containers and the egress certificate when its owner has a secret; one line pointing to its coding agents place; that `stop` pauses it and `delete` removes it for good, its runs at once and its machine and saved disk at the provider within about 30 seconds; its runs as id and status only (`running`, `exit N` or `no exit code`, with setup and agent runs marked), every one in progress and the ten newest that ended. When gone, its state (saying to delete it and create another), settings and runs only | `start`, `stop`, `run`, `update_sandbox`, `delete` in every state but gone; only `delete` when gone |
 | `sandbox.run` | `Run` | Command (a script of several lines as a code block), sandbox, directory, state, exit code, where its log is | `read_log` |
 | `sandbox.coding_agents` | — | What a session is; the common case (`start_session`, `wait` in the background, `send`); that `list_sessions` shows the sessions a person started too; the secrets the coding agents sign in with; the Agents window's address for people. It lists no session and asks no machine | `list_sessions`, `start_session`, `send`, `wait`, `interrupt`, `read_session`; none when gone |
 | `sandbox.terminal`, `sandbox.editor` | — | That it is a person's window, the sandbox it is of, and that commands are for `run` and coding work is at the coding agents place | `run` |
@@ -1303,11 +1303,18 @@ alone, so `/sandbox?tab=shared` wears the app's colour too.
 
 ```python
 async def sandbox_tools(ctx, sb):
+    delete = strategy_tool('DeleteEntity', name='delete', bind=sb.entity_id, description=(
+        "Deletes the sandbox and its runs, for good. Its machine and saved disk at the provider are removed "
+        "shortly after, within about 30 seconds, and what was on its disk cannot be recovered. To pause it and "
+        "keep its disk, use stop instead"))
+    if state_of(sb) == 'gone':
+        return [delete]
     return [
         strategy_tool('Start', name='start', bind=sb.entity_id),
         strategy_tool('Stop', name='stop', bind=sb.entity_id),
         strategy_tool('RunCommand', name='run', bind=sb.entity_id),
         strategy_tool('UpdateSandbox', name='update_sandbox', bind=sb.entity_id),
+        delete,
     ]
 
 async def coding_agents_tools(ctx, sb):
