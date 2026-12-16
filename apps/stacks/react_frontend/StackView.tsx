@@ -10,11 +10,12 @@ import { DocumentPane } from './DocumentView';
 import { MoveDialog, moveRequest } from './Move';
 import { StacksStrategies } from './generated/strategies';
 import { ShareDialog } from './Share';
+import { LIMITS, PanelIcon, ROOMY_READING, ResizeHandle, panelKeyLabel, shownWidth, useLayout, usePanelKey, useWidth } from './layout';
 import {
   BackIcon, Button, ChevronIcon, ContentsIcon, DIAGRAM, DOCUMENT, DiagramIcon, DocIcon, DotsIcon, ExternalIcon, FOLDER, FolderIcon, IconButton, Menu,
   MoveIcon, PlusIcon, Problem, STACK, ShareIcon, TextInput, TrashIcon, XIcon, byName, errorText, kernel, nameOf,
   useOpenElsewhere, useStrategy, type FolderEntity, type StackEntity,
-  LABEL, TOUCH, useNarrow,
+  LABEL, TOUCH,
 } from './shared';
 
 type Kind = 'folder' | 'document';
@@ -66,9 +67,22 @@ function Collection({ entityId }: { entityId?: string | null }) {
   const root = useEntity(entityId, { suspend: true }) as StackEntity | FolderEntity | null;
   const [state, update] = useViewState<{ expanded: string[]; selected: string | null }>({ expanded: [], selected: null });
   const [creating, setCreating] = useState<Creating | null>(null);
-  // Below `md` one pane shows at a time: the tree until something is chosen, then the reader, with the tree in a drawer.
-  const narrow = useNarrow();
+  // Narrower than 768px (the view's own width, so a small workspace window counts) one pane shows at a time:
+  // the tree until something is chosen, then the reader, with the tree in a drawer.
+  const box = useRef<HTMLDivElement>(null);
+  const boxWidth = useWidth(box);
+  const narrow = boxWidth > 0 ? boxWidth < 768 : typeof window !== 'undefined' && window.innerWidth < 768;
   const [drawer, setDrawer] = useState(false);
+  const [layout, setLayout] = useLayout();
+  const contentsWidth = shownWidth('contents', layout.contents.width, boxWidth || 1280);
+  // In a window too small for the tree and a readable document, the tree hides on its own; brought back by
+  // hand, it stays for this visit without changing the stored layout.
+  const fits = !boxWidth || boxWidth - contentsWidth >= ROOMY_READING;
+  const [forced, setForced] = useState(false);
+  const contentsOpen = layout.contents.open && (fits || forced);
+  const showContents = () => { setForced(true); setLayout({ contents: { open: true } }); };
+  const hideContents = () => { setForced(false); setLayout({ contents: { open: false } }); };
+  usePanelKey('contents', () => (narrow ? setDrawer((open) => !open) : contentsOpen ? hideContents() : showContents()));
   const latest = useRef({ state, update, rootId: entityId });
   latest.current = { state, update, rootId: entityId };
   const actions = useMemo<TreeActions>(() => ({
@@ -103,12 +117,24 @@ function Collection({ entityId }: { entityId?: string | null }) {
     <ActionsContext.Provider value={actions}>
     <StateContext.Provider value={tree}>
     <WatchContext.Provider value={watch}>
-      <div className="stacks-app flex h-full flex-col bg-canvas text-fg md:flex-row">
+      <div ref={box} className={`stacks-app flex h-full bg-canvas text-fg ${narrow ? 'flex-col' : 'flex-row'}`}>
         {narrow && reading && drawer && <div aria-hidden className="gc-overlay-scrim z-40" onClick={() => setDrawer(false)} />}
-        <aside aria-label="Stack contents" className={!narrow
-          ? 'flex w-80 shrink-0 flex-col border-r border-line bg-surface'
+        {!narrow && !contentsOpen && (
+          <div className="flex w-10 shrink-0 flex-col items-center border-r border-line bg-surface py-2.5">
+            <IconButton label={`Show contents (${panelKeyLabel('contents')})`} aria-expanded={false}
+              onClick={showContents}><PanelIcon side="left" /></IconButton>
+          </div>
+        )}
+        <aside aria-label="Stack contents" style={!narrow && contentsOpen ? { width: contentsWidth } : undefined} className={!narrow
+          ? (contentsOpen ? 'relative flex shrink-0 flex-col border-r border-line bg-surface' : 'hidden')
           : !reading ? 'flex min-h-0 flex-1 flex-col bg-surface pt-safe' : drawer ? 'gc-drawer z-50' : 'hidden'}>
-          <SidebarHeading root={root} onDismiss={narrow && reading ? () => setDrawer(false) : undefined} />
+          {!narrow && contentsOpen && (
+            <ResizeHandle side="left" label="Resize contents" width={contentsWidth} min={LIMITS.contents.min}
+              max={shownWidth('contents', LIMITS.contents.max, boxWidth || 1280)}
+              onResize={(width, done) => setLayout({ contents: { width } }, { persist: done })} />
+          )}
+          <SidebarHeading root={root} onDismiss={narrow && reading ? () => setDrawer(false) : undefined}
+            onCollapse={!narrow ? hideContents : undefined} />
           <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
             <DropTarget into={root.entity_id} className="min-h-full">
               <Loading fallback={<SkeletonList rows={5} />}>
@@ -116,7 +142,7 @@ function Collection({ entityId }: { entityId?: string | null }) {
               </Loading>
             </DropTarget>
           </div>
-          <div className="hidden border-t border-line px-3 py-2 md:block"><UserMenu placement="above" /></div>
+          {!narrow && <div className="border-t border-line px-3 py-2"><UserMenu placement="above" /></div>}
         </aside>
         <main className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${narrow && !reading ? 'hidden' : ''}`}>
           {narrow && reading && (
@@ -139,7 +165,7 @@ function Collection({ entityId }: { entityId?: string | null }) {
   );
 }
 
-function SidebarHeading({ root, onDismiss }: { root: StackEntity | FolderEntity; onDismiss?: () => void }) {
+function SidebarHeading({ root, onDismiss, onCollapse }: { root: StackEntity | FolderEntity; onDismiss?: () => void; onCollapse?: () => void }) {
   const isStack = root.entity_type_id === STACK;
   const navigate = useNavigate();
   const { create } = useTreeActions();
@@ -175,6 +201,7 @@ function SidebarHeading({ root, onDismiss }: { root: StackEntity | FolderEntity;
           { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'folder' }) },
         ]} />
         {onDismiss && <IconButton label="Hide contents" onClick={onDismiss}><XIcon /></IconButton>}
+        {onCollapse && <IconButton label={`Hide contents (${panelKeyLabel('contents')})`} aria-expanded onClick={onCollapse}><PanelIcon side="left" /></IconButton>}
       </div>
       {isStack && <Description stack={root as StackEntity} />}
       <Problem>{error && errorText(error)}</Problem>

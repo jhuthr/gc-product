@@ -341,3 +341,26 @@ class FindingTests(StacksTestCase):
                                   where=ContainsValue('ancestor_ids', stack_id))
 
         self.assertEqual({d.entity_id for d in found}, {document_id, top_id})
+
+
+class SelectionCommentTests(StacksTestCase):
+    """A thread on any selection: its quote is the body between the selection's ends, formatting and all."""
+    BODY = EXPENSES + "\n- Economy class\n- **Receipts** for everything\n\nQuestions go to finance.\n"
+
+    async def test_a_thread_on_a_passage_across_formatting_paragraphs_and_a_list(self):
+        alice, stack_id, _, _ = await self.handbook()
+        document_id = await self.create_document(alice, stack_id, title='Travel', body=self.BODY)
+        quote = 'the portal.\n\n- Economy class\n- **Receipts** for'
+        thread_id = await self.comment(alice, document_id, quote=quote, start=self.BODY.index(quote))
+        anchor = (await self.get_entity(alice, thread_id)).anchor
+        self.assertEqual((anchor['quote'], anchor['start']), (quote, self.BODY.index(quote)))
+
+    async def test_a_quote_may_be_long_but_not_without_limit(self):
+        alice, stack_id, _, _ = await self.handbook()
+        body = '\n\n'.join(f"Paragraph {i}: the **{i}th** rule of travel." for i in range(600))
+        document_id = await self.create_document(alice, stack_id, title='Rules', body=body)
+        quote = body[:9_000]
+        thread_id = await self.comment(alice, document_id, quote=quote, start=0)
+        self.assertEqual(len((await self.get_entity(alice, thread_id)).anchor['quote']), 9_000)
+        with self.assertRaises(InvalidRequest):
+            await self.comment(alice, document_id, quote=body[:10_001], start=0)

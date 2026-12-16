@@ -10,6 +10,15 @@ from graphcore.public.errors import Conflict
 
 CONTEXT = 32
 WINDOW = 256
+# The longest quote anchors took before quotes could span blocks. Anchors up
+# to it resolve exactly as they always have; a longer one, which only a
+# selection across many paragraphs makes, resolves by its ends (`_by_ends`),
+# since an edit distance over thousands of characters is too slow to run.
+LONG = 2000
+# The longest quote a thread takes.
+MAX_QUOTE = 10_000
+# How much of each end of a long quote places it.
+ENDS = 200
 
 
 def occurrences(text: str, part: str) -> list[int]:
@@ -132,6 +141,8 @@ def resolve(anchor: dict, body: str) -> Optional[dict]:
     if found:
         at = _nearest([f + len(prefix) for f in found], near)
         return {'start': at, 'end': at + len(quote), 'match': 'exact'}
+    if len(quote) > LONG:
+        return _by_ends(anchor, body)
     between = _between_context(body, anchor)
     if between is not None:
         return {'start': between[0], 'end': between[1], 'match': 'fuzzy'}
@@ -147,3 +158,27 @@ def resolve(anchor: dict, body: str) -> Optional[dict]:
         return None
     start, end = _whole_words(body, best[1], best[2])
     return {'start': start, 'end': end, 'match': 'fuzzy'}
+
+
+def _by_ends(anchor: dict, body: str) -> Optional[dict]:
+    """A quote longer than `LONG` that is not in its context: the quote
+    nearest its old offset, else the passage from where its first `ENDS`
+    characters resolve to where its last `ENDS` resolve, each as an anchor of
+    its own, when that passage is within `fuzzy_bound` of the quote's length.
+    An edit anywhere between the ends keeps the whole passage."""
+    quote, near = anchor['quote'], anchor['start']
+    prefix, suffix = anchor.get('prefix', ''), anchor.get('suffix', '')
+    found = occurrences(body, quote)
+    if found:
+        at = _nearest(found, near)
+        return {'start': at, 'end': at + len(quote), 'match': 'quote'}
+    head = resolve({'quote': quote[:ENDS], 'prefix': prefix, 'suffix': quote[ENDS:ENDS + CONTEXT], 'start': near}, body)
+    tail = resolve({
+        'quote': quote[-ENDS:], 'prefix': quote[-ENDS - CONTEXT:-ENDS], 'suffix': suffix,
+        'start': near + len(quote) - ENDS,
+    }, body)
+    if head is None or tail is None or tail['end'] <= head['start']:
+        return None
+    if abs((tail['end'] - head['start']) - len(quote)) > fuzzy_bound(quote):
+        return None
+    return {'start': head['start'], 'end': tail['end'], 'match': 'fuzzy'}

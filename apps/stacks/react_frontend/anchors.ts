@@ -21,6 +21,12 @@ export interface Placed {
 }
 
 const WINDOW = 256;
+const CONTEXT = 32;
+/** Anchors up to this long resolve as they always have; longer ones by their ends (`byEnds`). */
+export const LONG = 2000;
+/** The longest quote a thread takes, as the server's `MAX_QUOTE`. */
+export const MAX_QUOTE = 10_000;
+const ENDS = 200;
 
 const points = (text: string): string[] => Array.from(text);
 
@@ -131,6 +137,7 @@ export function resolve(anchor: Anchor, bodyText: string): Placed | null {
     const at = nearest(found.map((f) => f + prefix.length), near);
     return { start: at, end: at + quote.length, match: 'exact' };
   }
+  if (quote.length > LONG) return byEnds(body, quote, prefix, suffix, near);
   const between = betweenContext(body, quote, prefix, suffix, near);
   if (between) return { start: between[0], end: between[1], match: 'fuzzy' };
   found = occurrences(body, quote);
@@ -145,6 +152,30 @@ export function resolve(anchor: Anchor, bodyText: string): Placed | null {
   if (!best) return null;
   const [start, end] = wholeWords(body, best[1], best[2]);
   return { start, end, match: 'fuzzy' };
+}
+
+/**
+ * A quote longer than `LONG` not in its context: the quote nearest its old
+ * offset, else the passage from where its first `ENDS` code points resolve to
+ * where its last `ENDS` resolve, when that is within the bound of its length.
+ */
+function byEnds(body: string[], quote: string[], prefix: string[], suffix: string[], near: number): Placed | null {
+  const found = occurrences(body, quote);
+  if (found.length) {
+    const at = nearest(found, near);
+    return { start: at, end: at + quote.length, match: 'quote' };
+  }
+  const text = body.join(''), join = (part: string[]) => part.join('');
+  const head = resolve({
+    quote: join(quote.slice(0, ENDS)), prefix: join(prefix), suffix: join(quote.slice(ENDS, ENDS + CONTEXT)), start: near,
+  }, text);
+  const tail = resolve({
+    quote: join(quote.slice(-ENDS)), prefix: join(quote.slice(-ENDS - CONTEXT, -ENDS)), suffix: join(suffix),
+    start: near + quote.length - ENDS,
+  }, text);
+  if (!head || !tail || tail.end <= head.start) return null;
+  if (Math.abs(tail.end - head.start - quote.length) > fuzzyBound(quote.length)) return null;
+  return { start: head.start, end: tail.end, match: 'fuzzy' };
 }
 
 /** A UTF-16 index into `text` for a code-point offset, for DOM and textarea work. */

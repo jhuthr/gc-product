@@ -5,7 +5,7 @@ from graphcore.public.entities import Entity
 from graphcore.public.errors import Conflict, Forbidden, InvalidRequest
 from graphcore.public.strategies import Strategy, StrategyRequestPayload, register_strategy
 
-from stacks.anchors import make_anchor
+from stacks.anchors import MAX_QUOTE, make_anchor
 from gc_textedit import apply_edits
 from stacks.entities import Comment, Document, Folder, Stack
 from stacks.uploads import title_of
@@ -181,7 +181,7 @@ class CreateComment(_Targeted):
     )
     param_schema = params({
         "body": {**TEXT, "minLength": 1},
-        "quote": {"type": "string", "minLength": 1, "maxLength": 2000},
+        "quote": {"type": "string", "minLength": 1, "maxLength": MAX_QUOTE},
         "start": {"type": "integer", "minimum": 0, "description": "Offset of the quoted passage in the body"},
         "base_version": VERSION,
     }, required=('body',))

@@ -209,13 +209,27 @@ async def document_tools(ctx, doc) -> list:
     ]
 
 
+LISTED = 300
+
+
+def _listed(quote: str) -> str:
+    """A thread's quote as one line of the threads list. A quote within one
+    line shows as it is; one across paragraphs keeps the list a list by
+    showing its white space as single spaces, and a long one shows its two
+    ends. The thread's own place shows the whole quote."""
+    if '\n' not in quote and len(quote) <= LISTED:
+        return quote
+    flat = ' '.join(quote.split())
+    return flat if len(flat) <= LISTED else f"{flat[:200]} … {flat[-80:]}"
+
+
 @agent_view('stacks.document', default_for=[DOCUMENT], tools=document_tools)
 async def document(ctx, doc) -> list:
     threads = await ctx.query(COMMENT, parent_id=doc.entity_id, where=Equal('resolved', False))
     placed, detached = [], []
     for thread in threads:
         where = resolve(thread.anchor, doc.body) if thread.anchor else None
-        quote = thread.anchor['quote'] if thread.anchor else ''
+        quote = _listed(thread.anchor['quote']) if thread.anchor else ''
         line = f"- “{quote}”: {await _author(ctx, thread)}: {thread.body} · {thread.entity_id}"
         (placed if where else detached).append((where['start'] if where else 0, line))
     parts = [

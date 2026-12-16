@@ -327,6 +327,31 @@ A thread's `anchor`:
 - Resolution is a pure function of the anchor and the body. Stacks ships it
   for the web client and for agent views, both tested against the same
   fixtures.
+- `quote` is always text of the Markdown source, matched exactly: no
+  whitespace or formatting normalisation. A quote longer than 2,000 code
+  points (the limit before quotes could span blocks; the limit is now 10,000)
+  that is not found in its context resolves by its ends instead of steps 2
+  and 4: the quote nearest `start`, else its first and last 200 code points,
+  each resolved as an anchor of its own, kept when the passage between them
+  is within the bound of the quote's length. Every anchor stored before then
+  is at most 2,000 code points long, so it resolves exactly as it always has.
+
+#### Comments on any selection
+
+The reading view renders Markdown, so a selection is rendered text, not the
+body. Each run of rendered text records the span of the body it came from
+(`data-src="start:end"`, from the parsed tree's positions; `marks.ts`), and
+`source.ts` maps a selection's first and last non-blank characters back into
+it, skipping only what Markdown drops on the way to the screen (emphasis
+delimiters, escapes, indents and `> ` on continuation lines, a fence's first
+line) and taking an entity as the one character it shows. The quote is the
+body between those offsets, Markdown included (`whole loop**, from`, or
+`pace.\n\n## Section 1\n\n- Water`), and `start` is the selection's own
+offset. So a selection across formatting, paragraphs, list items and
+headings is a quote `CreateComment` finds exactly, by the same rules an
+agent's quote meets. The highlight marks the whole range: marks continue
+across elements, never wrap the new lines between blocks, and sit inside
+emphasis delimiters so the emphasis still parses.
 - Replies have no anchor and no `resolved` of their own.
 
 ### Queries
@@ -383,6 +408,20 @@ Views follow `docs/APP_STYLING.md`. Stacks' hue is Ember, which gc shows
 on its dock icon and window title stripe; inside its frame, Stacks uses only
 the shared neutrals and status colors.
 
+**Reading layout.** A stack's contents (left) and a document's comments
+(right) are panels the reader drags wider or narrower (contents 200–560px,
+comments 240–560px; the document keeps at least 400px), hides, and brings
+back: the contents from a rail on the left edge, the comments from the
+toolbar's Comments button, which counts the open threads while the column is
+hidden, or by clicking a highlighted passage. ⌘⌥[ and ⌘⌥] (Ctrl+Alt
+elsewhere) toggle them. Widths and open state are the person's own, in this
+browser's `localStorage` under `gc.stacks.layout.<principal id>`, and apply
+to every stack and document; `useViewState` is per placement and would write
+to the server on every drag. Layout follows the view's own width, so a small
+workspace window counts: under 768px the contents are a drawer, with less
+than 520px left for the document they hide on their own (the rail brings
+them back for the visit), and in a pane under 640px the comments are a sheet.
+
 The document editor sends `base_version` with every save. On a stale-edit
 failure it keeps the unsaved text, loads the current body, and shows the
 two side by side for the editor to merge and save against the new version.
@@ -392,8 +431,10 @@ entities or strategies for it. In Read mode, the document's Read aloud
 button and the Read / From here buttons beside a selection's Comment button
 take the rendered text (headings and paragraphs; code blocks and embedded
 entities are skipped), run the audio app's `OpenSpeech` with it, and place
-the returned speech with `EntityView` in a bar kept at the bottom of the
-pane. The bar's `gc-read-aloud` events give the sentence's offsets in that
+the returned speech with `EntityView` in a bar under the reading column,
+sticky at the bottom of the screen (above the safe-area inset) while the
+document scrolls; at the document's end it rests below the last line, and
+the pane keeps room under the text while a reading is open. The bar's `gc-read-aloud` events give the sentence's offsets in that
 text, which Stacks maps back to the DOM and highlights with the CSS Custom
 Highlight API. Switching to Edit stops the reading. R9 is a web-client
 requirement: an agent reads the text itself.

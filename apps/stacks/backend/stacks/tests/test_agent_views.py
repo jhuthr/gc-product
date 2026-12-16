@@ -156,3 +156,21 @@ class ThreadViewTests(StacksTestCase):
         await self.call_tool(alice, thread_id, 'update_comment', {'resolved': True})
 
         self.assertIn('Thread (resolved)', (await self.open_place(alice, thread_id)).text)
+
+
+class SelectionThreadListingTests(StacksTestCase):
+    async def test_a_thread_across_paragraphs_is_one_line_of_the_list_and_whole_in_its_place(self):
+        alice, _, _, document_id = await self.handbook()
+        quote = '30 days of submission.\n\n## Travel\n\nBook'
+        thread_id = await self.comment(alice, document_id, quote=quote)
+
+        listed = await self.open_place(alice, document_id)
+        self.assertIn('- “30 days of submission. ## Travel Book”', listed.text)
+        self.assertIn(f"Quote: “{quote}”", (await self.open_place(alice, thread_id)).text)
+
+    async def test_an_agent_quotes_as_before(self):
+        alice, _, _, document_id = await self.handbook()
+        await self.call_tool(alice, document_id, 'comment', {'body': 'Calendar days?', 'quote': '30 days'})
+        for quote in ('Travel', 'sixty days'):
+            with self.subTest(quote), self.assertRaises(AgentError):
+                await self.call_tool(alice, document_id, 'comment', {'body': 'x', 'quote': quote})

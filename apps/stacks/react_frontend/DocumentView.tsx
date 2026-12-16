@@ -7,17 +7,19 @@ import {
   useEntity, useEntityQuery, usePlacementContext, useViewState, useWebSocketConsumer,
 } from '@graphcore/react-kernel';
 
-import { codePointOffset, resolve } from './anchors';
+import { MAX_QUOTE, codePointOffset, resolve } from './anchors';
 import { StacksStrategies } from './generated/strategies';
 import { paragraph } from './embed';
 import { rehypeThreadMarks, withMarks, type Range } from './marks';
-import { spotInTextarea, spotOfRange } from './selection';
+import { spotInTextarea, spotOfRange, topOfRange } from './selection';
+import { bodySpan } from './source';
+import { LIMITS, PanelIcon, ResizeHandle, panelKeyLabel, shownWidth, useLayout, usePanelKey, useWidth } from './layout';
 import { ReadAloudPlayer, SpeakerIcon, useReadAloud } from './readAloud';
 import { ShareDialog } from './Share';
 import {
   BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, DocIcon, IconButton, Problem, STACK, ShareIcon, errorText,
   kernel, nameOf, useStrategy, type CommentEntity, type DocumentEntity,
-  LABEL, Sheet, TOUCH, useNarrow,
+  LABEL, Sheet, TOUCH,
 } from './shared';
 
 type Mode = 'preview' | 'edit';
@@ -79,10 +81,26 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [composing, setComposing] = useState<Quote | null>(null);
   const [active, setActive] = useState<string | null>(null);
-  // Below `md` the threads are in a sheet over the document, opened from the bar or by tapping a passage.
-  const narrow = useNarrow();
+  // Narrower than 640px (the pane's own width: a phone, or a small workspace window) the threads are in a sheet
+  // over the document, opened from the bar or by tapping a passage. Wider, they are a column the reader can
+  // resize and hide; the layout is the person's own (`layout.tsx`).
+  const pane = useRef<HTMLElement>(null);
+  const paneWidth = useWidth(pane);
+  const narrow = paneWidth > 0 ? paneWidth < 640 : typeof window !== 'undefined' && window.innerWidth < 768;
+  const [layout, setLayout] = useLayout();
+  const columnOpen = !narrow && layout.comments.open;
+  // The grid's room: the pane less its padding and the gap.
+  const room = Math.max(0, (paneWidth || 1024) - 64 - 24);
+  const commentsWidth = shownWidth('comments', layout.comments.width, room);
   const [threadsOpen, setThreadsOpen] = useState(false);
   useEffect(() => { if (narrow && active) setThreadsOpen(true); }, [narrow, active]);
+  const toggleComments = () => (narrow ? setThreadsOpen((open) => !open) : setLayout({ comments: { open: !layout.comments.open } }));
+  usePanelKey('comments', toggleComments);
+  // A passage clicked while the column is hidden brings it back, with its thread in focus.
+  const focusThread = (id: string | null) => {
+    setActive(id);
+    if (id && !narrow && !layout.comments.open) setLayout({ comments: { open: true } });
+  };
   const threadIds = useEntityQuery({ typeIds: [COMMENT], parentId: entityId, all: true, suspend: true }).ids;
   const threads = useEntities(threadIds) as CommentEntity[];
   const prose = useRef<HTMLDivElement>(null);
@@ -106,6 +124,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   const resolvedCount = threads.filter((t) => t.resolved).length;
   const startComment = () => {
     if (!pending || pending.blocked) return;
+    if (!narrow && !layout.comments.open) setLayout({ comments: { open: true } });
     setComposing({ quote: pending.quote, start: pending.start, top: pending.top });
     setPending(null);
     document.getSelection()?.removeAllRanges();
@@ -119,7 +138,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   };
 
   return (
-    <article className="@container flex w-full flex-col gap-5 px-3 pb-safe-or-6 pt-4 sm:px-6 sm:py-6 @3xl:px-8">
+    <article ref={pane} className={`@container flex w-full flex-col gap-5 px-3 pt-4 sm:px-6 sm:pt-6 @3xl:px-8 ${aloud.reading || aloud.error ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]' : 'pb-safe-or-6 sm:pb-6'}`}>
       <div className="flex flex-wrap items-center gap-3">
         <Title doc={doc} />
         <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
@@ -131,12 +150,13 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         )}
         <span className="flex-1" />
         <span className="font-mono text-[11px] text-muted tabular-nums">Version {doc.version}</span>
-        {narrow && (
-          <Button onClick={() => setThreadsOpen(true)} aria-label={`Comments, ${shown.length}`}>
-            <CommentIcon />
-            <span className="rounded-full bg-surface-2 px-1.5 text-xs tabular-nums">{shown.length}</span>
-          </Button>
-        )}
+        {/* Shows that threads exist even while the column is hidden; it opens and closes it. */}
+        <Button onClick={toggleComments} aria-label={`Comments, ${shown.length}`} aria-expanded={narrow ? threadsOpen : columnOpen}
+          title={`${columnOpen ? 'Hide' : 'Show'} comments (${panelKeyLabel('comments')})`}
+          className={columnOpen ? 'bg-surface-2' : ''}>
+          {narrow ? <CommentIcon /> : <PanelIcon side="right" />}
+          <span data-testid="comment-count" className={`rounded-full px-1.5 text-xs tabular-nums ${!columnOpen && shown.length ? 'bg-accent text-on-accent' : 'bg-surface-2'}`}>{shown.length}</span>
+        </Button>
         {resolvedCount > 0 && (
           <button type="button" aria-pressed={state.showResolved} onClick={() => void update({ showResolved: !state.showResolved })}
             title={state.showResolved ? 'Hide resolved threads' : 'Show resolved threads'}
@@ -156,13 +176,22 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         </div>
       </div>
       {sharing && <ShareDialog entityId={doc.entity_id} name={doc.title || 'Untitled'} onClose={() => setSharing(false)} />}
-      <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
-        {state.mode === 'edit'
-          ? <Editor doc={doc} onSelect={setPending} />
-          : <Reading proseRef={prose} doc={doc} threads={shown} active={active} setActive={setActive} composing={composing} onSelect={setPending} />}
-        {!narrow && (
-          <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
-            closeComposer={() => setComposing(null)} positioned={state.mode === 'preview'} />
+      <div className="grid items-start gap-6" style={{ gridTemplateColumns: columnOpen ? `minmax(0,1fr) ${commentsWidth}px` : 'minmax(0,1fr)' }}>
+        <div className="flex min-w-0 flex-col">
+          {state.mode === 'edit'
+            ? <Editor doc={doc} onSelect={setPending} />
+            : <Reading proseRef={prose} doc={doc} threads={shown} active={active} setActive={focusThread} composing={composing} onSelect={setPending} />}
+          {/* Under the reading column, held at the bottom of the screen as the document scrolls. */}
+          <ReadAloudPlayer reading={aloud.reading} error={aloud.error} prose={prose} onClose={stop} />
+        </div>
+        {columnOpen && (
+          <div className="relative min-w-0 self-stretch">
+            <ResizeHandle side="right" label="Resize comments" width={commentsWidth} min={LIMITS.comments.min}
+              max={shownWidth('comments', LIMITS.comments.max, room)}
+              onResize={(width, done) => setLayout({ comments: { width } }, { persist: done })} />
+            <Margin doc={doc} threads={shown} active={active} setActive={setActive} composing={composing}
+              closeComposer={() => setComposing(null)} positioned={state.mode === 'preview'} />
+          </div>
         )}
       </div>
       {narrow && (threadsOpen || composing) && (
@@ -191,7 +220,6 @@ export function DocumentPane({ entityId }: { entityId: string }) {
           )}
         </div>
       )}
-      <ReadAloudPlayer reading={aloud.reading} error={aloud.error} prose={prose} onClose={stop} />
     </article>
   );
 }
@@ -251,7 +279,7 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
     return placed;
   }, [threads, doc.body, composing]);
   const { source, ids } = useMemo(() => withMarks(doc.body, ranges), [doc.body, ranges]);
-  const plugins = useMemo(() => [rehypeThreadMarks(ids)], [ids]);
+  const plugins = useMemo(() => [rehypeThreadMarks(ids, source)], [ids, source]);
   const embedParagraph = useMemo(() => paragraph(doc.entity_id), [doc.entity_id]);
 
   // A touch screen selects with a long press and handles, with no mouseup: follow the selection as it settles.
@@ -270,16 +298,21 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
     if (!selection || selection.isCollapsed || !text.trim() || !ref.current?.contains(selection.anchorNode)) return;
     const range = selection.getRangeAt(0).cloneRange();
     const spot = spotOfRange(range, ref.current);
-    const place = { x: spot.left, y: spot.top, top: spot.top, range };
-    const found: number[] = [];
-    for (let at = doc.body.indexOf(text); at !== -1; at = doc.body.indexOf(text, at + 1)) found.push(at);
-    if (!found.length) {
-      onSelect({ quote: text, start: 0, ...place, blocked: 'Select within one paragraph to comment' });
+    const place = { x: spot.left, y: spot.top, top: topOfRange(range), range };
+    // The quote is the body between the selection's ends, Markdown and all (`source.ts`): any selection,
+    // across formatting, paragraphs, list items and headings, is a passage the server finds exactly.
+    const span = bodySpan(range, ref.current, doc.body);
+    if (!span) {
+      onSelect({ quote: text, start: 0, ...place, blocked: 'Select text in the document to comment' });
       return;
     }
-    const near = Number((selection.anchorNode?.parentElement?.closest('[data-pos]') as HTMLElement | null)?.dataset.pos ?? 0);
-    const at = found.reduce((best, f) => (Math.abs(f - near) < Math.abs(best - near) ? f : best), found[0]);
-    onSelect({ quote: text, start: codePointOffset(doc.body, at), ...place });
+    const quote = doc.body.slice(span[0], span[1]);
+    const start = codePointOffset(doc.body, span[0]);
+    if (Array.from(quote).length > MAX_QUOTE) {
+      onSelect({ quote, start, ...place, blocked: 'Select less to comment' });
+      return;
+    }
+    onSelect({ quote, start, ...place });
   };
 
   settle.current = selected;
@@ -450,10 +483,10 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
   const height = Math.max(0, ...Object.entries(tops).map(([id, top]) =>
     top + ((column.current?.querySelector(`[data-card="${id}"]`) as HTMLElement | null)?.offsetHeight ?? 0)));
   const place = (id: string) => (positioned && tops[id] !== undefined
-    ? { className: '@3xl:absolute @3xl:inset-x-0', style: { top: tops[id] } } : { className: '', style: undefined });
+    ? { className: 'absolute inset-x-0', style: { top: tops[id] } } : { className: '', style: undefined });
 
   return (
-    <aside aria-label="Comments" ref={column} className="relative flex min-w-0 flex-col gap-2.5 @3xl:min-h-(--margin-height)" style={positioned ? ({ '--margin-height': `${height}px` } as React.CSSProperties) : undefined}>
+    <aside aria-label="Comments" ref={column} className="relative flex min-w-0 flex-col gap-2.5 min-h-(--margin-height)" style={positioned ? ({ '--margin-height': `${height}px` } as React.CSSProperties) : undefined}>
       {composing && (
         <div data-card={COMPOSING} {...place(COMPOSING)}><Composer doc={doc} quote={composing} close={closeComposer} /></div>
       )}
@@ -509,7 +542,8 @@ function Composer({ doc, quote, close }: { doc: DocumentEntity; quote: Quote; cl
 
 /** A quote as a reader sees it: without the Markdown that styles it. */
 export const plain = (text: string): string =>
-  text.replace(/(\*\*|__|~~|`)/g, '').replace(/^#{1,6}\s+/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+  text.replace(/(\*\*|__|~~|`|\*)/g, '').replace(/^[ \t]*(?:>[ \t]?)+/gm, '').replace(/^[ \t]*(?:#{1,6}|[-+]|\d{1,9}[.)])[ \t]+/gm, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 
 function Quoted({ text, gone = false }: { text: string; gone?: boolean }) {
   const clean = plain(text);

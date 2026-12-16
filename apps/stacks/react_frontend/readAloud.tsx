@@ -203,7 +203,9 @@ export function ReadAloudPlayer({ reading, error, prose, onClose }: {
 
   if (!reading && !error) return <div ref={holder} hidden />;
   return (
-    <div ref={holder} className="sticky bottom-3 z-30 flex flex-col gap-1">
+    // Sticky in the reading column: it stays at the bottom of the screen (above a phone's home indicator) while
+    // the document scrolls, and at the end of the document it rests below the last line instead of over it.
+    <div ref={holder} data-testid="read-aloud-bar" className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mt-3 flex min-w-0 flex-col gap-1">
       {error && <div className="bg-surface rounded-control shadow-xs"><Problem>{error}</Problem></div>}
       {reading && <EntityView key={reading.speechId} entityId={reading.speechId} slot="read-aloud" inline className="w-full" />}
     </div>

@@ -2,10 +2,26 @@
 
 export interface Spot { left: number; top: number }
 
-/** The first line of the selection inside `container`, kept within the container's edges. */
+/** Room the toolbar takes above the spot it sits on. */
+const TOOLBAR_HEIGHT = 40;
+
+/**
+ * Where the selection's toolbar sits: above the selection's first line, kept
+ * within the container's edges; when that line is scrolled out of view, as it
+ * is for a long selection, below its last line instead, on screen.
+ */
 export function spotOfRange(range: Range, container: HTMLElement): Spot {
-  const first = range.getClientRects()[0] ?? range.getBoundingClientRect();
-  return clamp({ left: first.left, top: first.top }, container.getBoundingClientRect());
+  const rects = range.getClientRects();
+  const first = rects[0] ?? range.getBoundingClientRect();
+  if (first.top >= TOOLBAR_HEIGHT) return clamp({ left: first.left, top: first.top }, container.getBoundingClientRect());
+  const last = rects[rects.length - 1] ?? first;
+  const spot = clamp({ left: last.left, top: last.bottom + TOOLBAR_HEIGHT }, container.getBoundingClientRect());
+  return { left: spot.left, top: Math.min(Math.max(spot.top, TOOLBAR_HEIGHT), window.innerHeight - 8) };
+}
+
+/** The top of the selection's first line on screen, wherever it is: where its composer card lines up. */
+export function topOfRange(range: Range): number {
+  return (range.getClientRects()[0] ?? range.getBoundingClientRect()).top;
 }
 
 const COPIED = [
@@ -37,7 +53,8 @@ export function spotInTextarea(area: HTMLTextAreaElement, start: number): Spot {
   return clamp({ left: at.left, top: at.top - area.scrollTop }, box);
 }
 
-const BUTTON_WIDTH = 120;
+// The toolbar's width: Comment, and Read and From here beside it.
+const BUTTON_WIDTH = 290;
 
 function clamp(spot: Spot, bounds: DOMRect): Spot {
   return {
