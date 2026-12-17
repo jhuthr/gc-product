@@ -40,6 +40,26 @@ class WorkspaceTests(WorkspaceTestCase):
         await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, apps=None))
         self.assertIsNone((await self.get_entity(carl, workspace_id)).apps)
 
+    async def test_the_agent_mirror_is_off_until_update_turns_it_on(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        self.assertIs((await self.get_entity(carl, workspace_id)).agent_mirror, False)
+
+        await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, agent_mirror=True))
+        self.assertIs((await self.get_entity(carl, workspace_id)).agent_mirror, True)
+        await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, name='Renamed'))
+        self.assertIs((await self.get_entity(carl, workspace_id)).agent_mirror, True)
+        await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, agent_mirror=False))
+        self.assertIs((await self.get_entity(carl, workspace_id)).agent_mirror, False)
+
+    async def test_the_agent_mirror_takes_only_a_boolean(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+
+        for wrong in ('true', 1, None):
+            with self.assertRaises(InvalidRequest, msg=repr(wrong)):
+                await self.run_strategy(carl, UpdateWorkspace.request_constructor(workspace_id, agent_mirror=wrong))
+
     async def test_an_address_must_have_the_form_of_one(self):
         carl = await self.create_user('carl')
         workspace_id = await self.create_workspace(carl)

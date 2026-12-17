@@ -2,10 +2,10 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { useEntity } from '@graphcore/react-kernel';
 
 import { addressOn, webUrlOf } from './addresses';
-import { FrameChannel, HOST_COMMANDS, PROTOCOL } from './bridge';
+import { FrameChannel, HOST_COMMANDS, PROTOCOL, SETTINGS_NOTIFICATION, type HostSettings } from './bridge';
 import { HOST_KEYS } from './keyboard';
 import { WorkspaceStrategies } from './generated/strategies';
-import { useShell, type WindowEntity } from './shared';
+import { useShell, type WindowEntity, type WorkspaceEntity } from './shared';
 import { expiryOf, useTokens, type Token } from './tokens';
 
 /** How long a window's page must settle before the window records it. */
@@ -33,6 +33,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   onLeader?: () => void;
 }) {
   const win = useEntity(windowId) as WindowEntity | null;
+  const workspace = useEntity(workspaceId) as WorkspaceEntity | null;
+  const agentMirror = workspace?.agent_mirror === true;
   const { catalog, run } = useShell();
   const tokens = useTokens();
   const backendId = win?.backend_id || null;
@@ -50,6 +52,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const recording = useRef(0);
   const channel = useRef<FrameChannel | null>(null);
   const framedCommands = useRef<string[]>([]);
+  const settings = useRef<HostSettings>({ agent_mirror: agentMirror });
+  settings.current = { agent_mirror: agentMirror };
 
   useEffect(() => {
     if (!catalog || !backendId) return undefined;
@@ -92,7 +96,10 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
     bridge.handle('gc/initialize', async (params) => {
       framedCommands.current = Array.isArray(params?.commands) ? params.commands : [];
       const { token, expires_at } = await tokenFor(false);
-      return { protocol: PROTOCOL, commands: HOST_COMMANDS, keys: onLeader ? HOST_KEYS : [], token, expires_at: expires_at || expiryOf(token) };
+      return {
+        protocol: PROTOCOL, commands: HOST_COMMANDS, keys: onLeader ? HOST_KEYS : [], token, expires_at: expires_at || expiryOf(token),
+        settings: settings.current,
+      };
     });
     bridge.handle('gc/notifications/key', (params) => {
       if (params?.code === HOST_KEYS[0].code && params?.ctrl === true) onLeader?.();
@@ -134,6 +141,11 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
       if (channel.current === bridge) channel.current = null;
     };
   }, [frame, tokens, run, windowId, workspaceId, open, onLeader]);
+
+  useEffect(() => {
+    if (!framedCommands.current.includes(SETTINGS_NOTIFICATION)) return;
+    channel.current?.notify(SETTINGS_NOTIFICATION, { agent_mirror: agentMirror } satisfies HostSettings);
+  }, [agentMirror]);
 
   const previous = useRef(path);
   useEffect(() => {

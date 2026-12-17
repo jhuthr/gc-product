@@ -46,6 +46,10 @@ class Person(Actor):
         outcome = await self.execute_one(strategy('DeleteEntity', window))
         assert outcome['status'] == 'succeeded', outcome
 
+    async def sets_the_agent_mirror(self, workspace: str, on: bool) -> None:
+        outcome = await self.execute_one(strategy('UpdateWorkspace', workspace, agent_mirror=on))
+        assert outcome['status'] == 'succeeded', outcome
+
     async def windows_of(self, workspace: str) -> list[dict]:
         return await self.find(WINDOW, parent_id=workspace)
 

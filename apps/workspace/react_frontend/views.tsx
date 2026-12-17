@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Viewport } from '@xyflow/react';
+import * as kernel from '@graphcore/react-kernel';
 import {
   EntityView,
   UserMenu,
   defineView,
+  entityPath,
   equal,
   useAuth,
   useEntity,
@@ -22,6 +24,28 @@ import { WorkspaceStrategies } from './generated/strategies';
 import { ShellProvider, WORKSPACE, errorText, useRun, type WindowEntity, type WorkspaceEntity } from './shared';
 import { TokenSource } from './tokens';
 import { WindowFrame } from './WindowFrame';
+
+interface MirrorControl { setEnabled: (enabled: boolean) => void }
+type MirrorHooks = { useAgentMirror?: () => MirrorControl; useAgentMirrorAddress?: (address: string | null) => void };
+// TODO: import `useAgentMirror` and `useAgentMirrorAddress` directly once gc is on the graphcore
+// release that exports them. Until then, on a kernel without them, the workspace's own page offers
+// no mirror, as its windows don't.
+const offMirror: MirrorControl = { setEnabled: () => {} };
+const useAgentMirror = (kernel as unknown as MirrorHooks).useAgentMirror ?? (() => offMirror);
+const useAgentMirrorAddress = (kernel as unknown as MirrorHooks).useAgentMirrorAddress ?? (() => {});
+
+/**
+ * The workspace's own page follows the same switch as its windows: while it shows, the app's mirror
+ * is on when `on`, at the workspace's address (it may be shown at `/`); leaving the page turns it off.
+ */
+function useWorkspaceMirror(entityId: string | null, on: boolean) {
+  const { setEnabled } = useAgentMirror();
+  useAgentMirrorAddress(entityId && on ? entityPath(entityId) : null);
+  useEffect(() => {
+    setEnabled(on);
+    return () => setEnabled(false);
+  }, [setEnabled, on]);
+}
 
 function Notice({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full min-h-[50vh] items-center justify-center p-8 text-center text-sm text-muted">{children}</div>;
@@ -139,6 +163,8 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const [settings, setSettings] = useState(false);
   const toggleSettings = useCallback(() => setSettings((open) => !open), []);
   const mobile = useMobileShell();
+  // Desktop only for now: the phone shell's windows each have their own bar.
+  useWorkspaceMirror(entityId ?? null, !hosted && !mobile && workspace?.agent_mirror === true);
 
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (!entityId || !workspace) return <Notice>Loading the workspace…</Notice>;

@@ -76,6 +76,15 @@ describe('the host side of the bridge', () => {
     expect(posted[0]).toEqual({ message: { jsonrpc: '2.0', id, method: 'gc/navigate', params: { address: '/notes' } }, origin: ORIGIN });
   });
 
+  it('sends a notification to its frame at the frame’s origin, with no id', () => {
+    const { iframe, posted } = frame();
+    channel = new FrameChannel(iframe, ORIGIN);
+
+    channel.notify('gc/notifications/settings', { agent_mirror: true });
+
+    expect(posted).toEqual([{ message: { jsonrpc: '2.0', method: 'gc/notifications/settings', params: { agent_mirror: true } }, origin: ORIGIN }]);
+  });
+
   it('answers a failure that carries a code with that code', async () => {
     const { iframe, contentWindow, posted } = frame();
     channel = new FrameChannel(iframe, ORIGIN);

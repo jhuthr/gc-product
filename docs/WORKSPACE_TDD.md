@@ -90,13 +90,22 @@ reachable by an agent through gc, in a live request or a background run.
 **R10 — One window model.** A window on the home connection and a window
 on a connection are the same entity, framed and bridged the same way.
 
+**R11 — Agent mirror.** A workspace has one setting, off unless turned on,
+that offers the agent mirror in every window: a strip on the window's edge
+that opens and closes a pane showing what an agent reads at its page, with
+an estimate of its tokens. The page is read only while its pane is open.
+The workspace's own page follows the same setting on a desktop, its pane
+showing the workspace's agent view (the page sets the kernel's `useAgentMirror` switch from the setting). The person sets it in the workspace's
+settings, an agent with `update`. Whether a window's pane is open is that
+window's own, and a reload closes it.
+
 ## Architecture
 
 ### Entity model
 
 | Type id | Access shape | Parent | `can_contain` | Typed fields (column-bound) |
 | ------- | ------------ | ------ | ------------- | --------------------------- |
-| `workspace.Workspace` | Personal; never shared | none | Window | `name`, `apps`, `shortcuts`, `focused_window_id` |
+| `workspace.Workspace` | Personal; never shared | none | Window | `name`, `apps`, `shortcuts`, `focused_window_id`, `agent_mirror` |
 | `workspace.Window` | Its workspace's | Workspace | none | `backend_id`, `path`, `title`, `x`, `y`, `width`, `height`, `z` |
 
 `apps` is an ordered list of addresses: the catalog entries this workspace
@@ -105,6 +114,9 @@ rendering and dropped on the next write.
 
 `shortcuts` is an ordered list of `{label, address}`. A shortcut is not a
 catalog entry: it is the person's own pointer to a page.
+
+`agent_mirror` (default false) is R11's setting. The host passes it to
+every window as a host setting (The bridge).
 
 A window's `backend_id` is the deployment it is on and its `path` the
 page there, the path that deployment's web app shows in its address bar
@@ -379,12 +391,13 @@ so every app on the framework speaks it without app code.
 
 | Method | Direction | Kind | Meaning |
 | ------ | --------- | ---- | ------- |
-| `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, keys, token, expires_at}`; `keys` are the key presses the host takes, each `{code, ctrl, meta, alt, shift}`. |
+| `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, keys, token, expires_at, settings}`; `keys` are the key presses the host takes, each `{code, ctrl, meta, alt, shift}`; `settings` the host settings, `{agent_mirror}`. |
 | `gc/token` | framed app → host | request | A current token: `{token, expires_at}`. |
 | `gc/open` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
 | `gc/notifications/navigated` | framed app → host | notification | `{address, title}`: the page the window is now on. |
 | `gc/notifications/key` | framed app → host | notification | One of the host's `keys` was pressed in the app, as listed. The app does not see it. gc takes ⌃Space only. |
 | `gc/navigate` | host → framed app | request | `{address}`: go to this page. |
+| `gc/notifications/settings` | host → framed app | notification | The host settings again, whole, after one changed. |
 
 - **Handshake.** A framed app (`window.parent !== window`) sends
   `gc/initialize` before it renders anything. `protocol` is an integer,
@@ -416,6 +429,13 @@ so every app on the framework speaks it without app code.
   connection's window.
 - **Current page.** The kernel's router sends `navigated` on every
   location change. The host debounces it and runs `NavigateWindow`.
+- **Host settings.** Settings of the whole workspace that every window
+  follows: so far `agent_mirror`. They ride the handshake's result and,
+  when one changes, `gc/notifications/settings`, sent only to an app that
+  listed it. Adding them kept `protocol` at 1: a kernel older than them
+  ignores the field and is never sent the notification. A setting the host
+  sends overrides the app's own configuration; one it leaves out is the
+  app's to decide.
 - **Sending a window somewhere.** When a window's stored `path` differs
   from the last page its frame reported, someone else changed it (an
   agent, another tab), and the host sends `gc/navigate`.
@@ -481,7 +501,7 @@ through `useEntityQuery` and the workspace's children.
 | Agent view | Default for | Render | Tools |
 | ---------- | ----------- | ------ | ----- |
 | `workspace.home` | — | My workspaces as places | `create_workspace(name)` |
-| `workspace.workspace` | `Workspace` | Name; its apps as `label · address`; its windows, each as `title · address` and a place; the focused window placed in full, so what it shows is rendered inline | `open_window(address)`, `update(name?, apps?, shortcuts?)` |
+| `workspace.workspace` | `Workspace` | Name; whether the agent mirror is on; its apps as `label · address`; its windows, each as `title · address` and a place; the focused window placed in full, so what it shows is rendered inline | `open_window(address)`, `update(name?, apps?, shortcuts?, agent_mirror?)` |
 | `workspace.window` | `Window` | Title, address, geometry; the place it shows, as a full placement of its address | `navigate(address)`, `move(…)`, `focus()`, and the type's `delete` |
 
 A window is shown to the agent as one address, joined from its

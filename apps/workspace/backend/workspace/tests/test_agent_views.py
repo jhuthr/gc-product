@@ -59,3 +59,15 @@ class AgentViewTests(WorkspaceTestCase):
         self.assertIn('At (1, 2), 300 × 200', place.text)
         self.assertIn('## My agents', place.text)
         self.assertEqual(place.tools, ('navigate', 'move', 'focus', 'close'))
+
+    async def test_an_agent_turns_the_agent_mirror_on_and_off_with_update(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl, name='Desk')
+        self.assertIn('Agent mirror: off', (await self.open_place(carl, workspace_id)).text)
+
+        await self.call_tool(carl, workspace_id, 'update', {'agent_mirror': True})
+
+        self.assertIs((await self.get_entity(carl, workspace_id)).agent_mirror, True)
+        self.assertIn('Agent mirror: on', (await self.open_place(carl, workspace_id)).text)
+        await self.call_tool(carl, workspace_id, 'update', {'agent_mirror': False})
+        self.assertIs((await self.get_entity(carl, workspace_id)).agent_mirror, False)

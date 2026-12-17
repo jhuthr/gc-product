@@ -25,6 +25,7 @@ export const WorkspaceStrategies = {
       name?: string;
       apps?: any[] | null;
       shortcuts?: any[];
+      agent_mirror?: boolean;
     },
   ) {
     return {
@@ -34,6 +35,7 @@ export const WorkspaceStrategies = {
         name: params.name,
         apps: params.apps,
         shortcuts: params.shortcuts,
+        agent_mirror: params.agent_mirror,
       },
     };
   },

@@ -11,6 +11,8 @@ export type WorkspaceEntity = Entity & {
   apps: string[] | null;
   shortcuts: Array<{ address: string; label?: string }>;
   focused_window_id: string | null;
+  /** Every window offers the agent mirror. Missing on a workspace stored before it existed. */
+  agent_mirror?: boolean;
 };
 
 export type WindowEntity = Entity & {

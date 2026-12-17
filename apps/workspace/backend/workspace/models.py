@@ -8,6 +8,7 @@ class WorkspaceModel(EntityModel):
     apps = models.JSONField(null=True)
     shortcuts = models.JSONField(default=list)
     focused_window_id = models.CharField(max_length=96, null=True)
+    agent_mirror = models.BooleanField(default=False)
 
 
 class WindowModel(EntityModel):

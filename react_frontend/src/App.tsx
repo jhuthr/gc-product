@@ -15,10 +15,7 @@ import { installedApps } from './generated/installedApps';
 const config = {
   apiUrl: import.meta.env.VITE_API_URL ?? window.location.origin,
   wsUrl: import.meta.env.VITE_WS_URL ?? window.location.host,
-  // Every routed page can open a pane showing what an agent reads at its address. Not on a touch
-  // screen narrower than a laptop's: there the pane has no room beside the page, and its button
-  // covers the page's own controls at the bottom of the screen.
-  agentMirror: !window.matchMedia?.('(pointer: coarse) and (max-width: 1023px)').matches,
+  // No `agentMirror`: a window shows the agent mirror when its workspace's setting is on.
 };
 
 // Views: `baseViews` (the framework's generic views, including

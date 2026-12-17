@@ -61,11 +61,15 @@ class CreateWorkspace(Strategy):
 
 @register_strategy(Workspace)
 class UpdateWorkspace(Strategy):
-    strategy_description = "Sets a workspace's name, the apps it shows, or its shortcuts"
+    strategy_description = "Sets a workspace's name, the apps it shows, its shortcuts, or whether its windows offer the agent mirror"
     param_schema = params({
         "name": {"type": "string", "minLength": 1, "maxLength": 255},
         "apps": APPS,
         "shortcuts": {"type": "array", "items": SHORTCUT, "maxItems": 200},
+        "agent_mirror": {
+            "type": "boolean",
+            "description": "Offer in every window a pane, opened from a strip on its edge, showing what an agent reads at its page",
+        },
     })
 
     async def apply(self) -> tuple:
@@ -77,6 +81,8 @@ class UpdateWorkspace(Strategy):
             self.entity.apps = _apps(given['apps'], own)
         if 'shortcuts' in given:
             self.entity.shortcuts = _shortcuts(given['shortcuts'], own)
+        if 'agent_mirror' in given:
+            self.entity.agent_mirror = given['agent_mirror']
         self.entity = await self.save_entity(self.entity)
         return self.strategy_request, self.entity
 

@@ -5,6 +5,13 @@
 
 export const PROTOCOL = 1;
 export const HOST_COMMANDS = ['gc/token', 'gc/open', 'gc/notifications/navigated', 'gc/notifications/key'];
+/** Sent to a framed app that lists it, with the whole of `HostSettings`, whenever one changes. */
+export const SETTINGS_NOTIFICATION = 'gc/notifications/settings';
+
+/** The workspace's settings every window follows; `settings` in the answer to `gc/initialize`. */
+export interface HostSettings {
+  agent_mirror: boolean;
+}
 
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
@@ -57,6 +64,10 @@ export class FrameChannel {
       });
       this.post({ jsonrpc: '2.0', id, method, params });
     });
+  }
+
+  notify(method: string, params?: unknown): void {
+    this.post({ jsonrpc: '2.0', method, params });
   }
 
   dispose(): void {

@@ -124,3 +124,17 @@ async def _(w: WorkspaceDsl):
     agents = await ana.find('agents.Agent', key='workspace.assistant')
 
     assert [a['name'] for a in agents] == ['Kai']
+
+
+@scenario('R11', 'The agent mirror is off until the person or an agent turns it on')
+async def _(w: WorkspaceDsl):
+    ana = w.as_('Ana')
+    studio = await ana.creates_a_workspace('Studio')
+    assert (await ana.get(studio))['agent_mirror'] is False
+
+    await ana.sets_the_agent_mirror(studio, True)
+    assert (await ana.get(studio))['agent_mirror'] is True
+    assert 'Agent mirror: on' in await ana.agent_opens(address_of(studio))
+
+    await ana.agent_calls(address_of(studio), 'update', agent_mirror=False)
+    assert (await ana.get(studio))['agent_mirror'] is False

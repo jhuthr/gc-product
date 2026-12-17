@@ -3,14 +3,25 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const WINDOW = 'gc://home000001/window000001';
+const WORKSPACE = 'gc://home000001/workspace001';
 
 const state = vi.hoisted(() => ({
   subscribe: null as unknown as (listener: () => void) => () => void,
   window: null as any,
+  workspace: null as any,
   listeners: new Set<() => void>(),
-  channel: null as null | { handlers: Map<string, (params: any) => any>; requests: Array<{ method: string; params: any }> },
+  channel: null as null | {
+    handlers: Map<string, (params: any) => any>;
+    requests: Array<{ method: string; params: any }>;
+    notifications: Array<{ method: string; params: any }>;
+  },
   runs: [] as Array<{ request: any; settle: () => void }>,
 }));
+
+const setAgentMirror = (agent_mirror: boolean) => {
+  state.workspace = { ...state.workspace, agent_mirror };
+  state.listeners.forEach((listener) => listener());
+};
 
 const setPath = (path: string) => {
   state.window = { ...state.window, path };
@@ -19,7 +30,7 @@ const setPath = (path: string) => {
 
 vi.mock('@graphcore/react-kernel', () => ({
   entityIdFromPath: () => null,
-  useEntity: () => useSyncExternalStore(state.subscribe, () => state.window),
+  useEntity: (id: string | null) => useSyncExternalStore(state.subscribe, () => (id === WORKSPACE ? state.workspace : state.window)),
 }));
 
 state.subscribe = (listener) => {
@@ -30,9 +41,11 @@ state.subscribe = (listener) => {
 vi.mock('../bridge', () => ({
   PROTOCOL: 1,
   HOST_COMMANDS: [],
+  SETTINGS_NOTIFICATION: 'gc/notifications/settings',
   FrameChannel: class {
     handlers = new Map<string, (params: any) => any>();
     requests: Array<{ method: string; params: any }> = [];
+    notifications: Array<{ method: string; params: any }> = [];
     constructor() {
       state.channel = this;
     }
@@ -42,6 +55,9 @@ vi.mock('../bridge', () => ({
     request(method: string, params: any) {
       this.requests.push({ method, params });
       return Promise.resolve({});
+    }
+    notify(method: string, params: any) {
+      this.notifications.push({ method, params });
     }
     dispose() {}
   },
@@ -77,8 +93,9 @@ describe('a window following its framed app', () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     state.window = { entity_id: WINDOW, backend_id: 'home000001', path: '/a', title: 'A' };
+    state.workspace = { entity_id: WORKSPACE };
     state.runs = [];
-    render(<WindowFrame windowId={WINDOW} workspaceId="gc://home000001/workspace001" />);
+    render(<WindowFrame windowId={WINDOW} workspaceId={WORKSPACE} />);
     await act(async () => {
       await state.channel!.handlers.get('gc/initialize')!({ commands: ['gc/navigate'] });
     });
@@ -124,5 +141,57 @@ describe('a window following its framed app', () => {
       vi.advanceTimersByTime(300);
     });
     expect(state.runs).toEqual([]);
+  });
+});
+
+describe('a window passing on the workspace’s settings', () => {
+  const mount = async (commands: string[] | undefined, workspace: any = { entity_id: WORKSPACE }) => {
+    state.window = { entity_id: WINDOW, backend_id: 'home000001', path: '/a', title: 'A' };
+    state.workspace = workspace;
+    state.runs = [];
+    render(<WindowFrame windowId={WINDOW} workspaceId={WORKSPACE} />);
+    await act(async () => {});
+    let answer: any;
+    await act(async () => {
+      answer = await state.channel!.handlers.get('gc/initialize')!(commands === undefined ? {} : { commands });
+    });
+    return answer;
+  };
+  const workspaceNotifications = () =>
+    state.channel!.notifications.filter((n) => n.method === 'gc/notifications/settings').map((n) => n.params);
+
+  it('answers the handshake with the mirror off for a workspace stored before the setting existed', async () => {
+    const answer = await mount(['gc/navigate', 'gc/notifications/settings']);
+    expect(answer).toMatchObject({ protocol: 1, token: 't', settings: { agent_mirror: false } });
+  });
+
+  it('answers the handshake with the mirror on when the workspace has it on', async () => {
+    const answer = await mount(['gc/notifications/settings'], { entity_id: WORKSPACE, agent_mirror: true });
+    expect(answer.settings).toEqual({ agent_mirror: true });
+  });
+
+  it('tells an app that listed the notification each time the setting changes', async () => {
+    await mount(['gc/navigate', 'gc/notifications/settings'], { entity_id: WORKSPACE, agent_mirror: false });
+
+    act(() => setAgentMirror(true));
+    act(() => setAgentMirror(false));
+
+    expect(workspaceNotifications()).toEqual([{ agent_mirror: true }, { agent_mirror: false }]);
+  });
+
+  it('sends an app that does not read the settings nothing, and still hosts it', async () => {
+    const answer = await mount(['gc/navigate']);
+    expect(answer).toMatchObject({ protocol: 1, token: 't' });
+
+    act(() => setAgentMirror(true));
+
+    expect(workspaceNotifications()).toEqual([]);
+  });
+
+  it('hosts an app that lists no commands at all', async () => {
+    const answer = await mount(undefined);
+    expect(answer.token).toBe('t');
+    act(() => setAgentMirror(true));
+    expect(workspaceNotifications()).toEqual([]);
   });
 });

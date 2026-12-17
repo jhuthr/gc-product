@@ -6,7 +6,7 @@ import { chooseTheme, readTheme, type ThemeChoice } from './appearance';
 import { AppIcon } from './Dock';
 import { WorkspaceStrategies } from './generated/strategies';
 import {
-  AccountIcon, AppearanceIcon, AppsIcon, CheckIcon, CloseIcon, ConnectionsIcon, DownIcon, MoonIcon, NextIcon,
+  AccountIcon, AppearanceIcon, AppsIcon, CheckIcon, CloseIcon, ConnectionsIcon, DownIcon, MirrorIcon, MoonIcon, NextIcon,
   PlusIcon, ShortcutIcon, SunIcon, SystemIcon, UpIcon,
 } from './icons';
 import {
@@ -14,7 +14,7 @@ import {
   type AppEntry, type WindowEntity, type WorkspaceEntity,
 } from './shared';
 
-type Section = 'apps' | 'shortcuts' | 'connections' | 'appearance' | 'account';
+type Section = 'apps' | 'shortcuts' | 'connections' | 'mirror' | 'appearance' | 'account';
 
 const SECTIONS: Array<{ group: string; items: Array<{ id: Section; label: string; icon: ReactNode; about: string }> }> = [
   {
@@ -23,6 +23,7 @@ const SECTIONS: Array<{ group: string; items: Array<{ id: Section; label: string
       { id: 'apps', label: 'Apps', icon: <AppsIcon />, about: 'The apps in this workspace’s dock, in order.' },
       { id: 'shortcuts', label: 'Shortcuts', icon: <ShortcutIcon />, about: 'Pages kept in the dock, one click away.' },
       { id: 'connections', label: 'Connections', icon: <ConnectionsIcon />, about: 'Other deployments this one reaches. Their apps can be added to the dock.' },
+      { id: 'mirror', label: 'Agent mirror', icon: <MirrorIcon />, about: 'A strip beside the workspace and every window that opens what an agent connected as you reads there.' },
     ],
   },
   {
@@ -167,6 +168,29 @@ function Connections() {
   );
 }
 
+/** The workspace's one agent mirror switch: every window offers the mirror, or none does. */
+function AgentMirrorSetting({ workspace, update }: { workspace: WorkspaceEntity; update: Update }) {
+  const on = workspace.agent_mirror === true;
+  return (
+    <div className="space-y-3">
+      <div className={card}>
+        <button type="button" role="switch" aria-checked={on} data-testid="agent-mirror-switch"
+          onClick={() => void update({ agent_mirror: !on })} className={`${row} w-full text-left hover:bg-fg/4`}>
+          <span className="min-w-0 flex-1">Offer the agent mirror in every window</span>
+          <span aria-hidden className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${on ? 'bg-fg' : 'bg-fg/15'}`}>
+            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-raised shadow-sm transition-[left] ${on ? 'left-[18px]' : 'left-0.5'}`} />
+          </span>
+        </button>
+      </div>
+      <p className="text-[13px] text-muted">
+        The workspace and each window get a thin strip on the right edge (a window's runs along the bottom on a
+        phone). Click it, or press Alt+Shift+A there, to open the text an agent reads, with an estimate of its tokens; close it
+        the same way. Nothing is read while it is closed, and it shows nothing an agent signed in as you could not read.
+      </p>
+    </div>
+  );
+}
+
 // The two themes' own colors (react_frontend/src/theme.css), so each preview shows its theme whichever one is on.
 const PREVIEWS = {
   light: { canvas: '#DCDDDA', surface: '#FFFFFF', bar: '#5061B3', line: '#E1E2DF', ink: '#111213' },
@@ -253,7 +277,7 @@ function Account() {
 
 type Update = (params: Parameters<typeof WorkspaceStrategies.updateWorkspace>[1]) => Promise<void>;
 
-/** A workspace's apps, shortcuts and connections, and the person's appearance and account, in a dialog over the canvas. */
+/** A workspace's apps, shortcuts, connections and agent mirror, and the person's appearance and account, in a dialog over the canvas. */
 export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; onClose: () => void }) {
   const { catalog, run } = useShell();
   const [section, setSection] = useState<Section>('apps');
@@ -326,6 +350,7 @@ export function Settings({ workspace, onClose }: { workspace: WorkspaceEntity; o
             {section === 'apps' && <Apps workspace={workspace} update={update} />}
             {section === 'shortcuts' && <Shortcuts workspace={workspace} update={update} />}
             {section === 'connections' && <Connections />}
+            {section === 'mirror' && <AgentMirrorSetting workspace={workspace} update={update} />}
             {section === 'appearance' && <Appearance />}
             {section === 'account' && <Account />}
           </div>

@@ -1,9 +1,11 @@
 from importlib import import_module
 from types import SimpleNamespace
 
+from django.db import migrations
 from django.test import SimpleTestCase
 
 migration = import_module('workspace.migrations.0002_window_backend_id_and_path')
+agent_mirror = import_module('workspace.migrations.0003_workspace_agent_mirror')
 
 
 class Rows:
@@ -30,3 +32,12 @@ class WindowAddressMigrationTests(SimpleTestCase):
         ])
         migration.join(Rows(rows), None)
         self.assertEqual([r.address for r in rows], addresses)
+
+
+class AgentMirrorMigrationTests(SimpleTestCase):
+    def test_every_existing_workspace_comes_out_with_the_mirror_off(self):
+        [operation] = agent_mirror.Migration.operations
+        self.assertIsInstance(operation, migrations.AddField)
+        self.assertEqual((operation.model_name, operation.name), ('workspacemodel', 'agent_mirror'))
+        self.assertIs(operation.field.default, False)
+        self.assertFalse(operation.field.null)

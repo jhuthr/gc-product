@@ -65,6 +65,7 @@ async def workspace(ctx, w) -> list:
     apps = await shown_apps(ctx, w)
     parts = [
         f"Workspace: {w.name}",
+        f"Agent mirror: {'on' if w.agent_mirror else 'off'} (each window offers what an agent reads there; `update` agent_mirror)",
         "## Apps", *([f"- {_label(e)} · {e['address']}" for e in apps] or ["None."]),
     ]
     if w.shortcuts:
