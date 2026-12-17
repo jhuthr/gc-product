@@ -279,3 +279,4 @@ export const ExternalIcon = () => icon(<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12
 export const CommentIcon = () => icon(<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5Z" />);
 export const ContentsIcon = () => icon(<path d="M2.5 4h11M2.5 8h11M2.5 12h7" />);
 export const CheckIcon = () => icon(<path d="m3 8.5 3 3 7-7" />);
+export const CopyIcon = () => icon(<path d="M5.5 5.5v-3h8v8h-3M2.5 5.5h8v8h-8z" />);

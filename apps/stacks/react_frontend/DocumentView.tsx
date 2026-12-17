@@ -16,6 +16,7 @@ import { bodySpan } from './source';
 import { LIMITS, PanelIcon, ResizeHandle, panelKeyLabel, shownWidth, useLayout, usePanelKey, useWidth } from './layout';
 import { ReadAloudPlayer, SpeakerIcon, useReadAloud } from './readAloud';
 import { ShareDialog } from './Share';
+import { CopyIdButton } from './copy';
 import {
   BackIcon, Button, COMMENT, CheckIcon, CommentIcon, DOCUMENT, DocIcon, IconButton, Problem, STACK, ShareIcon, errorText,
   kernel, nameOf, useStrategy, type CommentEntity, type DocumentEntity,
@@ -141,13 +142,17 @@ export function DocumentPane({ entityId }: { entityId: string }) {
     <article ref={pane} className={`@container flex w-full flex-col gap-5 px-3 pt-4 sm:px-6 sm:pt-6 @3xl:px-8 ${aloud.reading || aloud.error ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]' : 'pb-safe-or-6 sm:pb-6'}`}>
       <div className="flex flex-wrap items-center gap-3">
         <Title doc={doc} />
-        <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
-        {state.mode === 'preview' && doc.body.trim() && (
-          <IconButton label="Read aloud" aria-pressed={!!aloud.reading} disabled={aloud.opening}
-            onClick={() => (aloud.reading ? stop() : aloud.read())} className={aloud.reading ? 'bg-surface-2 text-fg' : ''}>
-            <SpeakerIcon />
-          </IconButton>
-        )}
+        {/* The title's own actions, kept together when the bar wraps. */}
+        <span className="flex shrink-0 items-center gap-3">
+          <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
+          <CopyIdButton entityId={doc.entity_id} />
+          {state.mode === 'preview' && doc.body.trim() && (
+            <IconButton label="Read aloud" aria-pressed={!!aloud.reading} disabled={aloud.opening}
+              onClick={() => (aloud.reading ? stop() : aloud.read())} className={aloud.reading ? 'bg-surface-2 text-fg' : ''}>
+              <SpeakerIcon />
+            </IconButton>
+          )}
+        </span>
         <span className="flex-1" />
         <span className="font-mono text-[11px] text-muted tabular-nums">Version {doc.version}</span>
         {/* Shows that threads exist even while the column is hidden; it opens and closes it. */}
@@ -247,7 +252,7 @@ function Title({ doc }: { doc: DocumentEntity }) {
   };
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <h1 className="text-xl font-bold tracking-tight">
+      <h1 className="text-xl font-bold tracking-tight [overflow-wrap:anywhere]">
         {draft === null ? (
           <button type="button" onClick={() => setDraft(doc.title)} title="Rename" className="rounded-control px-1 -ml-1 text-left hover:bg-surface-2">
             {doc.title || 'Untitled'}
