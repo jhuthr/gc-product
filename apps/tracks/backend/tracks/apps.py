@@ -13,4 +13,7 @@ class TracksConfig(GraphCoreAppConfig):
     graphcore_authorization = 'tracks.authorization.configure'
     graphcore_persistence = 'tracks.persistence.configure'
     graphcore_routes = 'tracks.routes.configure'
+    # The type catalog: the built-in work item types, which any project adds copies of.
     graphcore_manifests = 'tracks.manifests.configure'
+    # Starts items whose `not_before` has passed: nothing else happens at that moment to start them.
+    graphcore_periodic_tasks = {'start_due': {'run': 'tracks.upkeep.start_due', 'every': 60}}

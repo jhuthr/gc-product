@@ -1,308 +1,250 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ago, buildInbox, flatOrder, humanize, initials, isEntityId, isHttpsUrl, isInside, layoutBoard, linkKind, matchesText, offered,
-  outlineRows, pathOf, plural, prettyUrl, projectIdOf, reviewStatus, slugify, suggestedTypes, tintOf, usable,
-  type ArtifactEntity, type ReviewEntity, type StatusEntity, type WorkItemEntity, type WorkItemTypeEntity,
+  DONE, ancestorsOf, stageSentence, withArticle, blocking, boardOf, descendantsOf, doerOf, isLink, keyFrom, labelOf, reviewed, layout, layoutOf, matches, tabId, tabName, openCount, parentTree, progressOf, sameFilter, slugify,
+  stateOf, stateText,
+  type Board, type ProjectEntity, type StageDef, type WorkItemEntity, type WorkItemTypeEntity,
 } from '../model';
+import { idFromLink } from '../model';
 
-const P = 'gc://b1/project';
-const id = (name: string) => `gc://b1/${name}`;
+const NOW = Date.parse('2026-12-15T10:00:00Z');
+const ME = 'gc://b/me';
+const PRIYA = 'gc://b/priya';
+const ATLAS = 'gc://b/atlas';
 
-function item(name: string, parent: string | null, position: number, more: Partial<WorkItemEntity> = {}): WorkItemEntity {
+const stage = (id: string, patch: Partial<StageDef> = {}): StageDef => ({ id, name: id[0].toUpperCase() + id.slice(1), kind: 'work', doer: 'agent', hands_over: null, ...patch });
+const review = (id: string) => stage(id, { kind: 'review', doer: 'owner' });
+const CODE = [stage('plan', { hands_over: 'document' }), review('check'), stage('implement'), stage('pr', { hands_over: 'pull_request' }), review('approve')];
+const project = { entity_id: 'gc://b/p', prefix: 'BILL', horizons: [{ id: 'now', name: 'Now' }, { id: 'next', name: 'Next' }, { id: 'later', name: 'Later' }] } as ProjectEntity;
+const type = (slug: string, stages: StageDef[], position: number): WorkItemTypeEntity =>
+  ({ entity_id: `gc://b/t${slug}`, slug, name: slug, icon: '', color: 'none', stages, start_in: stages.length ? 'now' : null, sibling_position: position }) as WorkItemTypeEntity;
+
+let n = 0;
+function item(patch: Partial<WorkItemEntity> = {}): WorkItemEntity {
+  n += 1;
   return {
-    entity_id: id(name), parent_id: parent ? (parent === 'P' ? P : id(parent)) : null, sibling_position: position, title: name,
-    type: 'task', status: 'not_started', ...more,
-  } as unknown as WorkItemEntity;
+    entity_id: `gc://b/i${n}`, number: n, title: `Item ${n}`, description: '', type: 'code', parent_item: null, horizon: 'now', owned_by: ME, agent: ATLAS,
+    labels: [], waits_for: [], start_in: 'now', not_before: null, stage: null, run: null, opened_at: null, done_at: null, version: 1,
+    sibling_position: n, ...patch,
+  } as WorkItemEntity;
 }
+const board = (items: WorkItemEntity[], me: string | null = ME): Board => boardOf(project, items, [type('code', CODE, 2), type('task', [], 1)], me);
+const name = (id: string | null) => (id === ME ? 'you' : id === ATLAS ? 'Atlas' : id === PRIYA ? 'Priya' : 'someone');
+const text = (b: Board, it: WorkItemEntity) => stateText(b, it, stateOf(b, it, NOW), name, NOW);
 
-// checkout > (guest, cards > chip), accounts; siblings given out of order on purpose.
-const ITEMS = [
-  item('accounts', 'P', 2, { type: 'epic', status: 'done' }),
-  item('cards', 'checkout', 2, { status: 'blocked' }),
-  item('checkout', 'P', 1, { type: 'epic', status: 'started' }),
-  item('chip', 'cards', 1, { status: 'retired' }),
-  item('guest', 'checkout', 1, { status: 'started' }),
-];
-const titles = (rows: { title: string }[]) => rows.map((row) => row.title);
+describe('what a card says', () => {
+  it('says nothing for an item that has not started and that nothing holds', () => {
+    const it0 = item({ horizon: 'later' });
+    expect(stateOf(board([it0]), it0, NOW).kind).toBe('todo');
+    expect(text(board([it0]), it0)).toBe('');
+  });
 
-describe('entities a view can show', () => {
-  it('leaves out the missing, the deleted and the forbidden', () => {
-    expect(usable(null)).toBe(false);
-    expect(usable({ entity_id: 'a', deleted: true } as never)).toBe(false);
-    expect(usable({ entity_id: 'a', forbidden: true } as never)).toBe(false);
-    expect(usable({ entity_id: 'a' } as never)).toBe(true);
+  it('names the open items it waits for, and stops once they are done', () => {
+    const first = item(); const second = item();
+    const waiting = item({ waits_for: [first.entity_id, second.entity_id] });
+    expect(text(board([first, second, waiting]), waiting)).toBe(`Waits for ${labelOf(project, first)} +1`);
+    const done = { ...first, done_at: '2026-12-14T10:00:00Z' };
+    expect(text(board([done, second, waiting]), waiting)).toBe(`Waits for ${labelOf(project, second)}`);
+  });
+
+  it('says when a held item starts, and that a hand-started item in the first horizon is ready', () => {
+    const held = item({ not_before: '2026-12-16T09:00:00Z' });
+    expect(stateOf(board([held]), held, NOW).kind).toBe('scheduled');
+    const byHand = item({ start_in: null });
+    expect(stateOf(board([byHand]), byHand, NOW)).toMatchObject({ kind: 'ready', mine: true });
+    const elsewhere = item({ start_in: null, horizon: 'next' });
+    expect(stateOf(board([elsewhere]), elsewhere, NOW).kind).toBe('todo');
+  });
+
+  it('reads the stage and whose move it is', () => {
+    const working = item({ stage: 'implement' });
+    expect(text(board([working]), working)).toBe('Implement · Atlas is doing it');
+    const inReview = item({ stage: 'check' });
+    expect(stateOf(board([inReview]), inReview, NOW)).toMatchObject({ kind: 'review', mine: true, at: 1 });
+    expect(text(board([inReview]), inReview)).toBe('Check · yours to review');
+    const theirs = item({ stage: 'approve', owned_by: PRIYA });
+    expect(text(board([theirs]), theirs)).toBe('Approve · Priya to review');
+  });
+
+  it('gives a work stage to the owner when the item has no agent; the review after it is the same', () => {
+    const alone = item({ agent: null, stage: 'plan' });
+    expect(doerOf(alone, CODE[0])).toBe(ME);
+    expect(text(board([alone]), alone)).toBe('Plan · no agent assigned');
+    const byOwner = item({ agent: null, stage: 'plan', type: 'mine' });
+    const own = boardOf(project, [byOwner], [type('mine', [stage('plan', { doer: 'owner' })], 1)], ME);
+    expect(text(own, byOwner)).toBe('Plan · yours to do');
+    expect(reviewed(CODE, 1)).toBe(CODE[0]);
+    expect(reviewed(CODE, 4)).toBe(CODE[3]);
+    expect(reviewed(CODE, 0)).toBeNull();
+  });
+
+  it('takes any text as what is handed over, and links only what is a web address', () => {
+    expect(isLink('https://github.com/acme/billing/pull/4')).toBe(true);
+    expect(isLink('PR #4')).toBe(false);
+  });
+
+  it('is done whatever stage it kept', () => {
+    const done = item({ stage: 'implement', done_at: '2026-12-14T10:00:00Z' });
+    expect(stateOf(board([done]), done, NOW).kind).toBe('done');
   });
 });
 
-describe('types and statuses', () => {
-  const slugged = (slug: string, position: number, name = slug) => ({ entity_id: `${name}-${slug}`, slug, name, sibling_position: position }) as never;
-
-  it('lists the built-in ones in order, then the project’s own', () => {
-    const listed = offered<StatusEntity>([slugged('done', 2), slugged('started', 1)], [slugged('qa', 1)]);
-    expect(listed.map((s) => s.slug)).toEqual(['started', 'done', 'qa']);
+describe('the board', () => {
+  it('puts each item in its horizon in the project order, and done items under done, newest first', () => {
+    const a = item({ sibling_position: 3 }); const b = item({ sibling_position: 1 }); const c = item({ horizon: 'next' });
+    const old = item({ done_at: '2026-12-10T10:00:00Z' }); const recent = item({ done_at: '2026-12-14T10:00:00Z' });
+    const lanes = layout(board([a, b, c, old, recent]), {}, '', NOW);
+    expect(lanes.now.map((i) => i.entity_id)).toEqual([b.entity_id, a.entity_id]);
+    expect(lanes.next).toEqual([c]);
+    expect(lanes[DONE].map((i) => i.entity_id)).toEqual([recent.entity_id, old.entity_id]);
   });
 
-  it('puts a project’s own entry in place of the built-in one of the same slug', () => {
-    const listed = offered<StatusEntity>([slugged('started', 1), slugged('done', 2)], [slugged('started', 5, 'Doing')]);
-    expect(listed.map((s) => s.name)).toEqual(['Doing', 'done']);
+  it('shows an item whose horizon was removed in the last one', () => {
+    const lost = item({ horizon: 'gone' });
+    expect(layout(board([lost]), {}, '', NOW).later).toEqual([lost]);
   });
 
-  it('reads a slug that no longer resolves as words', () => {
-    expect(humanize('in_review')).toBe('In review');
-    expect(humanize('')).toBe('Unknown');
+  it('filters by type, owner (me is whoever looks), agent, label, state and text', () => {
+    const mine = item({ labels: ['billing'], stage: 'check' });
+    const hers = item({ owned_by: PRIYA, agent: null, type: 'task' });
+    const b = board([mine, hers]);
+    const shown = (f: Parameters<typeof matches>[2], q = '') => [mine, hers].filter((i) => matches(b, i, f, q, NOW));
+    expect(shown({ types: ['task'] })).toEqual([hers]);
+    expect(shown({ owners: ['me'] })).toEqual([mine]);
+    expect(shown({ owners: [PRIYA] })).toEqual([hers]);
+    expect(shown({ agents: ['none'] })).toEqual([hers]);
+    expect(shown({ labels: ['billing'] })).toEqual([mine]);
+    expect(shown({ states: ['in_review'] })).toEqual([mine]);
+    expect(shown({}, `bill-${mine.number}`)).toEqual([mine]);
+    expect(openCount(b, { owners: ['me'], states: ['in_review'] }, NOW)).toBe(1);
+    expect(openCount(board([mine, hers], PRIYA), { owners: ['me'] }, NOW)).toBe(1);
   });
 
-  it('suggests the next level down for a new child, else the same level', () => {
-    const type = (slug: string, level: number) => ({ slug, level }) as WorkItemTypeEntity;
-    const types = [type('epic', 0), type('story', 1), type('bug', 1), type('task', 2)];
-    expect(suggestedTypes(types, null).map((t) => t.slug)).toEqual(['story', 'bug']);
-    expect(suggestedTypes(types, types[1]).map((t) => t.slug)).toEqual(['task']);
-    expect(suggestedTypes(types, types[3]).map((t) => t.slug)).toEqual(['task']);
-    expect(suggestedTypes([], null)).toEqual([]);
+  it('scopes to everything under an item, at any depth', () => {
+    const epic = item({ type: 'task' }); const feature = item({ parent_item: epic.entity_id, type: 'task' });
+    const leaf = item({ parent_item: feature.entity_id }); const done = item({ parent_item: feature.entity_id, done_at: '2026-12-14T10:00:00Z' });
+    const other = item();
+    const b = board([epic, feature, leaf, done, other]);
+    expect(descendantsOf(b, epic.entity_id).map((i) => i.entity_id).sort()).toEqual([feature, leaf, done].map((i) => i.entity_id).sort());
+    expect(ancestorsOf(b, leaf.entity_id)).toEqual([epic, feature]);
+    expect(parentTree(b).map((row) => [row.item.entity_id, row.depth])).toEqual([[epic.entity_id, 0], [feature.entity_id, 1]]);
+    expect(progressOf(b, epic.entity_id)).toEqual({ done: 1, total: 2 });
+    expect(layout(b, { scope: epic.entity_id }, '', NOW).now.map((i) => i.entity_id)).toEqual([feature.entity_id, leaf.entity_id]);
+    expect(blocking(board([other, item({ waits_for: [other.entity_id] })]), other.entity_id)).toHaveLength(1);
   });
 
-  it('makes a slug the server accepts from a name', () => {
-    expect(slugify('In QA review!')).toBe('in_qa_review');
-    expect(slugify('2nd pass')).toBe('nd_pass');
-    expect(slugify('Été')).toBe('e_te');
-    expect(slugify('x'.repeat(50))).toHaveLength(32);
-    expect(slugify('!!!')).toBe('');
-  });
-});
-
-describe('review status', () => {
-  it('is a draft with no review or with changes requested', () => {
-    expect(reviewStatus(null)).toBe('draft');
-    expect(reviewStatus({ decision: 'changes_requested' })).toBe('draft');
-    expect(reviewStatus({ decision: null })).toBe('in_review');
-    expect(reviewStatus({ decision: 'approved' })).toBe('approved');
-  });
-});
-
-describe('the review inbox', () => {
-  const NOW = Date.parse('2026-06-10T12:00:00Z');
-  const ME = id('me');
-  const OTHER = id('other');
-  const artifact = (name: string, latest: string | null): ArtifactEntity => ({ entity_id: id(name), title: name, latest_review: latest ? id(latest) : null }) as ArtifactEntity;
-  const review = (name: string, on: string, more: Partial<ReviewEntity>): ReviewEntity => ({
-    entity_id: id(name), parent_id: id(on), reviewer: OTHER, requested_by: OTHER, requested_at: '2026-06-09T00:00:00Z',
-    decision: null, decided_by: null, decided_at: null, note: '', ...more,
-  }) as ReviewEntity;
-  const inbox = (reviews: ReviewEntity[], artifacts: ArtifactEntity[]) => {
-    const built = buildInbox(reviews, new Map(artifacts.map((a) => [a.entity_id, a])), ME, NOW);
-    const names = (rows: { review: ReviewEntity }[]) => rows.map(({ review: r }) => r.entity_id.split('/').pop());
-    return { needs: names(built.needsMyReview), waiting: names(built.waitingOnOthers), decided: names(built.recentlyDecided) };
-  };
-
-  it('lists open reviews asking me, oldest request first', () => {
-    const built = inbox(
-      [review('r2', 'a2', { reviewer: ME, requested_at: '2026-06-09T00:00:00Z' }), review('r1', 'a1', { reviewer: ME, requested_at: '2026-06-01T00:00:00Z' })],
-      [artifact('a1', 'r1'), artifact('a2', 'r2')],
-    );
-    expect(built).toEqual({ needs: ['r1', 'r2'], waiting: [], decided: [] });
-  });
-
-  it('lists my open requests and the changes I asked for as waiting on others', () => {
-    const built = inbox(
-      [review('r1', 'a1', { requested_by: ME }),
-        review('r2', 'a2', { reviewer: ME, decision: 'changes_requested', decided_by: ME, decided_at: '2026-06-09T10:00:00Z' })],
-      [artifact('a1', 'r1'), artifact('a2', 'r2')],
-    );
-    expect(built.waiting).toEqual(['r1', 'r2']);
-    expect(built.decided).toEqual([]);
-  });
-
-  it('shows a review I asked of myself once, where I act on it', () => {
-    const built = inbox([review('r1', 'a1', { reviewer: ME, requested_by: ME })], [artifact('a1', 'r1')]);
-    expect(built).toEqual({ needs: ['r1'], waiting: [], decided: [] });
-  });
-
-  it('drops a review its artifact no longer names from the two open lists', () => {
-    const built = inbox(
-      [review('old', 'a1', { reviewer: ME }), review('new', 'a1', { reviewer: OTHER, requested_by: OTHER })],
-      [artifact('a1', 'new')],
-    );
-    expect(built.needs).toEqual([]);
-  });
-
-  it('keeps decisions of the last seven days, newest first, and each review once', () => {
-    const approved = review('r1', 'a1', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-09T00:00:00Z' });
-    const built = inbox(
-      [approved, approved,
-        review('r2', 'a2', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-10T00:00:00Z' }),
-        review('r3', 'a3', { decision: 'approved', decided_by: OTHER, decided_at: '2026-05-01T00:00:00Z' })],
-      [artifact('a1', 'r1'), artifact('a2', 'r2'), artifact('a3', 'r3')],
-    );
-    expect(built.decided).toEqual(['r2', 'r1']);
-  });
-
-  it('lists an artifact once: a decision a later review replaced is not recently decided', () => {
-    const before = review('r1', 'a1', { decision: 'approved', decided_by: OTHER, decided_at: '2026-06-09T00:00:00Z' });
-    const reopened = inbox([before, review('r2', 'a1', { reviewer: ME, requested_by: OTHER })], [artifact('a1', 'r2')]);
-    expect(reopened.decided).toEqual([]);
-    expect(reopened.needs).toEqual(['r2']);
-
-    const decidedAgain = inbox(
-      [before, review('r2', 'a1', { decision: 'changes_requested', decided_by: OTHER, decided_at: '2026-06-10T00:00:00Z' })],
-      [artifact('a1', 'r2')],
-    );
-    expect(decidedAgain.decided).toEqual(['r2']);
-
-    // Changes I asked for wait on the author: that is where they are listed, and nowhere else.
-    const mine = inbox(
-      [review('r3', 'a1', { reviewer: ME, decision: 'changes_requested', decided_by: ME, decided_at: '2026-06-10T00:00:00Z' })],
-      [artifact('a1', 'r3')],
-    );
-    expect(mine).toEqual({ needs: [], waiting: ['r3'], decided: [] });
-  });
-
-  it('leaves out a review whose artifact cannot be read', () => {
-    expect(inbox([review('r1', 'gone', { reviewer: ME })], []).needs).toEqual([]);
+  it('does not loop on a parent cycle', () => {
+    const a = item(); const b = item({ parent_item: a.entity_id });
+    const looped = { ...a, parent_item: b.entity_id };
+    expect(descendantsOf(board([looped, b]), looped.entity_id)).toEqual([b]);
   });
 });
 
-describe('the outline', () => {
-  it('shows the top level in sibling order with counts when nothing is expanded', () => {
-    const rows = outlineRows(ITEMS, P, new Set());
-    expect(rows.map((row) => [row.item.title, row.depth, row.childCount, row.descendantCount]))
-      .toEqual([['checkout', 0, 2, 3], ['accounts', 0, 0, 0]]);
+describe('filters and slugs', () => {
+  it('treats an absent part and an empty one as the same filter', () => {
+    expect(sameFilter({ types: [] }, {})).toBe(true);
+    expect(sameFilter({ owners: ['me'], scope: null }, { owners: ['me'] })).toBe(true);
+    expect(sameFilter({ owners: ['me'] }, { owners: [PRIYA] })).toBe(false);
   });
 
-  it('shows the children of what is expanded, depth first', () => {
-    const rows = outlineRows(ITEMS, P, new Set([id('checkout'), id('cards')]));
-    expect(rows.map((row) => `${row.depth}:${row.item.title}`)).toEqual(['0:checkout', '1:guest', '1:cards', '2:chip', '0:accounts']);
-  });
-
-  it('shows what matches a filter with its ancestors, whatever is expanded', () => {
-    const rows = outlineRows(ITEMS, P, new Set(), (it) => it.title === 'chip');
-    expect(rows.map((row) => row.item.title)).toEqual(['checkout', 'cards', 'chip']);
-  });
-
-  it('can start at an item, for its children', () => {
-    expect(outlineRows(ITEMS, id('checkout'), new Set()).map((row) => row.item.title)).toEqual(['guest', 'cards']);
-  });
-
-  it('puts every item in outline order', () => {
-    expect(titles(flatOrder(ITEMS))).toEqual(['checkout', 'guest', 'cards', 'chip', 'accounts']);
-  });
-
-  it('knows an item’s path and what is inside it', () => {
-    const byId = new Map(ITEMS.map((it) => [it.entity_id, it]));
-    expect(titles(pathOf(byId.get(id('chip'))!, byId))).toEqual(['checkout', 'cards']);
-    expect(isInside(id('chip'), id('checkout'), byId)).toBe(true);
-    expect(isInside(id('checkout'), id('checkout'), byId)).toBe(true);
-    expect(isInside(id('accounts'), id('checkout'), byId)).toBe(false);
-    expect(isInside(id('checkout'), id('chip'), byId)).toBe(false);
-  });
-
-  it('finds the project among an entity’s ancestors', () => {
-    const entity = { ancestor_ids: [id('root'), P, id('checkout')] } as never;
-    expect(projectIdOf(entity, (at) => at === P)).toBe(P);
-    expect(projectIdOf(entity, () => false)).toBeNull();
-    expect(projectIdOf(null, () => true)).toBeNull();
+  it('makes a slug the backend accepts, unique among the taken ones', () => {
+    expect(slugify('New type')).toBe('new_type');
+    expect(slugify('New type', ['new_type'])).toBe('new_type_2');
+    expect(slugify('2 fast')).toMatch(/^[a-z][a-z0-9_]*$/);
   });
 });
 
-describe('a board', () => {
-  const status = (slug: string, name: string) => ({ entity_id: id(slug), slug, name }) as StatusEntity;
-  const STATUSES = [status('not_started', 'Not started'), status('started', 'Started'), status('blocked', 'Blocked'), status('done', 'Done')];
+describe('a stage in words', () => {
+  const FIX = [stage('fix', { hands_over: 'pull_request' }), review('review'), stage('ship', { doer: 'owner' })];
+  const withArtifacts = { ...project, artifacts: [{ id: 'pull_request', name: 'Pull request', form: 'text', entity_type: null }] } as ProjectEntity;
+  const on = (it: WorkItemEntity, me: string | null = ME) => boardOf(withArtifacts, [it], [type('code', FIX, 1)], me);
+  const say = (it: WorkItemEntity, index: number, now = true, me: string | null = ME) => stageSentence(on(it, me), it, FIX, index, name, now);
 
-  it('puts its items in their status columns, in outline order', () => {
-    const { columns } = layoutBoard({ types: [], statuses: ['not_started', 'started', 'done'] }, ITEMS, STATUSES);
-    expect(columns.map((column) => [column.name, titles(column.cards)]))
-      .toEqual([['Not started', []], ['Started', ['checkout', 'guest']], ['Done', ['accounts']]]);
+  it('names the agent doing a work stage, and what it hands over', () => {
+    const it0 = item({ owned_by: PRIYA, agent: ATLAS });
+    expect(say(it0, 0)).toBe('Atlas is doing Fix · hands over a Pull request');
+    expect(say(it0, 0, false)).toBe('Atlas will do Fix · hands over a Pull request');
   });
 
-  it('says which statuses it leaves out that hold items, and how many', () => {
-    const { leftOut } = layoutBoard({ types: [], statuses: ['started', 'done'] }, ITEMS, STATUSES);
-    expect(leftOut.map(({ status: s, count }) => [s.slug, count])).toEqual([['blocked', 1]]);
+  it('says a stage is waiting for an agent when the item has none, never a blank name', () => {
+    const it0 = item({ owned_by: PRIYA, agent: null });
+    expect(say(it0, 0)).toBe('Fix: waiting for an agent (no agent assigned) · hands over a Pull request');
+    expect(say(it0, 0, false)).toBe('Fix: needs an agent (no agent assigned) · hands over a Pull request');
   });
 
-  it('counts items whose status no longer exists', () => {
-    expect(layoutBoard({ types: [], statuses: ['started'] }, ITEMS, STATUSES).unknown).toBe(1);
+  it('names the owner for a stage the owner does, and for a review', () => {
+    const theirs = item({ owned_by: PRIYA, agent: ATLAS });
+    expect(say(theirs, 2)).toBe('Priya is doing Ship');
+    expect(say(theirs, 1)).toBe('Priya reviews the Pull request from Fix');
+    expect(say(theirs, 1, false)).toBe('Priya will review the Pull request from Fix');
+    const mine = item({ owned_by: ME, agent: ATLAS });
+    expect(say(mine, 2)).toBe('You are doing Ship');
+    expect(say(mine, 1)).toBe('You review the Pull request from Fix');
   });
 
-  it('keeps a column for a removed status it still names', () => {
-    const { columns, unknown } = layoutBoard({ types: [], statuses: ['retired'] }, ITEMS, STATUSES);
-    expect(columns[0]).toMatchObject({ name: 'Retired', known: false });
-    expect(titles(columns[0].cards)).toEqual(['chip']);
-    expect(unknown).toBe(0);
+  it('falls back to "Someone" when a name is not known yet', () => {
+    const it0 = item({ owned_by: 'gc://b/unknown', agent: ATLAS });
+    expect(stageSentence(on(it0), it0, FIX, 1, () => '', true)).toBe('Someone reviews the Pull request from Fix');
   });
 
-  it('shows only its types, and counts only those as left out', () => {
-    const { columns, leftOut, unknown } = layoutBoard({ types: ['epic'], statuses: ['started'] }, ITEMS, STATUSES);
-    expect(titles(columns[0].cards)).toEqual(['checkout']);
-    expect(leftOut.map(({ status: s }) => s.slug)).toEqual(['done']);
-    expect(unknown).toBe(0);
-  });
-
-  it('filters cards without changing what is left out', () => {
-    const { columns, leftOut } = layoutBoard({ types: [], statuses: ['started'] }, ITEMS, STATUSES, (it) => it.title === 'guest');
-    expect(titles(columns[0].cards)).toEqual(['guest']);
-    expect(leftOut).toHaveLength(2);
-  });
-});
-
-describe('links', () => {
-  it('tells an entity here from one elsewhere and from a URL', () => {
-    expect(linkKind('gc://b1/doc', P)).toBe('entity');
-    expect(linkKind('gc://b2/doc', P)).toBe('remote');
-    expect(linkKind('https://example.com/pull/1', P)).toBe('url');
-    expect(linkKind('gc://b2/doc', null)).toBe('entity');
-  });
-
-  it('accepts only https URLs and whole entity ids', () => {
-    expect(isHttpsUrl('https://example.com/a?b=1')).toBe(true);
-    expect(isHttpsUrl('https://localhost:3000/x')).toBe(true);
-    expect(isHttpsUrl('http://example.com')).toBe(false);
-    expect(isHttpsUrl('https://example.com/a b')).toBe(false);
-    expect(isHttpsUrl('javascript:alert(1)')).toBe(false);
-    expect(isEntityId(' gc://b1/doc ')).toBe(true);
-    expect(isEntityId('see gc://b1/doc')).toBe(false);
-  });
-
-  it('shows a URL as host and path', () => {
-    expect(prettyUrl('https://example.com/org/repo/pull/12/')).toBe('example.com/org/repo/pull/12');
-    expect(prettyUrl('not a url')).toBe('not a url');
+  it('puts "an" before a vowel', () => {
+    expect(withArticle('Estimate')).toBe('an Estimate');
+    expect(withArticle('Document')).toBe('a Document');
   });
 });
 
-describe('time, people and words', () => {
-  const NOW = Date.parse('2026-06-10T12:00:00Z');
+describe('how a type lays its items out', () => {
+  const kinds = (given: ReturnType<typeof layoutOf>) => given.tabs.map((each) => tabId(each));
 
-  it('says how long ago in the fewest words', () => {
-    expect(ago('2026-06-10T11:59:40Z', NOW)).toBe('just now');
-    expect(ago('2026-06-10T11:55:00Z', NOW)).toBe('5m ago');
-    expect(ago('2026-06-10T09:00:00Z', NOW)).toBe('3h ago');
-    expect(ago('2026-06-08T12:00:00Z', NOW)).toBe('2d ago');
-    expect(ago('2026-05-01T12:00:00Z', NOW)).toMatch(/May/);
-    expect(ago('2025-05-01T12:00:00Z', NOW)).toMatch(/2025/);
-    expect(ago('2026-06-10T13:00:00Z', NOW)).toBe('just now');
-    expect(ago(null, NOW)).toBe('');
+  it('derives the tabs from the stages and what the type makes, when nothing is saved', () => {
+    const derived = layoutOf({ stages: CODE, attaches: ['sandbox'], layout: {} });
+    expect(kinds(derived)).toEqual(['stages', 'overview', 'agent', 'artifacts', 'sandbox']);
+    expect(derived.sections).toEqual(['description', 'items', 'comments']);
   });
 
-  it('makes initials from a name or an email', () => {
-    expect(initials('Ada Lovelace')).toBe('AL');
-    expect(initials('ada.lovelace@example.com')).toBe('AL');
-    expect(initials('ada')).toBe('A');
-    expect(initials('')).toBe('?');
+  it('gives a type with no stages just the overview', () => {
+    expect(kinds(layoutOf({ stages: [], attaches: [], layout: {} }))).toEqual(['overview']);
   });
 
-  it('gives a person the same tint every time, never none', () => {
-    expect(tintOf(id('me'))).toBe(tintOf(id('me')));
-    for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) expect(tintOf(id(name))).not.toBe('none');
+  it('keeps a saved layout: its order, its names, and a linked tab per key', () => {
+    const saved = layoutOf({ stages: CODE, attaches: [], layout: {
+      tabs: [{ kind: 'linked', name: 'Design doc', key: 'design_doc', accepts: 'stacks.Document' }, { kind: 'overview', name: '' }, { kind: 'agent', name: '' }],
+      sections: ['comments', 'description'],
+    } });
+    expect(kinds(saved)).toEqual(['linked:design_doc', 'overview', 'agent']);
+    expect(tabName(saved.tabs[0])).toBe('Design doc');
+    expect(saved.sections).toEqual(['comments', 'description']);
   });
 
-  it('counts in words', () => {
-    expect(plural(1, 'item')).toBe('1 item');
-    expect(plural(0, 'item')).toBe('0 items');
-    expect(plural(2, 'child', 'children')).toBe('2 children');
+  it('never loses the overview, and drops tabs it does not know, linked tabs without a key and repeats', () => {
+    const odd = layoutOf({ stages: CODE, attaches: [], layout: { tabs: [
+      { kind: 'agent', name: '' }, { kind: 'gone' as never, name: '' }, { kind: 'linked', name: 'No key' }, { kind: 'agent', name: 'Again' },
+      { kind: 'linked', name: 'Spec', key: 'spec' }, { kind: 'linked', name: 'Spec again', key: 'spec' },
+    ] } });
+    expect(kinds(odd)).toEqual(['overview', 'agent', 'linked:spec']);
   });
 
-  it('matches a filter when every word is in the title', () => {
-    expect(matchesText('Guest checkout flow', 'CHECK guest')).toBe(true);
-    expect(matchesText('Guest checkout flow', 'guest cards')).toBe(false);
-    expect(matchesText('Anything', '  ')).toBe(true);
+  it('reads a layout saved with the old artifacts tab as today\'s', () => {
+    const old = layoutOf({ stages: CODE, attaches: [], layout: { tabs: [{ kind: 'stages', name: '' }, { kind: 'overview', name: '' }, { kind: 'handed' as never, name: 'Handed over' }] } });
+    expect(old.tabs).toEqual([{ kind: 'stages', name: '' }, { kind: 'overview', name: '' }, { kind: 'artifacts', name: '' }]);
+  });
+
+  it('names a tab by what it shows when it has no name of its own', () => {
+    expect(tabName({ kind: 'artifacts', name: ' ' })).toBe('Artifacts');
+    expect(tabName({ kind: 'linked', name: '', key: 'x', accepts: 'diagrams.Diagram' })).toBe('Diagram');
+    expect(tabName({ kind: 'linked', name: '', key: 'x', accepts: null })).toBe('Anything');
+  });
+
+  it('makes a key for a new linked tab from its name, unlike the keys taken', () => {
+    expect(keyFrom('Design doc', [])).toBe('design_doc');
+    expect(keyFrom('Design doc', ['design_doc'])).toBe('design_doc_2');
+    expect(keyFrom('', [])).toBe('link');
+  });
+
+  it('reads a pasted entity address or page address as an entity id', () => {
+    expect(idFromLink('gc://abc123/xyz789')).toBe('gc://abc123/xyz789');
+    expect(idFromLink('http://localhost:3042/e/abc123/xyz789')).toBe('gc://abc123/xyz789');
+    expect(idFromLink('https://gc.example.com/e/abc123/xyz789/?tab=1')).toBe('gc://abc123/xyz789');
+    expect(idFromLink('design doc')).toBeNull();
   });
 });

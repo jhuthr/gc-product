@@ -9,17 +9,17 @@ SLUG = {
 SLUGS = {"type": "array", "items": SLUG, "uniqueItems": True, "maxItems": 100}
 ICON = {"type": "string", "maxLength": 64}
 ENTITY_ID = {"type": "string", "pattern": "^gc://[0-9A-Za-z]+/[0-9A-Za-z]+$", "description": "An entity identifier, gc://<backend>/<local>"}
-PRINCIPAL = {**ENTITY_ID, "description": "A person's or a service account's identifier"}
-LINK = {"type": "string", "minLength": 1, "maxLength": 2000, "description": "An entity identifier or an https URL"}
-CUSTOM_FIELDS = {
-    "type": "array", "maxItems": 50,
-    "items": {
-        "type": "object",
-        "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "label": NAME},
-        "required": ["name", "label"], "additionalProperties": False,
-    },
-    "description": "The inputs a client shows for an item of this type, in order",
-}
+ENTITY_IDS = {"type": "array", "items": ENTITY_ID, "uniqueItems": True, "maxItems": 200}
+PRINCIPAL = {**ENTITY_ID, "description": "A person's identifier"}
+HORIZON = {**SLUG, "description": "One of the project's horizon ids; the project's place lists them"}
+NULL = {"type": "null"}
+
+
+def nullable(schema: dict, description: str = '') -> dict:
+    out = {"anyOf": [{k: v for k, v in schema.items() if k != 'description'}, NULL]}
+    if description or schema.get('description'):
+        out['description'] = description or schema['description']
+    return out
 
 
 def params(properties: dict, required: tuple = ()) -> dict:

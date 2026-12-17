@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const WORKSPACE = 'gc://home000001/workspace001';
 
 const state = vi.hoisted(() => ({
-  workspace: null as any, hooks: true, mobile: false, enabled: [] as boolean[], address: null as string | null,
+  workspace: null as any, mobile: false, enabled: [] as boolean[], address: null as string | null,
 }));
 
 const setMirror = (on: boolean) => { state.enabled.push(on); };
@@ -12,8 +12,8 @@ const setMirror = (on: boolean) => { state.enabled.push(on); };
 function kernelMock() {
   return {
     // A kernel without them reads as undefined from the module namespace (vitest's mock throws on a missing key).
-    useAgentMirror: state.hooks ? () => ({ setEnabled: setMirror }) : undefined,
-    useAgentMirrorAddress: state.hooks ? (address: string | null) => { state.address = address; } : undefined,
+    useAgentMirror: () => ({ setEnabled: setMirror }),
+    useAgentMirrorAddress: (address: string | null) => { state.address = address; },
     EntityView: () => null,
     UserMenu: () => null,
     defineView: (_name: string, component: any) => component,
@@ -57,7 +57,7 @@ const lastEnabled = () => state.enabled.at(-1);
 describe('the workspace’s own agent mirror', () => {
   afterEach(() => {
     cleanup();
-    Object.assign(state, { hooks: true, mobile: false, enabled: [], address: null });
+    Object.assign(state, { mobile: false, enabled: [], address: null });
   });
 
   it('turns the app’s mirror on from the workspace’s switch, at the workspace’s own address', async () => {
@@ -90,13 +90,5 @@ describe('the workspace’s own agent mirror', () => {
     state.workspace = workspace({ agent_mirror: true });
     await renderWorkspace();
     expect(lastEnabled()).toBe(false);
-  });
-
-  it('still shows the canvas on a kernel without the mirror hooks', async () => {
-    state.hooks = false;
-    state.workspace = workspace({ agent_mirror: true });
-    await renderWorkspace();
-    expect(state.enabled).toEqual([]);
-    expect(screen.getByTestId('canvas')).toBeTruthy();
   });
 });

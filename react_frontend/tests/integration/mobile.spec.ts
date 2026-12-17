@@ -44,19 +44,17 @@ async function fresh(page: Page, type: string, field: string, name: string): Pro
 async function seed(page: Page): Promise<Seed> {
   const id = await project(page, 'Checkout redesign');
   await does(page, 'UpdateProject', id, { description: 'One-step checkout for guests and returning shoppers.' });
-  const me = await principalId(page);
-  const epic = await workItem(page, id, 'Guest checkout', 'epic', { status: 'started', assignee: me });
-  const feature = await workItem(page, epic, 'Pay without an account', 'feature', { status: 'started', assignee: me, description: BODY });
-  await workItem(page, feature, 'Enter card details in one step', 'story', { status: 'completed', assignee: me });
-  await workItem(page, feature, 'Offer Apple Pay and Google Pay', 'story', { status: 'started' });
-  await workItem(page, feature, 'Postcode field rejects valid UK postcodes', 'bug', { status: 'blocked' });
-  await workItem(page, feature, 'Send analytics events for each step', 'task');
-  const book = await workItem(page, id, 'Address book', 'epic');
-  await workItem(page, book, 'Address lookup times out on slow connections', 'bug', { status: 'started', assignee: me });
-  await does(page, 'CreateBoard', id, { name: 'Delivery', types: ['story', 'task', 'bug'] });
-  const artifact = (await does(page, 'AttachArtifact', feature, { type: 'pr', title: 'One-step card form', links: ['https://example.com/acme/shop/pull/412'] })).artifact_id;
-  await does(page, 'RequestReview', artifact, { reviewer: me });
-  await does(page, 'AddComment', feature, { body: 'Card form is merged. Wallets are next, then the receipt email.' });
+  const epic = await workItem(page, id, 'Guest checkout', 'epic', { horizon: 'now' });
+  const feature = await workItem(page, id, 'Pay without an account', 'feature', { horizon: 'now', parent_item: epic, description: BODY });
+  const card = await workItem(page, id, 'Enter card details in one step', 'code', { horizon: 'now', parent_item: feature });
+  await does(page, 'SubmitStage', card, { content: '**Goal.** One card form.\n\n1. Merge the fields.' });
+  await workItem(page, id, 'Offer Apple Pay and Google Pay', 'code', { horizon: 'next', parent_item: feature });
+  const postcode = await workItem(page, id, 'Postcode field rejects valid UK postcodes', 'bug', { horizon: 'now', parent_item: feature });
+  await does(page, 'StartWorkItem', postcode, {});
+  await workItem(page, id, 'Send analytics events for each step', 'task', { parent_item: feature });
+  await workItem(page, id, 'Address lookup times out on slow connections', 'bug');
+  await does(page, 'CreateBoardView', id, { name: 'Delivery', filter: { types: ['code', 'task', 'bug'] } });
+  await does(page, 'AddComment', card, { body: 'Card form is merged. Wallets are next, then the receipt email.' });
 
   await fresh(page, 'stacks.Stack', 'name', 'Checkout');
   const stack = (await does(page, 'CreateStack', null, { name: 'Checkout', description: 'Plans and notes for the checkout redesign.' })).stack_id;
@@ -71,17 +69,12 @@ async function seed(page: Page): Promise<Seed> {
   let sandbox: string | null = null;
   const made = await runStrategy(page, 'CreateSandbox', null, { name: 'api-server' });
   if (made.status === 'succeeded') sandbox = made.ret_val.sandbox_id;
-  return { project: id, feature, stack, document, diagram, sandbox };
+  return { project: id, feature: card, stack, document, diagram, sandbox };
 }
 
 interface View { app: string; name: string; open: (page: Page) => Promise<void> }
 
 function views(made: Seed): View[] {
-  const tracksTab = (label: string, then?: (page: Page) => Promise<void>) => async (page: Page) => {
-    await page.goto(pathOf(made.project));
-    await page.getByRole('tab', { name: label }).click();
-    await then?.(page);
-  };
   const list: View[] = [
     { app: 'workspace', name: 'canvas', open: async (page) => {
       await page.goto('/');
@@ -92,20 +85,21 @@ function views(made: Seed): View[] {
       await page.goto('/tracks');
       await expect(page.getByRole('heading', { name: 'Tracks', exact: true })).toBeVisible();
     } },
-    { app: 'tracks', name: 'outline', open: tracksTab('Outline', async (page) => {
-      await expect(page.getByRole('treeitem', { name: 'Guest checkout' }).first()).toBeVisible();
-    }) },
-    { app: 'tracks', name: 'board', open: tracksTab('Boards', async (page) => {
+    { app: 'tracks', name: 'board', open: async (page) => {
+      await page.goto(pathOf(made.project));
       await page.getByRole('tab', { name: 'Delivery' }).click();
-      await expect(page.getByRole('region', { name: /^Started, \d+ cards?$/ })).toBeVisible();
-    }) },
+      await expect(page.locator('[data-card]').first()).toBeVisible();
+    } },
     { app: 'tracks', name: 'work-item', open: async (page) => {
       await page.goto(pathOf(made.feature));
-      await expect(page.getByRole('region', { name: 'Activity' })).toContainText('Card form is merged');
+      await expect(page.locator('[data-detail]')).toContainText('Plan review');
+      await expect(page.getByRole('region', { name: 'Comments' })).toContainText('Card form is merged');
     } },
-    { app: 'tracks', name: 'inbox', open: async (page) => {
-      await page.goto('/tracks/inbox');
-      await page.waitForTimeout(1000);
+    { app: 'tracks', name: 'settings', open: async (page) => {
+      await page.goto(pathOf(made.project));
+      await page.getByRole('button', { name: /Project options/ }).click();
+      await page.getByText('Project settings').click();
+      await page.getByRole('navigation', { name: 'Settings' }).getByText('Code task').click();
     } },
     { app: 'stacks', name: 'home', open: async (page) => {
       await page.goto('/stacks');

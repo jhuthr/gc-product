@@ -1,1845 +1,1485 @@
 # Tracks — Technical Design
 
-Draft. Designs the [Tracks product scope v0](TRACKS_PRODUCT_SCOPE.md), with
-its decisions of 2026-11-21 and 2026-11-24.
+## Introduction
 
-Sections 1 to 7 are the design in brief. The appendices hold every specific
-agreed for it: entity classes, policy, strategies, detailed rules, queries,
-views, invariants, worked examples and the full list of trade-offs.
+Tracks is where a person manages work done by people and by agents. A
+project holds work items and shows them on boards: one column per horizon,
+filtered as each board says. A board answers two separate questions about
+every item and keeps them on two separate axes. *When do we
+mean to do this?* is the item's horizon: an intention, set by a person and
+changed freely in either direction. *How far along is it?* is the item's
+stage: a fact, moved by doing the work. A stage is either work or a review.
+A work stage says who does it and which artifact it hands over (a pull
+request, a document, something from another app, or nothing). A review stage
+is the owner's: they look at what the work stage before it handed over, and
+approve it or send the item back to that stage. The flow is the same whoever
+does the work, so a plan written by an agent and a fix made by the owner both
+wait at the review that follows them.
 
-## 1. What Tracks is
+Tracks is code: entity types, strategies, a policy, routes, web views and
+agent views, installed under the app id `tracks`. It has no entity of its
+own. Every project, work item, type, stage run, board and comment is an
+ordinary entity, found by containment or by query, and every client (web,
+agent, CLI) reaches it through the same strategies and the same queries.
 
-Tracks is task tracking with decisions on top. A project holds work items:
-epics, features, stories, tasks, bugs and any types the project adds. They
-nest in a hierarchy, and boards show them as columns by status. A work
-item can carry artifacts, which link to the real work somewhere else:
-a product scope or a technical design in Stacks, or a pull request. A
-person requests review of an artifact, and the reviewer approves it or
-asks for changes. The review inbox shows each person what is waiting on
-them across all their projects. Tracks is where a person decides; the work
-itself is written elsewhere.
+Tracks does not provide a status field, status-column boards, sprints,
+estimates, capacity or burndown, custom fields, moving a work item between
+projects, or any integration with a code host: a
+pull request is text Tracks stores and never reads. Tracks does not depend
+on the agents app: an agent is an entity identifier to it.
 
-Tracks is a GraphCore app with the id `tracks`, in `gc-product` at
-`apps/tracks/`. Every project, work item, board, custom type, custom status,
-artifact, review and comment is an ordinary entity. The web client, an agent
-over MCP and the CLI all reach them through the same strategies and queries.
-
-**Not in v0:** gates or required approvals, sprints, story points, capacity,
-burndown, importing boards, project templates, and renaming or hiding
-built-in types or statuses. Tracks stores no document content, no pull
-request content and no comments on a linked thing. Those stay in the app
-that owns the thing.
-
-## 2. Key terms
-
-The full glossary is Appendix A.
+## Definitions
 
 | Term | Meaning |
-| ---- | ------- |
-| Project | The top-level container. A grant on it reaches everything inside it. |
-| Work item | One tracked thing in a project, with a type, a status, custom field values and references. |
-| Type / status | What kind of work an item is, and where it stands. Each is named by a **slug** such as `story` or `started`. |
-| Built-in | A type or status the app's manifest declares once for the deployment, the same in every project. |
-| Custom | A type or status a project adds. It works everywhere a built-in one does. |
-| Board | A saved view of a project's work items: chosen types, with one column for each chosen status. |
-| Reference | An entity id on a work item: a plain pointer to anything, in any app or deployment. |
-| Artifact | One or more links (entity ids or `https` URLs) from a work item to the real thing, with a type. |
-| Review | One request for a decision on an artifact, plus the decision once made. A child of the artifact. |
-| Review status | `draft`, `in_review` or `approved`, read from the artifact's latest review and never stored. |
-| Comment | A Markdown remark on a work item or an artifact. A thread sits on the subject; a reply sits on a thread. |
-| Review inbox | Reviews waiting on me, reviews I am waiting on, and decisions from the last seven days, across every project I can read. |
-
-## 3. Requirements
-
-- **R1 Projects.** Create a personal project or one inside a container.
-  Rename it, describe it, and delete it with everything in it.
-- **R2 Work items.** Create, nest to any depth, edit, reorder and delete
-  work items of any of the project's types. Epic, then feature, then
-  story, task or bug is the default nesting, and no nesting is refused. A
-  work item holds references to any entities, and a person can see which
-  work items refer to a thing.
-- **R3 Types are data.** Every project has the built-in types, and a release
-  that changes or adds one does so for every project. Editors add custom
-  work item types (name, look, level, custom fields) and custom artifact
-  types.
-- **R4 Boards and statuses.** Every project has the built-in statuses, and
-  editors add custom ones. A project has any number of boards. Each board
-  shows chosen types in chosen status columns, and people drag cards
-  between columns.
-- **R5 Artifacts.** Attach one or more links with an artifact type to any
-  work item. Tracks stores the links, reviews and comments. The linked
-  content stays where it lives.
-- **R6 Review.** Request review naming a reviewer. The reviewer approves, or
-  requests changes with a note, which returns the artifact to draft. One
-  review is open at a time, and earlier reviews are kept. Review is
-  optional and gates nothing.
-- **R7 Review inbox.** What waits on me, what I wait on, and the last seven
-  days of decisions (agents' included), across projects. Read the linked
-  thing and decide without leaving the inbox.
-- **R8 Pipeline.** A project's artifacts, by work item, with their review
-  status. An agent reads it at the project's place; the web app has no
-  page for it for now.
-- **R9 Moving.** A work item moves with everything under it, within its
-  project or to another one, and then has the new project's access.
-- **R10 Sharing.** Grant `viewer`, `editor` or `admin` on a project. The grant
-  reaches everything in it, and nothing inside a project is shared on its
-  own.
-- **R11 Nothing lost silently.** A description edit made against an old
-  version is refused, and of two decisions on one review only one applies.
-- **R12 Comments.** Anyone who can read a work item or an artifact comments,
-  replies, and resolves or reopens threads. A work item shows them as an
-  activity feed. Authors edit and delete their own comments, and editors
-  delete any comment.
-- **R13 Clients.** Everything above works the same from the web client and
-  from an agent over MCP, through the same strategies and authorization.
-
-## 4. Design
-
-### 4.1 Entities and containment
-
-```
-BuiltinSet  (key tracks.builtins, declared by the manifest, readable by everyone)
-├── WorkItemType, ArtifactType, Status      built-in
-<any container> or none
-└── Project
-    ├── WorkItemType, ArtifactType, Status  custom
-    ├── Board
-    └── WorkItem
-        ├── WorkItem …
-        ├── Comment (thread) └── Comment (reply)
-        └── Artifact
-            ├── Review …
-            └── Comment (thread) └── Comment (reply)
-```
-
-| Entity | Main fields |
-| ------ | ----------- |
-| `Project` | `name`, `description` |
-| `WorkItemType` | `slug`, `name`, `icon`, `color`, `level`, `custom_fields` |
-| `ArtifactType` | `slug`, `name`, `icon` |
-| `Status` | `slug`, `name` |
-| `WorkItem` | `title`, `description`, `type`, `status`, `fields`, `refs` |
-| `Board` | `name`, `types`, `statuses` |
-| `Artifact` | `title`, `type`, `links`, `latest_review` |
-| `Review` | `reviewer`, `requested_by`, `requested_at`, `decision`, `decided_by`, `decided_at`, `note` |
-| `Comment` | `body`, `resolved` |
-
-- **The hierarchy is containment.** A work item's parent is its project or
-  the item above it. Moving uses the kernel's move, and deleting an item
-  deletes everything under it. No field stores a parent or a project.
-- **Every type except the project and the built-in set declares
-  `contained_by`.** So every work item, board, custom type, custom status
-  and artifact has exactly one project among its ancestors.
-- **A board contains nothing.** It is a query over the project.
-- **Nothing an artifact links to is contained in it**, and nothing a
-  reference points at is either. Deleting the target leaves the artifact
-  or work item, which shows that link or reference as unavailable.
-
-Classes, storage models and the placement rules are in Appendices B and C.
-
-### 4.2 Types and statuses
-
-- **Built-ins live in the app manifest, not in each project.** The manifest
-  declares one `BuiltinSet` holding the built-in types and statuses, each
-  with a key:
-  - work item types `epic` (level 1), `feature` (2), and `story`, `task`
-    and `bug` (3);
-  - artifact types `document` and `pr`;
-  - statuses `not_started`, `started`, `blocked` and `completed`.
-
-  `migrate` creates whatever is missing and updates whatever differs, and
-  it never deletes. At runtime the kernel refuses to change, move or
-  delete a declared entity. `CreateProject` creates only the project.
-- **Custom ones live in the project.** They work everywhere a built-in one
-  does. Nothing marks a type or status as built-in: that follows from
-  whether its parent is the built-in set or a project.
-- **Items name types and statuses by slug.** Within a project, a slug
-  resolves to the project's own type or status first, then to the built-in
-  one. Slugs are write-once and unique within a project, built-ins
-  included, which a project lock enforces. Writes are refused when a
-  slug resolves to nothing.
-- **A custom type or status in use cannot be deleted.**
-- **A status means nothing beyond its name.** There are no status
-  categories, and nothing reads a status to decide whether work is done.
-- **Level and custom fields are advice.** Clients offer the next level's
-  types first and show a type's custom fields as inputs. Nothing is
-  refused at any depth, and field values are not checked.
-- **After a move**, an item whose custom type or status the new project
-  lacks shows the slug in a neutral badge. Adding the slug to the new
-  project resolves it. Built-ins always resolve.
-
-Details are in Appendices F.1 and F.2.
-
-### 4.3 Work items and boards
-
-- **Each update sets only the fields it names.** `fields` merges, and
-  `refs` is replaced whole.
-- **`description` is protected.** Setting it requires `base_version`, and a
-  stale edit is refused with `Conflict`, never silently overwritten.
-- **References** are an ordered list of entity ids, from any app or
-  deployment, with no repeats and no URLs. The kernel indexes them, so
-  `ContainsValue('refs', <id>)` finds the work items that refer to a
-  thing. They have no type, no review and no comments, and anything that
-  needs review is an artifact.
-- **A board is a query** over its project's work items: `type` in the
-  board's `types` (empty means all types) and `status` in its `statuses`.
-  `statuses` is the stored, ordered list of columns. Dragging a card runs
-  `UpdateWorkItem` with a new `status`, and the card moves on every board
-  that shows it.
-- **A new status is not a column on existing boards.** The UI makes this
-  explicit in three places:
-  - creating a status offers to add it to each board;
-  - a board lists the statuses it leaves out that have items;
-  - setting a status that no board shows says so.
-
-Details are in Appendices F.3 and F.4.
-
-### 4.4 Artifacts and review
-
-```
-            RequestReview                 DecideReview(approved)
-  draft ───────────────────▶ in_review ───────────────────────▶ approved
-    ▲                          │   ▲                               │
-    │ DecideReview             │   │        RequestReview          │
-    └──(changes_requested)─────┘   └───────────────────────────────┘
-```
-
-- **An artifact has an ordered list of `links`.** Each is an entity id or
-  an `https` URL. Several links make a composite, reviewed as one. Links
-  are checked in form only, and stay editable: changing them leaves the
-  reviews and review status as they are.
-- **Each review is a child entity.** `RequestReview` creates one and points
-  `latest_review` at it. `DecideReview` records the decision, who made it
-  and when, once. A decided review never changes, and the artifact's
-  reviews are its full history in order.
-- **At most one review is open.** Requesting again while one is open
-  changes its reviewer instead of opening a second, under a lock.
-- **Review status is read from the latest review** and stored nowhere, so
-  it cannot drift.
-- **Review gates nothing.** No strategy reads reviews to allow anything else.
-- **Two decisions on one review cannot both apply.** The second is refused
-  with `Conflict`, and `base_version` catches a reviewer change made while
-  someone was deciding.
-- **A decision records the principal.** An agent acting for a person
-  decides as that person.
-
-Details are in Appendices F.5 and F.6.
-
-### 4.5 Comments
-
-Comments follow the Stacks model:
-
-- A thread is a child of a work item or an artifact, and carries
-  `resolved`.
-- A reply is a child of a thread, so threads are one level deep.
-- Comments are about the subject as a whole and are anchored to nothing.
-  They survive edits, link changes, reviews and moves.
-- A work item shows its own threads as an activity feed under its details,
-  as task trackers do. Changes to the item's fields are not interleaved
-  yet.
-- Commenting needs only `Read`. The author holds implicit admin on their
-  comment and alone can edit its body.
-
-Details are in Appendix F.7.
-
-### 4.6 Access
-
-| Role | Can |
-| ---- | --- |
-| `viewer` | Read everything in the project; comment, reply and resolve; decide a review that asks them |
-| `editor` | Also create, edit, move and delete items, boards, artifacts, custom types and statuses; request review; decide reviews; delete any comment |
-| `admin` | Also manage access |
-
-- Tracks uses only kernel permissions and roles, so a container's roles
-  reach into the projects it holds.
-- Every allowlist is closed, so each Tracks entity is created by the Tracks
-  strategy that enforces its rules.
-- The built-in set holds a single grant: `viewer` to `PUBLIC`.
-- Deciding a review requires `Write`, except for its reviewer: the person
-  a review asks decides it with `DecideAsReviewer`, which needs only
-  `Read`. The reviewer is not the only one allowed to decide.
-
-The full policy and the strategy table are in Appendices D and E.
-
-## 5. Clients
-
-| View | Web | Agent |
-| ---- | --- | ----- |
-| Home | My projects, Shared with me, create a project | Projects as places, my review count |
-| Inbox | Three lists on the left. The selected artifact is on the right, with its linked document placed inline, so a reviewer decides in place | The three lists, each row its artifact's place |
-| Project | One bar: the project's name, Outline and Boards, then share, a menu with Settings (types, statuses, sharing), and the inbox. A work item opens over the page in a dialog, with a button that opens it on its own | Types, statuses, boards, outline two levels deep, pipeline counts; create tools |
-| Board | Status columns with draggable cards, and the statuses it leaves out | Columns with cards as places |
-| Work item | Issue layout: header and path, then description, children and artifacts. Side panel: status, type, fields, references. Activity below | Fields, children, artifacts, references, open threads; update, attach, comment and move tools |
-| Artifact | Review state and history, links as tabs placed inline, comment threads, Request review, Approve, Request changes | Reviews, each linked entity placed in full, threads; `request_review`, `decide_review` while open |
-
-Each web view is a `defineView`. It reads through `useEntityQuery` and
-`useChildren` and writes only through the generated strategy builders.
-Every agent tool is a strategy bound to the place's entity, so an agent
-decides with the same strategies as the web client. The kernel is the
-only judge of permission. Queries, routes and view behavior are in
-Appendices G and H.
-
-## 6. Main trade-offs
-
-All the trade-offs are in Appendix K.
-
-- **Deleting a work item deletes what is under it.** This is the price of
-  using containment for the hierarchy, which gives nesting, order, moves
-  and "everything under this item" for free.
-- **Anyone who can edit can approve**, including their own request. The
-  Recently decided list is the check on this.
-- **An approval does not pin what was approved.** The linked document or
-  the links themselves can change afterwards.
-- **Built-ins are the same everywhere.** A project cannot rename, hide or
-  reorder them. In exchange a release changes them with no data migration.
-- **A new status is on no board until a board adds it.** In exchange,
-  column order is a person's choice and never shifts.
-- **Types and statuses are named by slug.** A custom one is unresolved after
-  a move. In exchange a move rewrites nothing.
-- **References are untyped and ids only.** There is no "blocks" or
-  "duplicates", and URLs go on artifacts. A typed relationship can be
-  added beside the list later.
-- **Custom fields are free-form.** They are not validated and cannot be
-  filtered on.
-- **No status means finished.** There are no progress counts across
-  projects yet.
-
-## 7. Open items
-
-The full notes are in Appendix L.
-
-- **Board membership.** Placing items on a board by hand, or scoping a board
-  to one epic.
-- **Outside reviewers.** Reviewers who cannot read the project.
-- **Approved version.** Recording which version of a linked entity was
-  approved.
-- **Remote links.** Placing a linked entity from another deployment inline.
-- **Cyclic moves.** `MoveWorkItem` refuses a move under an item's own
-  descendant; the kernel's `ReparentChild` does not.
-- **Notifications.** Telling a reviewer, and mentions in comments.
-- **Field history.** Showing changes to an item's fields in Activity.
-- **Archiving.** What happens to completed work items.
-- **PR state.** Reading merged or closed from the code host.
-
----
-
-## 8. As built
-
-Where the app as built differs from, or adds to, the design above. The
-code and its tests are the authority; this section is the map between the
-two.
-
-**Decided since the design**
-
-- **Assignee.** A work item has an `assignee`: one principal, or none.
-  `CreateWorkItem` and `UpdateWorkItem` take it, and it must be a person
-  or a service account. There is no "assigned to me" list yet.
-- **Type colors.** The built-in types are colored with the app hues, as an
-  exception for type badges recorded in `APP_STYLING.md`: Epic cobalt,
-  Feature lagoon, Story moss, Task harbor, Bug ember. A custom type picks
-  one of the same hues or none.
-- **Names.** Comments are made with `AddComment` and changed with
-  `EditComment`. A work item's references are the field `refs`.
-
-**Fields the design does not list**
-
-- `WorkItem.opened_at`, `Artifact.attached_at`, `Review.requested_at` and
-  `decided_at`, `Comment.posted_at`: set once by the strategy that creates
-  or decides, and shown as "Opened 2h ago".
-- `Comment.edited` and `Comment.resolved_by`.
-
-**Rules the design does not state**
-
-- A blank name or title is refused everywhere one is given.
-- `MoveWorkItem` refuses a move under the item itself or anything inside it.
-- Deleting a project needs `ManageAccess` on it, so an editor cannot.
-- `UpdateWorkItem` with a `description` needs `base_version`. The web
-  client shows the newer text beside the unsaved one only when the
-  description itself changed while it was being written; a change to
-  another field is not a conflict.
-- A custom type or status is not deleted while a board still lists it,
-  just as while a work item has it. The refusal names the boards and says
-  what to change, so no board keeps a slug that resolves to nothing.
-- The person a review asks decides it with `DecideAsReviewer`, which needs
-  only `Read`, so a viewer asked to review can answer.
-- A custom field value is text of at most 10,000 characters, a number or
-  true/false.
-- An assignee or reviewer of another deployment is refused. An artifact
-  whose first link is on a deployment out of reach needs a `title`, and
-  is refused, not retried, without one.
-
-**Web client**
-
-- The Boards tab shows the selected board in place, with the project's
-  boards as tabs above it; a board is also a page of its own at its
-  address.
-- The review inbox keeps its selection and its collapsed lists in view
-  state, as the other pages do.
-- An artifact's review status reads Draft, In review, Changes requested or
-  Approved. "Changes requested" is a draft whose latest review asked for
-  changes; the stored status is still draft.
-- Pasting a pull request URL when attaching suggests the PR type. The
-  attach dialog asks for a title when the first link has no name to take.
-- Deleting a thread, a reply, or a custom type or status asks first, as
-  every other delete does.
-- On a touch screen a board card is dragged after a short press, so a
-  swipe that starts on a card scrolls.
-- An artifact is not moved between work items in the web client; the
-  strategy path exists.
-- A list is fetched again when its page is returned to, so something made
-  a moment ago on another page is there.
-- The catalog entry has no icon of its own; gc draws the app's tile.
-- Account menu and sign out are Tracks' own, on the shared tokens. The
-  sharing panel is the framework's `AccessPanel`.
-
-**Checks**
-
-| Tier | Where | Run |
-|---|---|---|
-| Unit | `apps/tracks/backend/tracks/tests/` | `graphcore test -- tracks` |
-| Spec, against a live stack | `apps/tracks/backend/tracks/specs/` | `python -m graphcore.testing.live tracks` from `apps/tracks/backend/` |
-| Web client units | `apps/tracks/react_frontend/tests/` | `npm test` |
-| Browser | `react_frontend/tests/integration/tracks*.spec.ts` | `npm run test:integration` |
-
-The browser tier includes an accessibility scan (WCAG 2.1 A and AA) of
-every view in light and dark. `TRACKS_SCREENSHOTS=1` also retakes the
-pictures in `docs/screenshots/tracks/`.
-
----
-
-# Appendices
-
-## Appendix A — Definitions
-
-| Term | Meaning |
-| ---- | ------- |
-| Project | A `tracks.Project`: the top-level container. It holds its work items, boards, custom types and custom statuses. A grant on a project reaches everything inside it. |
+| --- | --- |
+| Project | A `tracks.Project`: a named container of work items, their types and its shared boards. A grant on a project reaches everything inside it. |
 | Shared project | A project created inside another entity. It has that container's access in addition to its own grants. |
 | Personal project | A project with no parent, owned by its creator, visible to others only through grants on it. |
-| Work item | A `tracks.WorkItem`: one tracked thing in a project. It has a type and a status. |
-| Status | A `tracks.Status`: where a work item stands. It has a slug and a name. It is built-in or custom. |
-| Work item type | A `tracks.WorkItemType`: what kind of work an item is. It has a slug, a name, a look, a level and custom field definitions. It is built-in or custom. |
-| Artifact type | A `tracks.ArtifactType`: what kind of thing an artifact links to. It has a slug, a name and an icon. It is built-in or custom. |
-| Slug | A type's or a status's identifier: lowercase letters, digits and `_`, starting with a letter, at most 32 characters. Work items name their type and their status by slug, and artifacts their type. In a project, a slug names the project's own type or status with that slug, else the built-in one. |
-| Built-in type | A type Tracks' manifest declares: one entity for the whole deployment, the same in every project. Work item types `epic`, `feature`, `story`, `task`, `bug`; artifact types `document`, `pr`. A release of Tracks changes a built-in type; nothing at runtime changes or deletes one. |
-| Built-in set | The `tracks.BuiltinSet` with the key `tracks.builtins`: the top-level entity that contains the built-in types and statuses. Everyone can read it. |
-| Built-in status | A status Tracks' manifest declares, on the terms of a built-in type: `not_started`, `started`, `blocked`, `completed`. |
-| Custom status | A status a project adds. It belongs to that project and works everywhere a built-in status does. |
-| Custom type | A type a project adds. It belongs to that project and works everywhere a built-in type does. |
-| Unresolved type | A slug on a work item or artifact that neither its project nor the built-in set has a type for. It arises only when an item of a custom type moves to a project without that type. |
-| Unresolved status | A slug on a work item that neither its project nor the built-in set has a status for. It arises only when an item with a custom status moves to a project without that status. |
-| Manifest | Entities an app declares in code, each named by a key. `migrate` creates the ones that are missing and writes the declared fields of the ones that exist. At runtime the kernel refuses to change a declared field or delete a declared entity. |
-| Key | An entity's `key`: a name unique in the deployment, set once, beginning with the app id. Code finds a declared entity by its key, never by its identifier. |
-| Look | A work item type's `icon` and `color`. |
-| `TypeColor` | Enum of a type's color: `none`, `ember`, `saffron`, `moss`, `lagoon`, `harbor`, `cobalt`, the hue tokens of `APP_STYLING.md`. |
-| Level | A work item type's usual depth in the hierarchy, an integer from 1. Epic is 1, feature 2, story, task and bug 3. |
-| Hierarchy | The nesting of work items by containment. An item usually sits under an item one level above its own, and a level 1 item directly in the project. This is a default, never enforced. |
-| Top item | The ancestor of a work item that sits directly in the project, or the item itself when it sits there. |
-| Outline | A project's work items as a tree, in sibling order. |
-| Custom field | A named value on a work item, free-form. A work item type lists the custom fields its items usually carry. |
-| Board | A `tracks.Board`: a view of a project's work items as columns, one for each status the board chooses, narrowed to chosen types. A work item shows on every board whose filter it matches. |
-| Card | A work item as a board shows it. |
-| Artifact | A `tracks.Artifact`: one or more links from a work item to the real thing, with a type. Its reviews are inside it. |
-| Link | One thing an artifact points at: an entity identifier (`gc://<backend>/<local>`), of this deployment or another, or an `https` URL. An artifact's links are an ordered list. |
-| Work item reference | An entity identifier in a work item's `refs`: a plain pointer from the item to anything, with no type, review or comments of its own. |
-| Review | A `tracks.Review`: one request for a decision on an artifact, with the decision once it is made. It names a reviewer and a requester. |
-| Open review | A review with no decision. An artifact has at most one. |
-| Latest review | The review an artifact's `latest_review` names: the one requested most recently. It is the artifact's current state. |
-| Review status | Where an artifact stands, read from its latest review: `draft` when it has none or its latest review asked for changes, `in_review` when its latest review is open, `approved` when its latest review approved. It is not stored. |
-| Reviewer | The principal a review asks to decide. |
-| Requester | The principal who requested a review. |
-| `Decision` | Enum of a review decision: `approved`, `changes_requested`. |
-| Comment | A `tracks.Comment`: a Markdown remark by one author on a work item or an artifact. |
-| Thread | A comment whose parent is a work item or an artifact. It carries the resolved flag. |
-| Subject | The work item or artifact a comment is on: its thread's parent. |
-| Activity | A work item's comments as its view shows them: one conversation, oldest first, below the item's details. |
-| Reply | A comment whose parent is a thread. |
-| Review inbox | The Tracks view of reviews that need a decision, across every project the viewer can read. |
-| Pipeline | A project's artifacts with their review statuses, by work item. |
-| Principal | Who is acting: a `User` or a `ServiceAccount`. An agent in a conversation acts as the person who sent the message; an agent that signs in on its own is a service account. |
+| Work item (item) | A `tracks.WorkItem`: one tracked thing in a project. |
+| Label | An item's number written after its project's prefix: `BILL-12`. Numbers are unique in a project and never reused. Not to be confused with an item's `labels`, its free-text tags. |
+| Horizon | One entry of a project's ordered list `horizons`, soonest first: `{id, name}`. It says when the project means to do the items in it. It carries no behaviour. |
+| Intake | The horizon a project's `intake` names: where a new item lands when its request names no horizon, and where it waits until someone places it. Null means the project has none, and new items land in its last horizon. It is a horizon like any other: being the intake is only that default. |
+| Board order | The order of a project's work items among its children, kept by the kernel (`sibling_position`), the same on every board. Within a horizon it means priority: higher is sooner. |
+| Work item type (type) | A `tracks.WorkItemType`: a kind of item in one project, named by its `slug`, with a look and an ordered list of stages. |
+| Stage | One entry of a type's ordered list `stages`: `{id, name, kind, doer, hands_over}`. |
+| Work stage | A stage with `kind: work`: its doer does it and hands over its artifact, and the item moves to the next stage. |
+| Review stage | A stage with `kind: review`: the owner decides on what the nearest work stage before it handed over. It always falls to the owner and never comes before every work stage. |
+| Doer | Who a stage falls to. A work stage with `doer: agent` falls to the item's agent, or to its owner when the item has no agent; one with `doer: owner`, and every review stage, falls to the owner. |
+| Artifact | One entry of a project's list `artifacts`: `{id, name, form, entity_type}`, something a work stage can hand over. A project starts with Pull request (`text`) and Document (`document`) and names its own. |
+| Form | How an artifact is given: `text` (one line of anything: a link, a number, a sentence; never checked), `document` (Markdown written on the item) or `entity` (the identifier of something in another app, of `entity_type` when it names one). |
+| Owner | The person in a work item's `owned_by`: who answers for the item and does its reviews. Distinct from the kernel's `owner`, which is whoever created the entity. |
+| Agent | The entity identifier in a work item's `agent`: the agent doing the work. Tracks requires only that the caller can read it. An agent acts over MCP as the person who runs it. |
+| Stage run (run) | A `tracks.StageRun`: one time its work item was in one stage, recording who it fell to and what was handed over (a work stage) or decided (a review stage), with the note that sent it back when one did. |
+| Attempt | A run's ordinal within its stage on its item: 1, then one more each time the item comes back to that stage. |
+| `Decision` | Enum of the owner's answer in a review stage: `approved`, `changes_requested`. |
+| Not started | An item that is not done and whose `stage` is null. |
+| Started | An item whose `stage` is set: it is in that stage of its type. |
+| Done | An item whose `done_at` is set. Open is the opposite. |
+| Start rule | The item's own three fields that say when it starts by itself: `start_in` (a horizon id, or null for "started by hand"), `waits_for` (items that must be done first) and `not_before` (a moment). |
+| Ready | An item its start rule allows to start now (see Starting). |
+| State | What a client derives for one item, for display and filtering, the first that applies: `done`; `in_review` (in a review stage); `in_progress` (in a work stage); `blocked` (not started, and an item it waits for is open); `not_started`. |
+| Parent item | The work item named by an item's `parent_item`: the item it is under. Hierarchy is this reference, not containment. |
+| Board | A `tracks.BoardView` (the type id keeps the name it was given as a "board view"): a named filter over its project's work, shown as a tab. A project has boards. Distinct from a kernel `View`, which holds one person's interface state. |
+| Shared board | A board inside its project: everyone who reads the project sees it. |
+| Personal board | A board with no parent, owned by its creator, who alone sees it. It names its project in `project` and is deleted with it. |
+| `TypeColor` | Enum of a type's badge tint: `none`, `ember`, `saffron`, `moss`, `lagoon`, `harbor`, `cobalt`. |
+| Comment | A `tracks.Comment`: a Markdown remark by one author. A thread is a comment whose parent is a work item; a reply is a comment whose parent is a thread. |
 | Base version | The entity `version` a client's edit was made against. |
-| Kernel permissions | `Read`, `Write`, `Create`, `Delete` and `ManageAccess`: the permissions every app's roles share. |
 | `contained_by` | A type's policy argument naming the types its parent may have; a type that declares it is never top-level. |
+| `dependent_on` | Type metadata naming reference fields: the entity is deleted when an entity one of them names is deleted. |
 | `granted_to_me` | A query flag restricting results to entities the viewer holds a grant on, directly or through a group, excluding grants to `PUBLIC`. |
+| Kernel permissions | `Read`, `Write`, `Create`, `Delete` and `ManageAccess`: the permissions every app's roles share. |
 
-## Appendix B — Entity classes and storage
+## Requirements
+
+**R1 — Projects and sharing.** A person creates a project for themselves,
+or inside a container they may create in. They rename it, describe it and
+set the prefix of its item numbers. An administrator of a project grants a
+person or group `viewer`, `editor` or `admin` on it, and the grant reaches
+everything in the project; nothing inside a project is shared on its own.
+Only an administrator deletes a project.
+
+**R2 — Horizons are the project's own and carry no behaviour.** A project
+starts with the horizons Intake, Now, Next and Later. An editor renames,
+reorders, adds and removes them. No horizon is special: renaming or removing
+one breaks nothing, and removing one that holds items asks where they go. A
+project names at most one of its horizons as its intake, where new items
+land; an editor names another or none, and removing that horizon leaves the
+project without one. Being the intake gives a horizon nothing else.
+
+**R3 — Placing work in a horizon and an order.** An editor puts an item in
+any horizon, in either direction, at any time, and orders items by hand.
+Order within a horizon means priority. A new item lands last in the horizon
+it names; one that names none lands in the intake and waits there until
+someone places it, or in the last horizon when the project has no intake.
+
+**R4 — Types with stages, configurable and never forced.** Every item has
+a type. A project starts with a copy of each built-in type in the type
+catalog (Epic, Feature, Task, Coding task, Bug, Research, Design doc), and an
+editor adds, changes and deletes types: from scratch, or as a copy of a
+catalog type, so a type added to the catalog later reaches projects made
+before it. A type has zero or more stages, each
+work or a review; a work stage says who does it and what it hands over, and
+a review follows the work it reviews. A type with no stages is open, then
+done. An editor moves an item by hand to any stage of its type, back or
+forward, and marks any item done from any point, skipping the stages left.
+
+**R5 — An item starts by its own rule.** An item starts by itself when it
+sits in the horizon its own `start_in` names, nothing it waits for is open,
+and its `not_before` has passed. The rule is the item's, defaulted from its
+type and changed per item. An item whose `start_in` is empty starts only by
+hand, and an editor starts any unstarted item by hand whatever its rule
+says.
+
+**R6 — Work stages hand over artifacts; review stages are the owner's.**
+Finishing a work stage hands over its artifact, in whatever words the
+doer gives, and moves the item to the next stage, or to done after the last.
+That is the same whoever did the work: an owner who does it themself still
+meets the review that follows. In a review stage only the owner decides. A
+project names its own artifacts, each given as text, a document or
+something from another app.
+
+**R7 — Sent back and attempts.** In a review the owner approves, and the
+item moves on, or requests changes with a note saying what should change,
+and the item goes back to the work stage before the review as a new attempt,
+carrying the note. Every attempt stays on the item with what was handed
+over, who decided, and the note.
+
+**R8 — Done, reopen and what was waiting.** When an item becomes done,
+every item that waited only for it starts if its own rule allows. An editor
+reopens a done item: one marked done part-way is back in the stage it was
+in; one that finished its last stage is not started.
+
+**R9 — Hierarchy and waits-for links.** An item sits under another item of
+its project, to any depth, and waits for other items of its project.
+Neither relation contains a cycle. Deleting an item deletes the items under
+it.
+
+**R10 — Boards, shared or personal.** A project has boards: named filters
+over its work (by type, subtree, owner, agent, label and state). An editor
+adds a board for everyone on the project, or a personal one that only they
+see; changes and deletes them; and reorders the shared ones. A personal
+board is deleted with its project. A project starts with the shared boards
+All work, My reviews and Roadmap.
+
+**R11 — Comments.** Anyone who can read a work item comments on it, replies
+to any comment, and resolves or reopens its threads. Only a comment's
+author edits its text.
+
+**R12 — Clients.** Every requirement above is available to the web client
+and to an agent connected over MCP, through the same strategies, with
+identical authorization.
+
+**R13 — Agents on work items.** A work item keeps its conversations with
+agents, and what it was given when it started (a sandbox), inside itself:
+whoever reads the item reads them, without reaching the agent. Each person
+names their own default agent. When an item's owner starts it, or moves it
+into one of the agent's stages, Tracks asks the agent to do the stage, in the
+item's latest conversation or a new one with the item's agent or the
+owner's default; an item can switch this off. Someone else's action never
+starts an agent or makes anything on an item, and only the owner starts or
+nudges an agent on it by hand. Nothing recovers a stalled agent by itself.
+
+**R14 — Links and layouts.** A work item links to things that live
+elsewhere (a design doc in a stack, a diagram, another item) by a key, such
+as `design_doc`, without moving them: each keeps its own place and access,
+and someone who cannot read it sees only that it is linked. A type lays out
+how its items look when open: its tabs in order, the overview always among
+them and opened on when first, the built-in tabs once each, and one linked
+tab per key. Anyone who can change the type changes its layout; anyone who
+can change an item changes its links.
+
+## Architecture
+
+### Code layout
+
+Files are split by concern, the same way in each layer:
+
+| Where | Holds |
+| --- | --- |
+| `backend/tracks/entities/` | One module per concern: `projects.py` (Project, Horizon, Artifact), `item_types.py` (WorkItemType, Stage, Tab, Layout), `work_items.py` (WorkItem, StageRun), `boards.py`, `comments.py`, `settings.py`, `catalog.py` |
+| `backend/tracks/strategies/` | `projects.py`, `item_types.py`, `work_items.py` (fields, links, place), `stages.py` (start, hand over, decide, move, done, reopen), `agents.py`, `boards.py`, `comments.py`; shared: `_common.py` (base class, lookups, checks), `_items.py` (entering stages, finishing, board order), `_schema.py` |
+| `backend/tracks/` | `models.py`, `persistence.py`, `authorization.py`, `routes.py`, `catalog.py` (the built-in types), `manifests.py` (declares the catalog), `defaults.py` (what a new project starts with), `numbers.py` (item counter), `upkeep.py` (the periodic start) |
+| `backend/tracks_agent_frontend/` | One module per place (`home`, `projects`, `work_items` with stage runs, `item_types`, `catalog`, `boards`, `comments`), with what they share in `words.py` |
+| `react_frontend/model/` | Pure TypeScript, no React: `entities` (the wire types), `board`, `state`, `filters`, `layout`, `format` |
+| `react_frontend/ui/`, `ui.tsx` | Controls, `icons`, `marks`, `floating` (menus, pickers, modals), `toasts` |
+| `react_frontend/hooks/`, `shell/` | Data and device hooks; the page header, dialogs, shortcuts and pane |
+| `react_frontend/board/`, `item/`, `settings/`, `home/` | The views: a project's board or list; an open item and its tabs (`item/stages/` for the Stages and Artifacts tabs); settings (`TypeCatalog` adds a type) and the layout builder; home |
+
+### Entity model
 
 | Type id | Access shape | Parent | `can_contain` | Typed fields (column-bound) |
-| ------- | ------------ | ------ | ------------- | --------------------------- |
-| `tracks.Project` | Shared or personal; shareable | Any container, or none | WorkItem, Board, WorkItemType, ArtifactType, Status | `name`, `description` |
-| `tracks.BuiltinSet` | Everyone reads; nobody writes | None | WorkItemType, ArtifactType, Status | `name` |
-| `tracks.WorkItemType` | Its parent's | Project or BuiltinSet | none | `slug`, `name`, `icon`, `color`, `level`, `custom_fields` |
-| `tracks.ArtifactType` | Its parent's | Project or BuiltinSet | none | `slug`, `name`, `icon` |
-| `tracks.Status` | Its parent's | Project or BuiltinSet | none | `slug`, `name` |
-| `tracks.WorkItem` | Its project's | Project or WorkItem | WorkItem, Artifact, Comment | `title`, `description`, `type`, `status`, `fields`, `refs` |
-| `tracks.Board` | Its project's | Project | none | `name`, `types`, `statuses` |
-| `tracks.Artifact` | Its work item's | WorkItem | Review, Comment | `title`, `type`, `links`, `latest_review` |
-| `tracks.Review` | Its artifact's | Artifact | none | `reviewer`, `requested_by`, `requested_at`, `decision`, `decided_by`, `decided_at`, `note` |
-| `tracks.Comment` | Its subject's | WorkItem or Artifact (thread), or Comment (reply) | Comment | `body`, `resolved` |
+| --- | --- | --- | --- | --- |
+| `tracks.Project` | Shared or personal; shareable | Any container, or none | `WorkItem`, `WorkItemType`, `BoardView` | `name`, `description`, `prefix`, `horizons`, `intake`, `artifacts` |
+| `tracks.WorkItemType` | Its project's, or the catalog's | `Project` or `Catalog` | — | `slug` (write-once), `name`, `description`, `icon`, `color`, `stages`, `start_in`, `attaches`, `layout` |
+| `tracks.WorkItem` | Its project's | `Project` | `StageRun`, `Comment`, `agents.Conversation`, `sandbox.Sandbox` | `number`, `title`, `description`, `type`, `parent_item`, `horizon`, `owned_by`, `agent`, `labels`, `waits_for`, `start_in`, `not_before`, `stage`, `run`, `continue_automatically`, `links`, `opened_at`, `done_at` |
+| `tracks.StageRun` | Its work item's | `WorkItem` | — | `stage`, `stage_name`, `kind`, `attempt`, `doer`, `hands_over`, `hands_over_name`, `form`, `entity_type`, `started_at`, `submitted_at`, `submitted_by`, `content`, `decision`, `decided_by`, `decided_at`, `note` |
+| `tracks.BoardView` | Its project's when shared; its creator's alone when personal | `Project`, or none | — | `project`, `name`, `filter`, `show_count`, `shown_as` |
+| `tracks.Comment` | Its work item's | `WorkItem` (thread) or `Comment` (reply) | `Comment` | `body`, `resolved`, `resolved_by`, `edited`, `posted_at` |
+| `tracks.TracksSettings` | Its person's alone; not shareable | none | — | `person`, `default_agent` |
+| `tracks.Catalog` | Readable by everyone (a `PUBLIC` viewer grant); changed only by the manifest | none | `WorkItemType` | `name`, `artifacts` |
 
-Every field a query filters on, and every field a strategy enforces a rule
-on, is a typed field bound to a column of the app's model. Generic kernel
-strategies write only the attribute bag, so typed fields change only
+Every field is a typed field bound to a column of the app's model. Generic
+kernel strategies write only the attribute bag, so typed fields change only
 through Tracks' strategies. Tracks relies on nothing in the bag.
 
-- `WorkItem.type` and `Artifact.type` hold a type's slug, and
-  `WorkItem.status` a status's slug, not an identifier (F.1, F.2).
-  A work item is created at `not_started` unless `CreateWorkItem` is
-  given a status.
-- `WorkItem.description` and `Comment.body` are Markdown.
-- `WorkItem.refs` is an ordered list of entity identifiers, in one
-  column. The kernel indexes every identifier in it as a reference, so
-  one predicate, or the kernel's reverse lookup, finds the work items
-  that refer to a thing.
-- No field marks a type or a status as built-in. It is built-in when its
-  parent is the built-in set, and custom when its parent is a project.
-- `WorkItem.fields` is a JSON object of custom field values, keyed by
-  field name. `WorkItemType.custom_fields` is an ordered list of
-  `{name, label}`.
-- `Board.types` is a list of work item type slugs; empty means every
-  type. `Board.statuses` is the board's columns: an ordered list of
-  status slugs.
-- `Artifact.links` is an ordered list of strings, each an entity
-  identifier or an `https` URL, in one column, so one predicate finds the
-  artifacts that link to a thing. The kernel indexes every identifier in
-  it as a reference.
-- An artifact's reviews are its children, every one of them, in the
-  order they were requested; no field lists them. `Artifact.latest_review`
-  holds the identifier of the newest of them, or null. It is a pointer
-  into the children, not a second copy of them: it lets a view that
-  shows many artifacts load each one's current state in one
-  `useEntities`, without reading every artifact's children (F.6).
-- `Comment.resolved` is set on a thread and null on a reply.
-- `reviewer`, `requested_by` and `decided_by` hold principal identifiers.
-  `Review.decision` is null while the review is open.
-
-The entity classes, in `apps/tracks/backend/tracks/entities/tracks.py`:
-
 ```python
-from datetime import datetime
-from enum import StrEnum
-from typing import Optional
-
-from graphcore.public.entities import Entity, register_entity
-
-
-class TypeColor(StrEnum):
-    NONE = 'none'
-    EMBER = 'ember'
-    SAFFRON = 'saffron'
-    MOSS = 'moss'
-    LAGOON = 'lagoon'
-    HARBOR = 'harbor'
-    COBALT = 'cobalt'
-
-
-class Decision(StrEnum):
-    APPROVED = 'approved'
-    CHANGES_REQUESTED = 'changes_requested'
-
-
-@register_entity()
-class Project(Entity):
-    """Holds work items, boards, custom types and custom statuses. A grant on
-    it reaches everything inside."""
-    name: str = ''
-    description: str = ''
-
-
-@register_entity()
-class BuiltinSet(Entity):
-    """The one top-level holder of the built-in types and statuses, declared
-    by the manifest."""
-    name: str = ''
-
-
-@register_entity()
-class WorkItemType(Entity):
-    """Built-in inside the built-in set, custom inside a project."""
-    slug: str = ''
-    name: str = ''
-    icon: str = ''
-    color: TypeColor = TypeColor.NONE
-    level: int = 3
-    custom_fields: list[dict] = []        # [{'name': ..., 'label': ...}], in order
-
-
-@register_entity()
-class ArtifactType(Entity):
-    """Built-in inside the built-in set, custom inside a project."""
-    slug: str = ''
-    name: str = ''
-    icon: str = ''
-
-
-@register_entity()
-class Status(Entity):
-    """Built-in inside the built-in set, custom inside a project."""
-    slug: str = ''
-    name: str = ''
-
-
 @register_entity()
 class WorkItem(Entity):
-    """One tracked thing. Its parent is its project or the item above it."""
+    dependent_on: ClassVar[tuple] = ('parent_item',)
+    number: int = 0                        # unique in its project, never reused
     title: str = ''
-    description: str = ''                 # Markdown
-    type: str = ''                        # a work item type's slug
-    status: str = 'not_started'           # a status's slug
-    fields: dict = {}                     # custom field values, by name
-    refs: list[str] = []                  # references: entity identifiers, in order
+    description: str = ''                  # Markdown
+    type: str = ''                         # a work item type's slug
+    parent_item: Optional[str] = None      # the work item above it
+    horizon: str = ''                      # one of its project's horizon ids
+    owned_by: str = ''                     # answers for it and does its reviews
+    agent: Optional[str] = None            # the agent doing the work
+    labels: list[str] = []
+    waits_for: list[str] = []              # work items it depends on; shown, never enforced on a start by hand
+    start_in: Optional[str] = None         # the horizon it starts in by itself
+    not_before: Optional[datetime] = None  # it does not start by itself before this
+    stage: Optional[str] = None            # a stage id of its type; null before the first
+    run: Optional[str] = None              # the StageRun of the stage it is in; null exactly when `stage` is
+    continue_automatically: bool = True
+    links: dict[str, str] = {}             # entities it links to, by key
+    opened_at: Optional[datetime] = None
+    done_at: Optional[datetime] = None     # set exactly while it is done
+```
 
-
+```python
 @register_entity()
-class Board(Entity):
-    """A query over its project's work items, shown as columns."""
+class BoardView(Entity):
+    dependent_on: ClassVar[tuple] = ('project',)
+    project: Optional[str] = None          # the project it shows; set on every board
     name: str = ''
-    types: list[str] = []                 # work item type slugs; empty is every type
-    statuses: list[str] = []              # status slugs: the columns, in order
-
-
-@register_entity()
-class Artifact(Entity):
-    """Links from a work item to the real thing. Its reviews and comments are
-    inside it."""
-    title: str = ''
-    type: str = ''                        # an artifact type's slug
-    links: list[str] = []                 # entity identifiers or https URLs, in order
-    latest_review: Optional[str] = None   # the newest Review inside it
-
-
-@register_entity()
-class Review(Entity):
-    """One request for a decision on its artifact, with the decision once made."""
-    reviewer: str = ''
-    requested_by: str = ''
-    requested_at: Optional[datetime] = None
-    decision: Optional[Decision] = None   # null while open
-    decided_by: Optional[str] = None
-    decided_at: Optional[datetime] = None
-    note: str = ''
-
-
-@register_entity()
-class Comment(Entity):
-    """A thread when its parent is a work item or an artifact, a reply when
-    its parent is a thread. Only threads carry `resolved`."""
-    body: str = ''                        # Markdown
-    resolved: Optional[bool] = None
+    filter: dict = {}
+    show_count: bool = False               # its tab shows how many open items match
+    shown_as: ShownAs = ShownAs.BOARD      # a lane per horizon, or one list with the item open beside it
 ```
 
-Their storage, in `models.py`, bound in `persistence.py`:
-
 ```python
-from django.db import models
-
-from graphcore.public.persistence.django import EntityModel
-
-from tracks.entities import Decision, TypeColor
-
-
-def choices(enum):
-    return [(member.value, member.value) for member in enum]
-
-
-class ProjectModel(EntityModel):
-    name = models.CharField(max_length=255, db_index=True)
-    description = models.TextField(default='', blank=True)
-
-
-class BuiltinSetModel(EntityModel):
-    name = models.CharField(max_length=255)
-
-
-class WorkItemTypeModel(EntityModel):
-    slug = models.CharField(max_length=32, db_index=True)
-    name = models.CharField(max_length=255)
-    icon = models.CharField(max_length=64, default='', blank=True)
-    color = models.CharField(max_length=16, default='none', choices=choices(TypeColor))
-    level = models.PositiveSmallIntegerField(default=3)
-    custom_fields = models.JSONField(default=list)
-
-
-class ArtifactTypeModel(EntityModel):
-    slug = models.CharField(max_length=32, db_index=True)
-    name = models.CharField(max_length=255)
-    icon = models.CharField(max_length=64, default='', blank=True)
-
-
-class StatusModel(EntityModel):
-    slug = models.CharField(max_length=32, db_index=True)
-    name = models.CharField(max_length=255)
-
-
 class WorkItemModel(EntityModel):
-    title = models.CharField(max_length=255, db_index=True)
-    description = models.TextField(default='', blank=True)
-    type = models.CharField(max_length=32, db_index=True)
-    status = models.CharField(max_length=32, db_index=True)
-    fields = models.JSONField(default=dict)
-    refs = models.JSONField(default=list)
+    horizon = models.CharField(max_length=32, default='', db_index=True)
+    stage = models.CharField(max_length=32, null=True, db_index=True)
+    ...  # one column per typed field
 
-
-class BoardModel(EntityModel):
-    name = models.CharField(max_length=255)
-    types = models.JSONField(default=list)
-    statuses = models.JSONField(default=list)
-
-
-class ArtifactModel(EntityModel):
-    title = models.CharField(max_length=255)
-    type = models.CharField(max_length=32, db_index=True)
-    links = models.JSONField(default=list)
-    latest_review = models.CharField(max_length=64, null=True)
-
-
-class ReviewModel(EntityModel):
-    reviewer = models.CharField(max_length=64, db_index=True)
-    requested_by = models.CharField(max_length=64, db_index=True)
-    requested_at = models.DateTimeField()
-    decision = models.CharField(max_length=24, null=True, db_index=True,
-                                choices=choices(Decision))
-    decided_by = models.CharField(max_length=64, null=True, db_index=True)
-    decided_at = models.DateTimeField(null=True, db_index=True)
-    note = models.TextField(default='', blank=True)
-
-
-class CommentModel(EntityModel):
-    body = models.TextField()
-    resolved = models.BooleanField(null=True, db_index=True)
-```
-
-```python
 def configure(entities):
-    entities.bind_storage(Project, ProjectModel)
-    entities.bind_storage(BuiltinSet, BuiltinSetModel)
-    entities.bind_storage(WorkItemType, WorkItemTypeModel)
-    entities.bind_storage(ArtifactType, ArtifactTypeModel)
-    entities.bind_storage(Status, StatusModel)
-    entities.bind_storage(WorkItem, WorkItemModel)
-    entities.bind_storage(Board, BoardModel)
-    entities.bind_storage(Artifact, ArtifactModel)
-    entities.bind_storage(Review, ReviewModel)
-    entities.bind_storage(Comment, CommentModel)
+    entities.bind_storage(WorkItem, WorkItemModel)   # and one per type
 ```
 
-## Appendix C — Containment and placement
+- A field with a fixed set of values is a `StrEnum`: `TypeColor`,
+  `StageRun.kind` (`StageKind`), `StageRun.form` (`ArtifactForm`),
+  `StageRun.decision` (`Decision`) and `BoardView.shown_as` (`ShownAs`).
+  The JSON lists are typed by their entries' shapes (`Horizon`, `Artifact`,
+  `Stage`, `Tab`, `Layout`, all `TypedDict`s), whose `kind`, `doer` and
+  `form` take the same enums' values.
+- Entities answer questions about their own fields and nothing else:
+  `Project.horizon_ids()`, `artifact(id)` and `label_of(item)`;
+  `WorkItemType.stage(id)`, `stage_after(id)` and `work_stage_before(id)`;
+  `WorkItem.doer_of(stage)`. Reading or saving anything else is a
+  strategy's job.
+- A horizon and a stage are entries in a list on their project and type,
+  not entities: nothing is shared, queried or ordered at their level. Items
+  name them by `id`, which never changes; `name` changes freely.
+- A project's `intake` is one of its horizons' ids, or null. It is a field
+  of the project, not a property of the horizon, so a project has at most
+  one.
+- An item names its type by `slug`, which is write-once and unique in its
+  project.
+- Every board names its project in `project`. A shared board is also a
+  child of that project; a personal board has no parent, and `dependent_on`
+  deletes it when its project is deleted.
+- A run copies `stage_name`, `kind`, `doer` and its artifact (`hands_over`,
+  `hands_over_name`, `form`, `entity_type`) when it begins, so the record of
+  an attempt reads the same after the type's stages or the project's
+  artifacts are edited. What was handed over is one field, `content`,
+  read by `form`.
+- An item has no phase: whether it waits on its doer or on its owner is read
+  from the kind of the stage it is in.
+- `number` comes from the project's counter, a row of Tracks' own
+  (`ItemCounter`) rather than a field of the project (see Item numbers).
+  The prefix is on the project only, so changing it relabels every item.
+- There is no status field. "To do / in progress / done" is derived: the
+  state defined above.
+
+### Containment and placement
+
+```
+<any container> or none
+└── Project
+    ├── WorkItemType
+    ├── BoardView                (a shared board)
+    └── WorkItem                 (every item, at every depth of the hierarchy)
+        ├── StageRun
+        ├── Comment (thread)
+        │   └── Comment (reply)
+        ├── agents.Conversation  (the agents app's; its messages inside it)
+        └── sandbox.Sandbox      (the sandbox app's; made when the item starts)
+
+BoardView                        (a personal board: no parent; `project` names its project)
+TracksSettings                   (one person's own: no parent)
+```
 
 - `CreateProject` with a target creates the project inside it (a shared
-  project); without one, it creates a top-level project owned by the
-  caller (a personal project).
-- The built-in set is top-level and has no owner: `migrate` creates it,
-  with the built-in types and statuses inside it. It contains nothing
-  else.
-- Work items, boards, custom types, custom statuses and artifacts are
-  always created with a target, and the target is the parent.
-- The hierarchy is containment. A work item's parent is the project or
-  another work item, and deleting a work item deletes the items and
-  artifacts under it. No field names a parent item.
-- Every type but the project and the built-in set declares
-  `contained_by`, so the kernel refuses to place one at the top level or
-  under any other parent, whether by create or by move. Every work item
-  therefore has exactly one project among its ancestors, and no field
-  names it: a work item's project is the `tracks.Project` in its
-  `ancestor_ids`.
-- A board contains nothing. A work item shows on a board because the
-  board's query matches it (F.4).
-- An artifact's reviews are its children, in the order they were
-  requested. A review never moves and is never reordered, and it is
-  deleted only with its artifact.
-- A work item's and an artifact's comments are their children: threads
-  directly inside the subject, beside its child items, artifacts or
-  reviews, and replies inside their thread, in the order they were
-  written. Whether a comment is a thread or a reply follows from its
-  parent. A comment is never moved or reordered on its own; it moves with
-  its work item, and is deleted with its subject.
-- Nothing an artifact links to is contained in it. Deleting an artifact
-  deletes its links, its reviews and its comments and nothing else, and
-  deleting the linked thing leaves the artifact in place.
-- Sibling order is the kernel's (`sibling_position`, `ReorderChild`).
-  Tracks stores no position of its own: the built-in types and statuses
-  are in the order the manifest declares them, a project's custom ones in
-  the order the project puts them, and work items under one parent in
-  their order in the outline.
-- Per-principal interface state (the selected tab, expanded items, the
-  selected artifact in the inbox) is view state held in `View`s, never on
-  Tracks entities.
+  project); without one, it creates a top-level project owned by the caller
+  (a personal project).
+- Every other type but `BoardView` is created with a target, which is its
+  parent, and declares `contained_by`, so the kernel refuses to place one at
+  the top level or under any other parent, by create or by move.
+- `CreateBoardView` targets the project. It makes the board a child of the
+  project (a shared board) or, with `personal: true`, leaves it top-level
+  and owned by the caller (a personal board). `BoardView` therefore declares
+  no `contained_by`; only `CreateBoardView` and `CreateProject` create one,
+  and no strategy on its allowlist moves it, so a board never changes from
+  one kind to the other.
+- **Containment is flat.** Every work item is a direct child of its
+  project, whatever it is under in the hierarchy. The kernel's sibling
+  order is therefore the board's one order, and no work item carries a rank
+  of its own. The hierarchy is `parent_item`; `dependent_on` makes deleting
+  an item delete the items under it, at every depth.
+- A work item never leaves its project: no strategy on its allowlist moves
+  it. A project moves between containers with the kernel's `ReparentChild`.
+- Whether a comment is a thread or a reply follows from its parent. Threads
+  are one level deep.
+- Per-principal interface state (the selected tab, the open item, unsaved
+  filters) is view state held in `View`s, never on Tracks entities.
 
-## Appendix D — Policy
+### Policy
 
 Tracks uses the kernel's default roles and requires only kernel
-permissions, so containment works across apps: any container whose roles
-carry `Read` and `Write` gives its grantees the same reach into the
-projects it holds.
+permissions, so any container whose roles carry `Read` and `Write` gives
+its grantees the same reach into the projects it holds.
 
 ```python
 def configure(policy):
-    policy.define(Project, shareable=True,
-                  can_contain=[WorkItem, Board, WorkItemType, ArtifactType,
-                               Status],
+    policy.define(Project, shareable=True, delete=ManageAccess(), can_contain=[WorkItem, WorkItemType, BoardView], other_strategies=False,
+                  strategies={CreateProject: Create(), UpdateProject: Write(), SetHorizons: Write(),
+                              CreateWorkItem: Create(), CreateWorkItemType: Create(), CreateBoardView: Create(),
+                              ReparentChild: Write(), DeleteEntity: ManageAccess(),
+                              CreateGrant: ManageAccess(), CreateInvite: ManageAccess()})
+    policy.define(Catalog, shareable=True, can_contain=[WorkItemType], other_strategies=False, strategies={})
+    policy.define(WorkItemType, contained_by=[Project, Catalog], can_contain=[], other_strategies=False,
+                  strategies={CreateProject: Create(), CreateWorkItemType: Create(), UpdateWorkItemType: Write(),
+                              SetHorizons: Write(), ReorderChild: Write(), DeleteWorkItemType: Delete()})
+    policy.define(WorkItem, contained_by=[Project], can_contain=[StageRun, Comment, Conversation, Sandbox],
                   other_strategies=False,
-                  strategies={CreateProject: Create(), UpdateProject: Write(),
-                              CreateWorkItem: Create(), CreateBoard: Create(),
-                              CreateWorkItemType: Create(),
-                              CreateArtifactType: Create(),
-                              CreateStatus: Create(),
-                              ReparentChild: Write(), DeleteEntity: Delete(),
-                              CreateGrant: ManageAccess(),
-                              CreateInvite: ManageAccess()})
-    policy.define(BuiltinSet, shareable=True,
-                  can_contain=[WorkItemType, ArtifactType, Status],
-                  other_strategies=False, strategies={})
-    policy.define(WorkItemType, contained_by=[Project, BuiltinSet],
-                  can_contain=[], other_strategies=False,
-                  strategies={CreateWorkItemType: Create(),
-                              UpdateWorkItemType: Write(),
-                              ReorderChild: Write(), DeleteType: Delete()})
-    policy.define(ArtifactType, contained_by=[Project, BuiltinSet],
-                  can_contain=[], other_strategies=False,
-                  strategies={CreateArtifactType: Create(),
-                              UpdateArtifactType: Write(),
-                              ReorderChild: Write(), DeleteType: Delete()})
-    policy.define(Status, contained_by=[Project, BuiltinSet],
-                  can_contain=[], other_strategies=False,
-                  strategies={CreateStatus: Create(), UpdateStatus: Write(),
-                              ReorderChild: Write(), DeleteStatus: Delete()})
-    policy.define(WorkItem, contained_by=[Project, WorkItem],
-                  can_contain=[WorkItem, Artifact, Comment],
-                  other_strategies=False,
-                  strategies={CreateWorkItem: Create(), UpdateWorkItem: Write(),
-                              AttachArtifact: Create(), AddComment: Read(),
-                              ReparentChild: Write(), ReorderChild: Write(),
-                              DeleteEntity: Delete()})
-    policy.define(Board, contained_by=[Project], can_contain=[],
-                  other_strategies=False,
-                  strategies={CreateBoard: Create(), UpdateBoard: Write(),
-                              ReorderChild: Write(), DeleteEntity: Delete()})
-    policy.define(Artifact, contained_by=[WorkItem],
-                  can_contain=[Review, Comment],
-                  other_strategies=False,
-                  strategies={AttachArtifact: Create(), UpdateArtifact: Write(),
-                              RequestReview: Write(), AddComment: Read(),
-                              ReparentChild: Write(), ReorderChild: Write(),
-                              DeleteEntity: Delete()})
-    policy.define(Review, contained_by=[Artifact], can_contain=[],
-                  other_strategies=False,
-                  strategies={RequestReview: Create(), DecideReview: Write(),
-                              DecideAsReviewer: Read()})
-    policy.define(Comment, create=Read(),
-                  contained_by=[WorkItem, Artifact, Comment],
-                  can_contain=[Comment],
-                  other_strategies=False,
-                  strategies={AddComment: Read(), EditComment: Read(),
-                              DeleteEntity: Delete()})
-    policy.extend(Deployment, strategies={CreateProject: Create()})
+                  strategies={CreateWorkItem: Create(), UpdateWorkItem: Write(), PlaceWorkItem: Write(),
+                              StartWorkItem: Write(), SubmitStage: Write(), DecideStage: Write(),
+                              MoveToStage: Write(), StartAgent: Write(), CreateSandbox: Create(),
+                              CompleteWorkItem: Write(), ReopenWorkItem: Write(),
+                              SetHorizons: Write(),
+                              AddComment: Read(), ReorderChild: Write(), DeleteEntity: Delete()})
+    policy.define(StageRun, contained_by=[WorkItem], can_contain=[], other_strategies=False,
+                  strategies={s: Write() for s in (CreateWorkItem, UpdateWorkItem, PlaceWorkItem, StartWorkItem,
+                                                   SubmitStage, DecideStage, MoveToStage, CompleteWorkItem)})
+    policy.define(BoardView, can_contain=[], other_strategies=False,
+                  strategies={CreateProject: Create(), CreateBoardView: Create(), UpdateBoardView: Write(),
+                              DeleteWorkItemType: Write(), ReorderChild: Write(), DeleteEntity: Delete()})
+    policy.define(Comment, create=Read(), contained_by=[WorkItem, Comment], can_contain=[Comment], other_strategies=False,
+                  strategies={AddComment: Read(), EditComment: Read(), DeleteEntity: Delete()})
+    policy.define(TracksSettings, shareable=False, can_contain=[], other_strategies=False,
+                  strategies={SetDefaultAgent: Create(), DeleteEntity: Delete()})
+    policy.extend(Deployment, strategies={CreateProject: Create(), CreateBoardView: Create(),
+                                          SetDefaultAgent: Create()})
 ```
 
 | Role | Holds | Can, in Tracks |
-| ---- | ----- | -------------- |
-| `viewer` | `Read` | Read projects, boards, work items and artifacts; see the pipeline and the inbox; comment on work items and artifacts, reply, and resolve threads; decide a review that asks them |
-| `editor` | `Read`, `Write`, `Delete`, `Create` | Also create, edit, move and delete work items, boards and artifacts; add and change custom types and statuses; request review; approve and request changes; delete any comment |
-| `admin` | `Read`, `Write`, `Delete`, `ManageAccess` | Also manage access to the project |
+| --- | --- | --- |
+| `viewer` | `Read` | Read; comment, reply, and resolve threads |
+| `editor` | `Read`, `Write`, `Delete`, `Create` | Also create, change, place, start, submit, complete, reopen and delete work items; change horizons, the intake, types and shared boards; create personal boards; decide the reviews of items they own |
+| `admin` | `Read`, `Write`, `Delete`, `ManageAccess` | Also manage access to the project, and delete it |
 
-- Only the project is shared by people. A grant on a project reaches
-  every work item, board, custom type, custom status and artifact in it,
-  including those created after the grant.
-- The built-in set is `shareable` only so that it holds the one grant the
-  manifest declares: `viewer` to `PUBLIC`, which makes the built-in types
-  and statuses readable by everyone. Its allowlist is empty, so no
-  strategy targets it: nobody grants on it, adds to it or deletes it at
-  runtime.
-- Commenting requires only `Read`, so everyone on a project discusses a
-  work item or an artifact, viewers included. A comment's author holds
-  implicit `Admin` on it as its owner, which is how a viewer deletes
-  their own comment; `EditComment` checks that only the author changes
-  a `body`.
-- Deciding a review requires `Write` on the review, or being its
-  reviewer. Anyone who can edit a project can approve in it with
-  `DecideReview`: the reviewer, the requester, or an agent acting as
-  either. The person a review asks also decides it with
-  `DecideAsReviewer`, which needs only `Read` and refuses anyone else, so
-  a viewer asked to review can answer.
-- Every allowlist is closed, so every Tracks entity is created by the
-  Tracks strategy that sets the fields its rules depend on: a work item
-  with a type and a status its project has, an artifact with valid
-  links. The generic `CreateEntity` creates none of them. The built-in set
-  and what it holds are the exception: `migrate` writes them from the
-  manifest, and no strategy does.
-- The kernel strategies each type keeps are listed with it:
-  `ReparentChild` on projects, work items and artifacts, which is what
-  makes a move an ordinary kernel move; `ReorderChild` on everything with
-  an order; `DeleteEntity` on everything but types, statuses and
-  reviews; `CreateGrant` and `CreateInvite` on the project. A review
-  lists no kernel strategy at all: it is written only by `RequestReview`,
-  `DecideReview` and `DecideAsReviewer`, and goes only when its artifact is deleted.
-- Types are deleted only by `DeleteType` and statuses only by
-  `DeleteStatus`, which refuse a built-in one and one a work item, an
-  artifact or a board still names. Boards,
-  types and statuses list no `ReparentChild`, so a board, a custom type
-  or a custom status never leaves its project, and none enters the
-  built-in set.
-- `CreateProject` is on the deployment's allowlist because it runs
-  without a target. Every member holds `Create` on the deployment.
+- Only `Project` is shareable. A grant on a project reaches every type,
+  shared board, work item, run and comment in it, including those created
+  later.
+- A personal board is outside its project's grants. Its creator holds the
+  kernel's implicit `Admin` on it and nobody else reads it, the project's
+  administrators included.
+- `CreateBoardView` requires `Create` on the project it targets, for either
+  kind of board. A personal board has no parent, so creating one is checked
+  against the deployment as well, which is why the strategy is on the
+  deployment's allowlist. A viewer of a project creates no board.
+- Every allowlist is closed (`other_strategies=False`): each Tracks entity
+  is created and changed only by the Tracks strategy that enforces its
+  rules. The generic `CreateEntity` and `SetAttributes` run on none of
+  them.
+- A project is deleted only with `ManageAccess`, so an editor cannot delete
+  a whole project. Everything inside it is deleted with `Delete`.
+- `DecideStage` requires `Write` and then refuses anyone but the item's
+  owner with `Forbidden`. An owner who cannot write the item cannot decide.
+  `StartAgent` is the same: `Write`, then the owner only.
+- A work item admits the agents app's conversations and the sandbox app's
+  sandboxes. A conversation is created by the agents app's
+  `CreateConversation` (which targets the agent and names the item in
+  `parent_id`), so it needs `Create` on the item and `Read` on the agent;
+  sending in it needs `Write` on it and `Read` on the agent (agents R11).
+  A sandbox is created by `CreateSandbox`, on the item's allowlist, which
+  also needs the deployment's `sandbox.creator` role. `AttachToItem`
+  needs `Write` on the item.
+- Only what belongs to an item lives inside it (its runs, comments,
+  conversations and sandbox). Anything else is linked: `SetLink` needs
+  `Write` on the item and `Read` on the entity it links to, which keeps its
+  own access. A link is not a grant: whoever reads the item reads the key
+  and the identifier, never the entity unless it is shared with them.
+- `TracksSettings` is never shared and has no parent: its creator alone
+  reads it. `SetDefaultAgent` runs without a target, so it is on the
+  deployment's allowlist.
+- A strategy that saves entities other than its target is on those types'
+  allowlists too: `SetHorizons` on work items and types, `DeleteWorkItemType`
+  on boards, the item strategies on `StageRun`.
+- Runs have no `DeleteEntity`: a run is deleted only with its work item.
+- A work item's allowlist has no `ReparentChild`. `ReorderChild` is there
+  because `PlaceWorkItem` runs it; a client that calls it directly changes
+  the order and nothing else.
+- Whoever created an entity holds implicit `Admin` on it. That is how an
+  author who is only a `viewer` deletes their own comment. It is the
+  kernel's `owner`, not `owned_by`: being named an item's owner confers no
+  permission.
+- `CreateProject` is on the deployment's allowlist because it runs without
+  a target, `CreateBoardView` because a personal board has no parent. Every
+  member holds `Create` on the deployment.
 
-## Appendix E — Strategies
+### Strategies
 
 | Strategy | Target | Params | Requires | Effect | Returns |
-| -------- | ------ | ------ | -------- | ------ | ------- |
-| `CreateProject` | Container, or none | `name`, `description?` | `Create` on target, or on deployment | New project inside the target, or top-level | `project_id` |
-| `UpdateProject` | Project | `name?`, `description?` | `Write` | Sets the given fields | — |
-| `CreateWorkItemType` | Project | `slug`, `name`, `level`, `icon?`, `color?`, `custom_fields?` | `Create` | New custom work item type | `type_id` |
-| `UpdateWorkItemType` | WorkItemType | `name?`, `level?`, `icon?`, `color?`, `custom_fields?` | `Write` | Sets the given fields of a custom type | — |
-| `CreateArtifactType` | Project | `slug`, `name`, `icon?` | `Create` | New custom artifact type | `type_id` |
-| `UpdateArtifactType` | ArtifactType | `name?`, `icon?` | `Write` | Sets the given fields of a custom type | — |
-| `DeleteType` | WorkItemType or ArtifactType | — | `Delete` | Deletes a custom type no work item or artifact in the project has and no board shows | — |
-| `CreateStatus` | Project | `slug`, `name` | `Create` | New custom status | `status_id` |
-| `UpdateStatus` | Status | `name?` | `Write` | Sets the given fields of a custom status | — |
-| `DeleteStatus` | Status | — | `Delete` | Deletes a custom status no work item in the project has and no board has as a column | — |
-| `CreateWorkItem` | Project or WorkItem | `title`, `type`, `description?`, `status?`, `fields?`, `refs?` | `Create` | New work item inside the target, last among its siblings, at `not_started` unless `status` is given | `work_item_id` |
-| `UpdateWorkItem` | WorkItem | `title?`, `type?`, `status?`, `fields?`, `refs?`, `description?`, `base_version?` | `Write` | Sets the given fields (see Work items) | `version` |
-| `CreateBoard` | Project | `name`, `types?`, `statuses?` | `Create` | New board; every type, and every status the project has, unless given | `board_id` |
-| `UpdateBoard` | Board | `name?`, `types?`, `statuses?` | `Write` | Sets the given fields | — |
-| `AttachArtifact` | WorkItem | `type`, `links`, `title?` | `Create` | New artifact inside the work item, at `draft` | `artifact_id` |
-| `UpdateArtifact` | Artifact | `title?`, `type?`, `links?` | `Write` | Sets the given fields | — |
-| `RequestReview` | Artifact | `reviewer?` | `Write` | Opens a review of the artifact with a reviewer, or changes the reviewer of its open review | `review_id` |
-| `DecideReview` | Review | `decision`, `note?`, `base_version?` | `Write` | Records the decision on an open review | `decision` |
-| `DecideAsReviewer` | Review | `decision`, `note?`, `base_version?` | `Read`; only the review's reviewer | As `DecideReview`, for the person the review asks | `decision` |
-| `AddComment` | WorkItem, Artifact or Comment | `body` | `Read` | On a work item or an artifact: a thread. On a comment: a reply in that comment's thread | `comment_id` |
-| `EditComment` | Comment | `body?`, `resolved?` | `Read`; `body` only by the author; `resolved` only on a thread | Sets the given fields | — |
-| `MoveWorkItem` | WorkItem | `parent_id` | `Write`; `Create` on the new parent | Moves it, with everything it contains, into a work item or a project; never under itself | `parent_id` |
-| `ReparentChild` (kernel) | Artifact or Project | `parent_id` | `Write` on it and on its old parent; `Create` on the new parent | Moves it, with everything it contains | `parent_id` |
-| `ReorderChild` (kernel) | WorkItem, Board, a custom type, a custom status or Artifact | `before_child_id`, `after_child_id`, `to_start` or `to_end` | `Write` | Moves it among its siblings | — |
-| `CreateGrant` (kernel) | Project | `subject_id`, `role_name` | `ManageAccess` | Grants the role to a person or group | `grant_entity_id` |
-| `DeleteEntity` (kernel) | Project, WorkItem, Board, Artifact or Comment | — | `Delete` | Deletes it and everything it contains | — |
+| --- | --- | --- | --- | --- | --- |
+| `CreateProject` | Container, or none | `name`, `description?`, `prefix?` | `Create` on target, or on deployment | New project with the default horizons, intake, types and boards (see Defaults) | `project_id` |
+| `UpdateProject` | Project | `name?`, `description?`, `prefix?` | `Write` | Sets the given fields | — |
+| `SetArtifacts` | Project | `artifacts` (up to 30 of `{id?, name, form, entity_type?}`) | `Write` | Replaces the list (see Artifacts) | `artifacts` (ids) |
+| `SetHorizons` | Project | `horizons` (1–12 of `{id?, name}`), `move_items_to?`, `intake?` (a horizon id that stays, or null) | `Write` | Replaces the list and, when `intake` is given, sets the intake (see Horizons and board order) | `horizons` (ids), `intake` |
+| `CreateWorkItemType` | Project | `slug` and `name`, or `copy_of`; `description?`, `icon?`, `color?`, `stages?`, `start_in?`, `attaches?`, `layout?` | `Create` | New type, last in the project's types. With `copy_of`, a copy of a readable type (see Type catalog); a field given replaces the copied one | `type_id`, `slug` |
+| `UpdateWorkItemType` | Type | `name?`, `description?`, `icon?`, `color?`, `stages?`, `start_in?`, `attaches?`, `layout?` | `Write` | Sets the given fields; `stages` replaces the list (see Types and stages); `layout` replaces the layout (see Item layout) | — |
+| `DeleteWorkItemType` | Type | — | `Delete` | Deletes a type no item has; drops its slug from the `types` of every board of the project the caller can read | `entity_id` |
+| `CreateBoardView` | Project | `name`, `filter?`, `show_count?`, `shown_as?`, `personal?` | `Create` on the project; with `personal`, on the deployment too | New board: shared, last among the project's boards; with `personal: true`, the caller's alone | `view_id` |
+| `UpdateBoardView` | Board | `name?`, `filter?`, `show_count?`, `shown_as?` | `Write` | Sets the given fields; `filter` replaces the whole filter | — |
+| `CreateWorkItem` | Project | `title`, `type`, `horizon?`, `description?`, `owned_by?`, `agent?`, `labels?`, `waits_for?`, `parent_item?`, `start_in?`, `not_before?`, `continue_automatically?` | `Create` | New item in the horizon named, else the intake, else the last horizon; last in board order; evaluates its start rule | `work_item_id`, `number`, `label`, `started` |
+| `UpdateWorkItem` | Work item | any of the create fields but `horizon`; `base_version?` | `Write` | Sets the given fields; evaluates the start rule | `version`, `started` |
+| `PlaceWorkItem` | Work item | `horizon?`, `before?` or `after?` | `Write` | Sets the horizon and the place in board order; evaluates the start rule | `horizon`, `started` |
+| `StartWorkItem` | Work item | `when_ready?` | `Write` | Puts the item in its type's first stage (see Starting) | `stage`, `run_id`, `started` |
+| `SubmitStage` | Work item | `content?` | `Write` | Hands over the work stage the item is in and moves it on (see Stages, reviews and attempts) | `stage`, `run_id`, `done` |
+| `DecideStage` | Work item | `decision`, `note?` | `Write`, and the caller is the owner | The owner's decision in a review stage | `stage`, `run_id`, `done` |
+| `MoveToStage` | Work item | `stage` | `Write` | Moves an open item by hand to any stage of its type, with a new run | `stage`, `run_id`, `done` |
+| `AttachToItem` | Work item | `kind` (`sandbox`) | `Write` | Makes the item's sandbox when it has none; does nothing when it has (see Item layout) | `kind`, `attached_id` |
+| `SetLink` | Work item | `key`, `entity_id` (null removes it) | `Write`, and `Read` on the entity | Links the item to an entity elsewhere under `key`, or unlinks it; at most 30 links (see Links) | `key`, `entity_id`, `version` |
+| `StartAgent` | Work item | `agent?`, `fresh?`, `why?`, `note?`, `stage?` | `Write`, and the caller is the owner | Asks an agent to do the stage the item is in: in its latest conversation, or a new one (see Agents on work items) | `conversation_id`, `agent` |
+| `SetDefaultAgent` | none | `agent` (or null) | `Create` on the deployment | Sets the caller's own default agent, creating their settings | `settings_id`, `default_agent` |
+| `CompleteWorkItem` | Work item | — | `Write` | Marks the item done from wherever it is | `stage`, `run_id`, `done` |
+| `ReopenWorkItem` | Work item | — | `Write` | Clears `done_at` | `stage`, `run_id`, `done` |
+| `AddComment` | Work item or Comment | `body` | `Read` | On a work item: a thread. On a comment: a reply in that comment's thread | `comment_id` |
+| `EditComment` | Comment | `body?`, `resolved?` | `Read`; `body` only by the author; `resolved` only on a thread | Sets the given fields; a changed body sets `edited`; resolving records `resolved_by` | — |
+| `ReorderChild` (kernel) | Type or shared board | `before_child_id`, `after_child_id` or `to_end` | `Write` | Moves it among its project's children | — |
+| `ReparentChild` (kernel) | Project | `parent_id` | `Write` | Moves the project into another container | — |
+| `CreateGrant`, `CreateInvite` (kernel) | Project | `subject_id`, `role_name` | `ManageAccess` | Shares the project | `grant_entity_id` |
+| `DeleteEntity` (kernel) | Project (`ManageAccess`); Work item, Board, Comment (`Delete`) | — | as listed | Deletes it and everything it contains; a work item also takes the items under it, a project its personal boards | — |
 
-Every enum param lists its values in the strategy's request schema, so the
-generated web builders and the agent tool signatures offer exactly those
-values. `type` and `status` params are strings: the valid slugs are data.
+Rules that hold for every strategy:
 
-## Appendix F — Rules in detail
+- An update sets only the fields its request names. A list field (`labels`,
+  `waits_for`, `stages`, `horizons`) is replaced whole.
+- A refusal is `InvalidRequest` when the request is wrong whatever the
+  data's state (an unknown horizon, type or item; a cycle; a missing
+  output), `Conflict` when the data's state refuses it (a stale base
+  version; a stage that items are in; an artifact a stage hands over; an
+  item that is not in a review), and
+  `Forbidden` for a decision by someone other than the owner. An unknown
+  horizon or type names the ones the project has.
 
-### F.1 Types
+### Defaults
 
-- **Built-in types are declared, not created.** Tracks' manifest
-  declares the built-in set and, inside it, one `WorkItemType` for each of
-  `epic` (level 1), `feature` (level 2), `story`, `task` and `bug`
-  (level 3), and one `ArtifactType` for each of `document` and `pr`. A
-  team's own kinds, such as a design document, are custom types. Each record names every field of its type. `migrate` creates what
-  is missing and saves what differs, so a deployment holds one entity per
-  built-in type and every project uses those. `CreateProject` creates the
-  project and nothing else.
+`CreateProject` creates the following, all of which are the project's own
+afterwards. No strategy treats any of them differently from what a person
+adds later.
 
-  ```python
-  # apps/tracks/backend/tracks/manifests.py
-  BUILTINS_KEY = 'tracks.builtins'
+| What | Created |
+| --- | --- |
+| Horizons | `intake` Intake, `now` Now, `next` Next, `later` Later |
+| Intake | `intake` |
+| Artifacts | `pull_request` Pull request (`text`), `document` Document (`document`) |
+| Types | A copy of each type in the type catalog, in its order (see Type catalog) |
+| Boards, all shared | All work `{types: [task, code, bug, research, design_doc]}`; My reviews `{owners: [me], states: [in_review]}` with a count; Roadmap `{types: [epic, feature]}` |
 
-  WORK_ITEM_TYPES = [('epic', 'Epic', 1), ('feature', 'Feature', 2),
-                     ('story', 'Story', 3), ('task', 'Task', 3),
-                     ('bug', 'Bug', 3)]
-  ARTIFACT_TYPES = [('document', 'Document'), ('pr', 'PR')]
-  STATUSES = [('not_started', 'Not started'), ('started', 'Started'),
-              ('blocked', 'Blocked'), ('completed', 'Completed')]
+`prefix` defaults to up to four capitals from the name: its words' initials
+when it has several, else its first letters ("Billing" gives `BILL`,
+"Customer Portal" gives `CP`). Prefixes are not unique across projects.
 
+### Type catalog
 
-  def configure(manifests):
-      builtin = Record(BuiltinSet, key=BUILTINS_KEY, name='Built-ins')
-      manifests.declare(
-          builtin,
-          *[Record(WorkItemType, key=f'tracks.work_item_type.{slug}',
-                   parent=builtin, slug=slug, name=name, icon=slug,
-                   color=TypeColor.NONE, level=level, custom_fields=[])
-            for slug, name, level in WORK_ITEM_TYPES],
-          *[Record(ArtifactType, key=f'tracks.artifact_type.{slug}',
-                   parent=builtin, slug=slug, name=name, icon=slug)
-            for slug, name in ARTIFACT_TYPES],
-          *[Record(Status, key=f'tracks.status.{slug}', parent=builtin,
-                   slug=slug, name=name)
-            for slug, name in STATUSES],
-          Record(Grant, parent=builtin, subject_id=PUBLIC, role_name='viewer'),
-      )
-  ```
+The built-in types live in one entity tree every deployment holds: a
+`tracks.Catalog` and its `WorkItemType` children. `catalog.py` defines them
+and `manifests.py` declares them as manifest records (keys `tracks.catalog`
+and `tracks.catalog.<slug>`), with a `PUBLIC` viewer grant on the catalog.
+Every `migrate` applies the manifest: it creates what is missing and brings
+the declared fields back in line, and never deletes. So a type added to
+`catalog.py` reaches every deployment on its next migrate, and declared
+fields cannot be changed at runtime; the policy gives the catalog no
+strategies, so no one adds to it either.
 
-- **Built-in types change by release, and only by release.** A release
-  that changes a record changes that type in every project on its
-  `migrate`; a release that adds a record adds the type to every project.
-  At runtime every field of a built-in type is a declared field, so the
-  kernel refuses a save that changes one, a move, a reorder and a delete,
-  with `Forbidden` naming the manifest. `UpdateWorkItemType`,
-  `UpdateArtifactType` and `DeleteType` refuse a type whose parent is not
-  a project before that, with `InvalidRequest`.
-- **`migrate` never deletes.** A type whose record a release drops stays
-  in the built-in set, and work items and artifacts of that type keep
-  resolving.
-- **A project's types are the built-in types and its own.** In a project,
-  a slug resolves to the project's own type of that kind with that slug,
-  else to the built-in one. Clients list the built-in types first, in
-  declared order, then the project's own in sibling order.
-- **A slug is unique among a project's types of one kind, built-in types
-  included**, and write-once. `CreateWorkItemType` and
-  `CreateArtifactType` refuse a slug that a built-in type or one of the
-  project's own types has, with `Conflict`. Each takes the project's
-  `types` lock (`try_acquire_lock`) for the check and the create, so two
-  requests never both take one slug; the one that finds the lock held is
-  refused with `Conflict`.
-- **A project's own type wins over a built-in type a release adds with
-  the same slug.** The project's items keep the type they had, and that
-  project does not list the built-in one.
-- **Items name their type by slug.** `CreateWorkItem`, `UpdateWorkItem`
-  (when it sets `type`), `AttachArtifact`, `UpdateArtifact` (when it sets
-  `type`), `CreateBoard` and `UpdateBoard` (for each of `types`) refuse a
-  slug that resolves to no type in the project, with `InvalidRequest`
-  naming the slugs that do.
-- **A custom type in use is not deleted.** `DeleteType` refuses, with
-  `Conflict` and the number found, a work item type that any work item in
-  the project has, and an artifact type that any artifact in the project
-  has. It also refuses a work item type that a board in the project shows
-  (lists in its `types`), naming those boards in `boards`, so no board is
-  left naming a type that resolves to nothing. The refusal says what to
-  change first.
-- **Level is advice.** A client creating a work item inside an item of
-  level *n* offers the types of level *n* + 1 first, and at the project's
-  top the types of level 1 first. Every type is offered and none is
-  refused, at any depth.
-- **Custom fields are prompts.** A type's `custom_fields` are the inputs a
-  client shows for an item of that type. `UpdateWorkItem` checks no value
-  against them: `fields` holds any names of 1 to 64 characters, each with
-  text of at most 10,000 characters, a number or true/false, and a value
-  outlives a change of the item's type or of the type's definition.
-- **An unresolved type renders, and is left alone.** A work item or
-  artifact whose slug resolves to no type shows a neutral badge with the
-  slug. Every strategy still runs on it; only setting `type` requires a
-  slug that resolves. A project gains the missing type by
-  `CreateWorkItemType` or `CreateArtifactType` with that slug.
-- **A type's look.** `icon` names an icon in the set Tracks' web client
-  ships; a name the client does not know renders as the type's first
-  letter. `color` is a `TypeColor`.
+| Slug | Name | Stages | Starts | Attaches |
+| --- | --- | --- | --- | --- |
+| `epic` | Epic | none | — | — |
+| `feature` | Feature | none | — | — |
+| `task` | Task | none | — | — |
+| `code` | Coding task | Plan (work, agent, Document) → Plan review → Build (work, agent, Pull request) → Code review | `now` | sandbox |
+| `bug` | Bug | Fix (work, agent, Pull request) → Review | by hand | sandbox |
+| `research` | Research | Investigate (work, agent, Document) → Review | by hand | sandbox |
+| `design_doc` | Design doc | Draft (work, agent, Document) → Review | by hand | — |
 
-### F.2 Statuses
+The catalog's own `artifacts` are `pull_request` and `document`, which its
+stages hand over.
 
-- **A status is built-in or custom, on the terms of a type.** The
-  manifest declares `not_started`, `started`, `blocked` and `completed`
-  in the built-in set. Everything Types says of a built-in and a custom type
-  holds for a status: built-in ones change by release and only by release,
-  a slug resolves to the project's own status before the built-in one, a
-  slug is unique among a project's statuses with the built-in ones
-  included and is write-once, and a project's own status wins over a
-  built-in one a release adds with its slug. `CreateStatus` takes the
-  project's `statuses` lock for its check and its create. `UpdateStatus`
-  and `DeleteStatus` refuse a status whose parent is not a project, with
-  `InvalidRequest`.
-- **A status is a slug and a name.** Tracks gives no status a meaning
-  beyond its name: nothing reads a status to decide whether work is
-  finished.
-- **Order.** Clients list the built-in statuses first, in declared order,
-  then the project's own in sibling order.
-- **A custom status in use is not deleted.** `DeleteStatus` refuses, with
-  `Conflict` and the number found, a status that any work item in the
-  project has, and a status that any board in the project has as a column,
-  naming those boards in `boards`. The refusal says what to change first,
-  so no board is left with a column that resolves to nothing.
-- **An unresolved status renders, and is left alone.** A work item whose
-  status slug resolves to no status shows a neutral badge with the slug,
-  in the outline and on its own view, and is on no board. Every strategy
-  still runs on it; only setting `status` requires a slug that resolves.
-  A project gains the missing status by `CreateStatus` with that slug.
+`CreateProject` creates a copy of each. `CreateWorkItemType` with `copy_of`
+creates a copy of any type the caller can read, the catalog's or another
+project's:
 
-### F.3 Work items
+- The copy takes the source's slug and name, or the first free `<slug>_2`
+  and "<name> 2" when the project has either.
+- Each stage's `hands_over` becomes the project's artifact with the same id,
+  else the one with the same name; when it has neither, a copy of the
+  source's artifact is added to the project.
+- `start_in` is copied only when the project has that horizon; otherwise
+  items of the copy start by hand.
+- Any field given in the request replaces the copied one.
+- A copy is the project's own: changing it never changes the catalog, and a
+  later change to the catalog never changes it.
 
-- **Status.** A work item has one status, held as a slug. It is the
-  column the item shows in on every board that lists it. `CreateWorkItem`
-  and `UpdateWorkItem` (when it sets `status`) refuse a slug that resolves
-  to no status in the project, with `InvalidRequest` naming the slugs
-  that do. Any status follows any other.
-- **Each call sets only the fields it names.** Two clients that change
-  different fields of one item both succeed.
-- **`fields` merges.** Each name given is set to its value; a name given
-  as `null` is removed. Names not given are untouched.
-- **`refs` is replaced whole.** `CreateWorkItem` and
-  `UpdateWorkItem` accept a list of entity identifiers, of this
-  deployment or another, with none repeated, and refuse anything else,
-  a URL included, with `InvalidRequest`. A client that adds or removes
-  one sends the full new list. A reference to an entity the caller cannot
-  read is stored as written; it grants no access.
-- **A reference is a pointer, not an artifact.** It has no type, no
-  review and no comments, and Tracks reads nothing through it. Something
-  that is to be reviewed, or is a URL, is an artifact.
-- **A work item outlives what it refers to.** `WorkItem` declares no
-  `dependent_on`: deleting a referenced entity leaves the identifier in
-  `refs`, shown as unavailable. A reference to another work item
-  is an ordinary one; moving or deleting either item changes nothing on
-  the other.
-- **`description` is replaced whole and carries a precondition.** A call
-  that sets `description` gives `base_version`, and is refused with
-  `Conflict`, carrying the current version, when `base_version` is not the
-  item's `version`. `base_version` is optional otherwise and, when given,
-  is enforced the same way.
-- **A stale edit raises `Conflict`**, never `ConcurrentModificationError`,
-  which the executor retries. When the executor does retry, it reruns the
-  strategy against the reloaded item, where a stale `base_version` fails
-  its check.
-- **Moving.** `MoveWorkItem` moves a work item, with the items and
-  artifacts under it, to another item or to a project. It requires `Write`
-  on the item and `Create` on the new parent, and refuses a move under the
-  item itself or anything inside it. A move
-  to another project changes nothing on the item: its slugs travel with
-  it, and it has the new project's access because it is contained there.
-  A built-in type or status resolves to the same entity in every
-  project, so only a custom type or a custom status is unresolved after a
-  move.
+In the web client, Settings → Add type lists the catalog, the types the
+project lacks first, with a blank type last. Over MCP, the project's place
+names the catalog, and the catalog's place lists each type's id.
 
-### F.4 Boards
+### Horizons and board order
 
-- **A board is a query.** Its cards are the work items of its project
-  whose `type` is one of the board's `types` (any type, when `types` is
-  empty) and whose `status` is one of the board's `statuses`. Nothing
-  records that an item is on a board.
-- **Columns are statuses.** A board shows one column per entry of
-  `statuses`, in that order, headed by the status's name. A work item
-  with a status the board leaves out is not on the board, and an entry
-  that resolves to no status shows no column.
-- **A board's columns are chosen, not derived.** `CreateBoard` without
-  `statuses` stores every status the project has, in listing order.
-  `CreateBoard` and `UpdateBoard` refuse a slug that resolves to no status
-  in the project, with `InvalidRequest`. A status added to the project
-  later is a column on a board once `UpdateBoard` adds it.
-- **Moving a card between columns is `UpdateWorkItem` with `status`.**
-  The card moves on every board that shows it.
-- **Order within a column** is ascending `sibling_position`. For cards
-  under one parent that is their order in the outline, and dropping a card
-  between two of its siblings runs `ReorderChild`. Cards under different
-  parents keep the order they were created or last reordered in.
-- **A work item created from a board** is created in the project, or
-  inside an item the person picks, with the column's status.
+- `SetHorizons` takes the whole list, soonest first. An entry with an `id`
+  the project has keeps or renames that horizon; an entry without one is
+  new and takes an id made from its name. An unknown or repeated `id`, or
+  two names equal ignoring case, is `InvalidRequest`.
+- A horizon left out is removed. When items, open or done, sit in it, the
+  request names `move_items_to`, a horizon that stays; without it the
+  request fails with `Conflict` carrying the horizon and the count. Moved
+  items keep their board order, and their start rules are not evaluated.
+- A type whose `start_in` names a removed horizon has it set to null.
+- **The intake.** `SetHorizons` with `intake` names the horizon new items
+  land in: the id of a horizon that stays, which may be one the same
+  request adds, or null for none. An id that does not stay is
+  `InvalidRequest`. Left out, the intake is unchanged, except that removing
+  its horizon sets it to null. The result returns the intake as it now is.
+- **A horizon carries no behaviour.** No strategy reads a horizon's id,
+  name or position except to check that an item's `horizon`, a `start_in`
+  or the `intake` names one the project has, and to compare an item's
+  `horizon` with that item's own `start_in`. The intake is no exception: it
+  is read once, by `CreateWorkItem`, as the default below. An item in the
+  intake is placed, started, completed and moved back like an item in any
+  horizon, and nothing records that an item was once there.
+- `PlaceWorkItem` takes a `horizon`, an anchor (`before` or `after` another
+  item of the project), or both. With a new horizon and no anchor the item
+  goes last in board order; with an anchor it sits directly above or below
+  it. Board order is one order across the project, and a horizon's column
+  is that order restricted to its items, so an anchor in another horizon is
+  accepted.
+- Placing is free in both directions, for open and done items alike, and
+  never changes `stage`. Its one effect on progress is through the item's
+  own start rule, evaluated after the item is placed.
+- `CreateWorkItem` without `horizon` puts the item in the project's intake,
+  or in its last horizon when the intake is null; in either, last in board
+  order. Its start rule is evaluated there like anywhere: a type whose
+  `start_in` is not the intake leaves its new items waiting, not started.
 
-### F.5 Artifacts and links
+### Types and stages
 
-- **An artifact has one or more links, in order.** One link is the
-  usual case. Several make the artifact a composite: a design with its
-  diagrams, a scope with the research behind it. The order is the order a
-  person reads them in, and Tracks gives it no other meaning.
-- **Links are validated in form only.** `AttachArtifact` and
-  `UpdateArtifact` accept a list of one or more entries, each an entity
-  identifier or an absolute `https` URL, with none repeated, and refuse
-  anything else with `InvalidRequest`. A link to an entity the caller
-  cannot read, or on another deployment, is stored as written: a
-  reference grants no access and an unavailable target is an expected
-  state.
-- **`UpdateArtifact` replaces the list whole.** A client that adds or
-  removes one link sends the full new list.
-- **A review is of the artifact, not of its links.** `UpdateArtifact`
-  sets new `links` as it sets a title, and the artifact's reviews and
-  its review status stay as they are. What the artifact links to is the
-  artifact's to say.
-- **Title.** When `title` is omitted and the first link is an entity the
-  caller can read, the title is that entity's `display_name`. Otherwise
-  `title` is required. A first link on another deployment that cannot be
-  reached now counts as unreadable: the request is refused for want of a
-  title, not retried as an outage.
-- **An artifact attaches to a work item of any type** and to nothing else.
-- **Reading an artifact does not read its links.** Each linked entity's
-  own deployment and policy decide who reads it. A viewer who cannot read
-  one sees the artifact's stored title, type and review status, and the
-  links they can read.
-- **Tracks writes nothing on a linked thing.** The app that owns it
-  finds the artifacts that link to it with `ContainsValue('links', <id>)`
-  or the kernel's reverse lookup.
-- **An artifact outlives its links.** `Artifact` declares no
-  `dependent_on`: deleting a linked entity leaves the artifact, with its
-  reviews, showing that link as unavailable.
+- A stage is `{id, name, kind: work | review, doer: agent | owner,
+  hands_over: an artifact id | null}`. A new stage defaults to a work
+  stage done by the agent that hands over nothing, and takes an id made from
+  its name. A type has at most 20 stages.
+- A review stage is stored with `doer: owner` and `hands_over: null`,
+  whatever the request said. A review before every work stage is
+  `InvalidRequest`: it has nothing to review. Two reviews in a row both
+  review the same work stage.
+- A work stage's `hands_over` names one of the project's artifacts, else
+  `InvalidRequest` naming the ones it has.
+- `UpdateWorkItemType` with `stages` replaces the list. An entry with an
+  `id` the type has keeps that stage with whatever the entry changes; an
+  entry without one is new. Stages are renamed, reordered and re-specified
+  while items are in them.
+- Removing a stage that open items are in fails with `Conflict` carrying
+  the stage and the count. A stage only done items are in is removable.
+- A stage's definition is read live: an item in a stage is submitted,
+  decided and advanced by what its type says at that moment. Only a run's
+  copies (`stage_name`, `kind`, `doer` and the artifact) are fixed when
+  the run begins, and a submit checks what the run asked for.
 
-### F.6 Review
+### Artifacts
 
-The diagram in section 4.4 is an artifact's review status. Each
-`RequestReview` arrow out of `draft` or `approved` creates a review, and each `DecideReview`
-arrow decides one.
+- `SetArtifacts` takes the project's whole list. An entry with an `id`
+  the project has keeps or changes that artifact; one without is new and
+  takes an id made from its name. An unknown or repeated `id`, or two names
+  equal ignoring case, is `InvalidRequest`.
+- Leaving out an artifact that any type's stage hands over is `Conflict`
+  naming the type and the stage. Runs already begun keep their copy.
+- `entity_type` is kept only with form `entity`; null there means any
+  entity the doer can read.
+- Tracks never interprets `text`: a link, a pull request number or a
+  sentence are all accepted. A client shows text that is a web address as a
+  link.
+- `CreateWorkItemType` holds a per-project lock for its slug check; a
+  taken slug, or a create that finds the lock held, fails with `Conflict`.
+- `DeleteWorkItemType` fails with `Conflict` while any item, open or done,
+  has the type.
+- An item's type changes with `UpdateWorkItem` only while its `stage` is
+  null, else `Conflict`. The item keeps its own `start_in`.
 
-- **A review is one request and its decision.** `RequestReview` creates
-  it open, with its `reviewer`, `requested_by` and `requested_at`.
-  `DecideReview` writes its `decision`, `decided_by`, `decided_at` and
-  `note`, once. A decided review never changes.
-- **An artifact's state is its latest review.** Its review status is
-  read from the review `latest_review` names and is stored nowhere else.
-  An artifact with no review is `draft`. Nothing requires review: no
-  strategy in Tracks reads an artifact's reviews to allow or refuse
-  anything else.
-- **At most one review is open.** `RequestReview` on an artifact whose
-  latest review is open creates nothing: it sets that review's
-  `reviewer`, `requested_by` (the caller) and `requested_at` (now). On
-  any other artifact it creates a review inside it, after its earlier
-  reviews, and sets the artifact's `latest_review` to it. `reviewer` is
-  the principal given, or the caller when omitted; a `reviewer` that is
-  not a `User` or a `ServiceAccount` of this deployment is refused with
-  `InvalidRequest`.
-- **`RequestReview` runs one at a time on an artifact.** It takes the
-  artifact's `review` lock (`try_acquire_lock`) for its check and its
-  create; a request that finds the lock held is refused with `Conflict`.
-- **`DecideReview`** runs on an open review; on a decided one it raises
-  `Conflict` carrying the decision already made. With
-  `decision: changes_requested` it requires a non-blank `note`. It sets
-  `decision`, `decided_by` (the caller), `decided_at` (now) and `note`,
-  in one save of the review. It writes nothing on the artifact.
-- **The reviewer decides it.** `DecideAsReviewer` is `DecideReview` for
-  the person a review asks. It needs only `Read`, so a viewer asked to
-  review approves or requests changes, and it refuses, with `Forbidden`,
-  anyone the review does not ask. Everyone else who can edit the project
-  decides with `DecideReview`.
-- **History is the artifact's reviews, in order.** Requesting review
-  after a decision opens a new review and leaves the earlier ones as they
-  are, so an artifact shows every round: who was asked, who decided, what
-  they decided, and the note.
-- **A decision is for the review as the decider saw it.** With
-  `base_version`, `DecideReview` raises `Conflict` when the review's
-  `version` differs, which is the case when its reviewer has been
-  changed. The web client always sends it.
-- **Two decisions on one review do not both apply.** The first save
-  wins; the second run, retried against the reloaded review, finds a
-  decision and raises `Conflict`.
-- **A decision records the principal, not the client.** A decision an
-  agent makes in a conversation is recorded under the person the agent
-  acts as, exactly as that person's own click is. A decision by an agent
-  that signs in on its own is recorded under its service account.
-- **Only the review an artifact names is a request.** `RequestReview`
-  saves the new review first and the artifact, with `latest_review`,
-  last. An open review that its artifact does not name is what a request
-  that failed between the two saves leaves behind: no client lists it,
-  and the next `RequestReview` creates a review of its own.
+### Starting
 
-### F.7 Comments
+An item is **ready** when all of these hold:
 
-- **`AddComment` infers what it creates from its target.** On a work
-  item or an artifact it creates a thread, unresolved, last among the
-  subject's threads. On a thread it creates a reply inside it. On a reply it
-  creates a reply inside that reply's thread: threads are one level deep.
-  A blank `body` is refused with `InvalidRequest`.
-- **Comments are about their subject.** A thread is anchored to
-  nothing: not to a field, a link, a passage or a review. Editing a work
-  item, changing its status or type, moving it, changing an artifact's
-  links, requesting review and deciding change no comment.
-- **A work item's comments are its own.** They are not its artifacts'
-  comments, and not its child items'. A work item's activity shows its
-  own threads only; an artifact's comments show on the artifact. A
-  remark on a passage of a linked document is a comment in the app that
-  owns the document (a Stacks thread), and Tracks shows it there.
-- **`EditComment`** sets `body` only for the comment's author, and
-  `resolved` only on a thread; anything else is refused with
-  `InvalidRequest`. Anyone who can read the artifact resolves or reopens
-  a thread.
-- **Deleting a comment deletes its replies.** A thread's author, or any
-  editor, deletes the thread with everything in it.
-- **A comment records the principal.** An agent in a conversation
-  comments as the person it acts as, exactly as for a decision.
-- **A change request's note is not a comment.** It is part of the review
-  and never changes. Discussion of it is a thread.
+1. it is not done, its `stage` is null, and its type has at least one stage;
+2. its `start_in` is not null and equals its `horizon`;
+3. its `not_before` is null or has passed;
+4. no work item in its `waits_for` is open. A waited-for item that has been
+   deleted does not block.
 
-## Appendix G — Queries
+Starting puts the item in its type's first stage with a new run. The rule is evaluated, and a ready item started, at
+exactly these moments:
 
-Every list a client shows is a typed, access-scoped query. The kernel adds
-the viewer's read predicate; a query never needs its own access clause.
-`me` is the viewer's principal identifier.
+| When | By |
+| --- | --- |
+| The item is created | `CreateWorkItem` |
+| Any field of the item is set | `UpdateWorkItem` |
+| The item is placed | `PlaceWorkItem` |
+| An item it waits for becomes done | `SubmitStage`, `DecideStage` or `CompleteWorkItem` on that item, for every not-started item of the project that lists it in `waits_for` |
+| Its `not_before` passes | The periodic task `start_due`, every 60 seconds, running `StartWorkItem` with `when_ready` as the item's owner |
+| A client asks | `StartWorkItem` with `when_ready: true`: starts a ready item, leaves any other as it is, and does not fail |
+
+- `CreateWorkItem` sets `start_in` to the type's unless the request names
+  it; an explicit null means "started by hand". From then on the rule is
+  the item's: changing the type's `start_in` affects only items created
+  later.
+- `StartWorkItem` without `when_ready` starts by hand, ignoring the
+  horizon, `waits_for` and `not_before`. What an item waits for is there
+  for clarity, never a lock: the web view offers **Start anyway** on an item
+  that waits for open items. It fails with `Conflict` on a done
+  or started item and with `InvalidRequest` on a type with no stages.
+- Starting is one-way. Moving a started item to another horizon, adding an
+  open item to its `waits_for`, or reopening an item it waited for, does
+  not take it out of its stage.
+
+### Stages, reviews and attempts
+
+```
+              start                 submit                     approved
+ not started ───────▶ work stage ──────────▶ review stage ──────────────▶ next stage, or done
+                          ▲                       │
+                          └───────────────────────┘
+                     changes_requested (new run of the work stage, attempt + 1, with the note)
+
+ MoveToStage: from any stage to any stage of the type, by hand.
+```
+
+- **Begin.** Every time an item enters a stage it gets a new run: its
+  attempt is one more than the number of runs that stage already has on the
+  item. The run copies the stage's name, kind and doer, and the
+  artifact's id, name, form and `entity_type`.
+- **Submit.** `SubmitStage` requires the item to be open and in a work
+  stage, else `Conflict` (a review stage is decided, not submitted). When
+  the run asks for an artifact, `content` must not be blank, else
+  `InvalidRequest`; for form `entity` it must be the identifier of
+  something the caller can read, of the run's `entity_type` when it names
+  one. Nothing else is checked. The content, the moment and the caller
+  (`submitted_by`) are written to the run, and the item advances. Anyone
+  with `Write` submits.
+- **Same flow for everyone.** Submitting always advances. Whether the owner
+  or an agent did the work, a review stage that follows still comes, and
+  the owner does it. Nothing reads who the caller was to skip a stage.
+- **Advance.** The item enters its type's next stage. After the last stage
+  it is done, and `stage` and `run` are null.
+- **Decide.** `DecideStage` requires the item to be open and in a review
+  stage, else `Conflict`; then the caller to be the owner, else
+  `Forbidden`. `approved` advances the item. `changes_requested` requires a
+  non-blank `note`, else `InvalidRequest`, and moves the item back to the
+  nearest work stage before the review, beginning a new run there that
+  carries the note. The decision, note, caller and moment are written to
+  the review's run.
+- **Move.** `MoveToStage` puts an open item in any stage of its type, back
+  or forward, with a new run; the run it leaves is kept as it was, with
+  nothing handed over or decided. A done item is `Conflict` (reopen it
+  first), so is the stage it is already in; an unknown stage is
+  `InvalidRequest` naming the stages.
+- **Runs.** A run is created when its stage begins and written once
+  afterwards: by its submit or by its decision. Its `doer` is fixed when it
+  begins, so changing the item's agent or owner affects the next run. An
+  item's runs in order are its history; `WorkItem.run` names the current
+  one.
+
+### Done and reopen
+
+- An item becomes done by advancing past its last stage, or by
+  `CompleteWorkItem` from any point: not started, in any stage,
+  or of a type with no stages. On a done item it changes nothing.
+- `CompleteWorkItem` keeps `stage` and `run`, so the item
+  remembers where it stopped.
+- Becoming done sets `done_at`, then evaluates the start rule of every
+  not-started item of the project that waits for it, counting this item as
+  done. Each that is ready starts in the same request.
+- `ReopenWorkItem` clears `done_at`. An item with a kept `stage` is back in
+  that stage and run; when its type has lost that stage, or when it
+  finished its last stage, it is not started. Reopening does not evaluate
+  the start rule and does not stop items that started because this one was
+  done.
+- A done item keeps its horizon. Clients show done items apart from the
+  horizons' open items.
+
+### Agents on work items
+
+A work item keeps two kinds of things from other apps inside it: its
+conversations with agents (`agents.Conversation`) and what its type gives
+it when it starts (`sandbox.Sandbox`). Inside the item, they take its
+access: whoever reads the item reads them. Reading a conversation does not
+reach its agent; sending in it also needs `Read` on the agent, because a
+turn runs as whoever sends (agents R11).
+
+**The one rule.** Tracks starts an agent, or makes anything, only for the
+item's owner, by their own doing. An agent's turn runs with the access of
+whoever asked, so this keeps one person's action from running an agent with
+another person's access, and needs no rule about who may hand work to whom.
+Someone else moving the owner's item into a stage moves it; the item then
+shows that it waits on the owner to start an agent.
+
+**Default agent.** Each person names their own in `TracksSettings`
+(`SetDefaultAgent`), for every project. No project-level agent exists.
+
+**Handing a stage to the agent.** Each item strategy that puts an item in a
+stage (`CreateWorkItem`, `UpdateWorkItem`, `PlaceWorkItem`, `StartWorkItem`,
+`SubmitStage`, `DecideStage`, `MoveToStage`, and finishing that starts a
+waiting item) then calls `after_entering`, which does this when the caller is
+the item's owner and the item is not done:
+
+1. When the item has just started, for each kind in its type's `attaches`
+   that the item does not have yet, it submits `AttachToItem` for that
+   kind in the background (a sandbox named `<label> sandbox`).
+   A refusal (no `sandbox.creator` role, a provider outage) leaves the item
+   without one; the item page offers to add it by hand.
+2. When the stage is a work stage whose doer is the agent and
+   `continue_automatically` is on (the default): if the item's latest
+   conversation is running, nothing (the agent reads where the item is from
+   its own tools); if the item has a conversation, `StartAgent` writes in
+   the latest one; otherwise `StartAgent` starts a new one with the item's
+   agent, else the owner's default agent; with neither, nothing.
+
+`after_entering` saves the item before it submits anything, so what runs
+next reads the stage it is in; both requests run in the background so a
+slow provider or model never holds up the move. `StartAgent` carries the
+stage it was asked for and does nothing if the item has moved on.
+
+**`StartAgent`** is also the Start and Nudge buttons. Owner only; the item
+must be in a stage. With no conversation in the item, or with `fresh`, it
+creates one in the item with the agents app's `CreateConversation`
+(`parent_id` the item, `context_ids` the item and the item's earlier
+conversations, title `<label> · <stage>`) and sets the item's `agent` when
+it had none. It then sends one message with `SendMessage`, as the caller.
+The message is generic, the same for every type: what the item is, which
+stage it is in and why it is asked (started, moved on, sent back with the
+reviewer's note, moved by hand, or nudged), and to hand the stage over with
+`submit_stage`. The item's place tells the agent what the stage hands over.
+A running latest conversation is `Conflict`.
+
+**Not recorded.** A run does not record which conversation did it: an agent
+working from outside (Claude Code over MCP) has no conversation to name, and
+the flow is the same for it. Who handed over is on the run, as for anyone.
+
+**Is it working?** Derived, never stored, from facts that hold for any
+agent: "working" while any conversation in the item is running, else "idle
+since" its latest conversation's last activity, else when the item itself
+last changed (which an agent working from outside does too). Nothing marks
+an item stuck and nothing recovers it: the owner nudges.
+
+**Switched off.** With `continue_automatically` off, nothing starts by
+itself on the item; Start and Nudge still work. Someone working from Claude
+Code turns it off, or has no default agent, and Tracks never starts another
+agent behind them.
+
+### Item layout
+
+A type says how its items look when open, in `layout`:
+`{tabs: [{kind, name, key?, accepts?}], sections}`. A tab's `kind` is
+`stages`, `overview`, `agent` (its conversations), `artifacts` (what its
+stages handed over), `sandbox`, or `linked`; `name` renames it, '' for the
+kind's own.
+A `linked` tab shows the item's link under `key` and says what it links to
+in `accepts` (an entity type such as `stacks.Document`, or null for
+anything). An item opens on the first tab. `sections` is what the overview
+shows, in order (`description`, `items`, `comments`). The stages are not a
+section: they have their own tab, and a layout without one shows them first
+on the overview.
+`UpdateWorkItemType` refuses a layout without the overview, with a built-in
+tab twice, a linked tab without a key, two tabs on one key, or `key` and
+`accepts` on a tab that is not linked.
+
+An empty layout means the default, derived where it is read (`layoutOf` in
+`model/layout.ts`): the stages when the type has any; the overview; the agent when
+a stage is an agent's; the artifacts when a stage hands something over; and
+the sandbox when the type makes one. Migration 0009 moved saved layouts to
+this shape (`handed` became `artifacts`; a type with stages got a `stages`
+tab first).
+So a type gets a sensible layout from its stages, and saving one is a
+deliberate change.
+
+There is no setting for a tab beside another. Splitting the item is the
+reader's choice on the item itself, kept in their browser per type.
+
+`attaches` says whether the sandbox is made when the item starts; the
+sandbox tab of an item without one offers to make it. `AttachToItem(kind)`
+makes it and is idempotent.
+
+### Links
+
+An item's `links` maps a key to an entity identifier:
+`{design_doc: 'gc://…'}`. The entity stays where it lives: a document in
+its stack, a diagram in its folder, another work item in its project.
+`SetLink(key, entity_id)` sets one key, replacing what it named; null
+removes it. It refuses a key that is not a slug, the item itself, an entity
+the caller cannot read, and a 31st key. The kernel indexes every identifier
+the item holds in `reference_ids`, so what links to an entity can be found
+from the entity.
+
+Links are keyed rather than listed because a type's linked tab names the
+key it shows: a Coding task's Design doc tab reads `design_doc`, and an
+agent reads and sets the same key. A key no tab names is still a link; the
+overview lists every link under Linked, and the item's agent place lists
+them with the tab that shows each.
+
+A link to an entity the reader cannot read, or one deleted since, shows
+that something is linked and offers to change or unlink it. It never shows
+what the entity is.
+
+### Hierarchy and waits-for
+
+- `parent_item` and `waits_for` name work items of the same project, never
+  the item itself, and neither relation contains a cycle: setting one that
+  reaches back to the item is `InvalidRequest`. The check follows the
+  relation through at most 500 items.
+- The hierarchy is independent of both axes: a parent's horizon and
+  progress are set by hand, like any item's.
+- Deleting an item deletes the items under it at every depth
+  (`dependent_on`), with their runs and comments. It does not start the
+  items that waited for it; its identifier stays in their `waits_for` and
+  does not block.
+- What an item blocks is the inverse of `waits_for`.
+
+### Boards
+
+- A project has boards. A board is a name, a `filter` and `show_count`; it
+  holds no items and no order of its own, so every board of a project shows
+  the same horizons and the same board order.
+- A `filter` holds any of: `types` (type slugs), `scope` (a work item: only
+  what is under it, at any depth), `owners` (people, or `me` for whoever is
+  looking), `agents` (identifiers, or `none` for items without one),
+  `labels`, and `states` (`not_started`, `in_progress`, `in_review`,
+  `blocked`). Only parts that narrow are stored. Parts combine with AND,
+  values within a part with OR.
+- The server stores a filter and never evaluates it. Each client applies it
+  to the project's items, which it has loaded, so `me`, `scope` (a walk up
+  `parent_item`) and `blocked` need no server support.
+- `show_count` makes the board's tab show how many open items match.
+- `shown_as` is how the board shows its items: `board`, a lane per horizon,
+  or `list`, one list down the side (what waits on the reader first, then
+  the rest still open, then done) with the item picked open beside it, to
+  work through a queue one item after another; ↑ and ↓ move to the next.
+  On a phone the list fills the screen and the item opens over it. "My
+  reviews" starts as a list. A toggle beside the board's menu switches it,
+  for everyone who sees the board.
+- **Shared.** `CreateBoardView` puts the board inside the project. It is
+  the same for everyone who reads the project, takes the project's access,
+  and has a place in the project's sibling order.
+- **Personal.** `CreateBoardView` with `personal: true` gives the board no
+  parent. The caller owns it, and the kernel's read rule shows it to them
+  alone; they change and delete it as its creator. It has no place in the
+  sibling order: clients list personal boards after the shared ones.
+- Both kinds set `project`, and a client lists a project's boards by it
+  (see Queries): the read rule returns the shared boards and the caller's
+  own. Deleting the project deletes every board that names it
+  (`dependent_on`), whoever owns it.
+- `DeleteWorkItemType` drops the type's slug from the boards of the project
+  it can read as its caller: the shared ones and the caller's own. Other
+  people's personal boards keep the slug, which then matches no item.
+- Filters a person has not saved are view state, kept on their device.
+
+### Concurrent changes
+
+- **Item numbers.** A project's next number is a row of Tracks' own
+  (`ItemCounter`, keyed by the project), not a field of the project, so
+  creating an item never writes the project: two people adding items at
+  once do not conflict on it, and the project is not sent again to
+  everyone watching it. `CreateWorkItem` takes the number in one
+  transaction (`SELECT … FOR UPDATE` on the counter) and records it by the
+  new item's identifier (`ItemNumber`), which every attempt of the request
+  shares, so a retried create keeps its number. A number is never reused;
+  a create refused before it takes one leaves no gap.
+- **Descriptions.** `UpdateWorkItem` with `description` requires
+  `base_version` and fails with `Conflict`, carrying the current version,
+  when the item has changed since. Other fields need no base version; one
+  that is given is enforced.
+- **Progress.** A strategy that moves an item along saves the runs and the
+  other items it touches first and leaves its target for the runner to
+  save last, so the target's version check covers the whole change. Of two
+  submits on one item, the second runs again and is refused by the stage
+  it then finds (a review, or a run that is no longer current).
+- A stale base version and a failed precondition raise `Conflict`, never
+  `ConcurrentModificationError`, which the executor retries.
+
+### Queries
+
+The kernel adds the viewer's read predicate; no query carries an access
+clause. Children list in the kernel's sibling order.
 
 | Surface | `type_ids` | `parent_id` | `granted_to_me` | `where` |
-| ------- | ---------- | ----------- | --------------- | ------- |
+| --- | --- | --- | --- | --- |
 | My projects | `Project` | — | — | `AllOf(Equal('parent_id', None), Equal('owner', me))` |
 | Shared with me | `Project` | — | `true` | — |
-| Projects in a container | `Project` | container | — | — |
-| The built-in set | `BuiltinSet` | — | — | `Equal('key', 'tracks.builtins')` |
-| The built-in types and statuses | `WorkItemType`, `ArtifactType`, `Status` | the built-in set | — | — |
-| A project's custom types and statuses | `WorkItemType`, `ArtifactType`, `Status` | project | — | — |
-| A project's boards | `Board` | project | — | — |
-| A board's cards | `WorkItem` | — | — | `AllOf(ContainsValue('ancestor_ids', project), InValues('type', board.types), InValues('status', board.statuses))` |
-| What a board leaves out | `WorkItem` | — | — | `AllOf(ContainsValue('ancestor_ids', project), InValues('type', board.types), InValues('status', <the project's statuses not in board.statuses>))` |
-| Everything under a work item | `WorkItem` | — | — | `ContainsValue('ancestor_ids', item)` |
-| A project's pipeline | `Artifact` | — | — | `ContainsValue('ancestor_ids', project)` |
-| Needs my review | `Review` | — | — | `AllOf(Equal('reviewer', me), Equal('decision', None))` |
-| Waiting on others | `Review` | — | — | `AnyOf(AllOf(Equal('requested_by', me), Equal('decision', None)), AllOf(Equal('decision', 'changes_requested'), Equal('decided_by', me)))` |
-| Recently decided | `Review` | — | — | `Range('decided_at', gte=<seven days ago>)` |
-| Artifacts that link to a thing | `Artifact` | — | — | `ContainsValue('links', <id or URL>)` |
-| Work items that refer to a thing | `WorkItem` | — | — | `ContainsValue('refs', <id>)` |
-| A subject's threads | `Comment` | work item or artifact | — | — |
-| A subject's open threads | `Comment` | work item or artifact | — | `Equal('resolved', False)` |
-| A thread's replies | `Comment` | thread | — | — |
+| A project's work items | `WorkItem` | project | — | — |
+| A project's types | `WorkItemType` | project | — | — |
+| A project's boards | `BoardView` | — | — | `Equal('project', project)`: the shared ones and the viewer's own |
+| Waiting to be placed | `WorkItem` | project | — | `AllOf(Equal('horizon', intake), Equal('done_at', None))` |
+| An item's lifecycle | `StageRun` | work item | — | — |
+| An item's threads, a thread's replies | `Comment` | work item, thread | — | — |
+| Waiting for my decision, and yours to do | `WorkItem` | — | — | `AllOf(Range('stage', gte='0'), Equal('done_at', None), AnyOf(Equal('owned_by', me), Equal('agent', me)))`, then split by the current run: a review run on an item I own is mine to decide; a work run whose `doer` is me is mine to do |
+| What an item blocks | `WorkItem` | project | — | `ContainsValue('waits_for', item)` |
+| Due to start (`start_due`) | `WorkItem` | — | — | `AllOf(Equal('stage', None), Equal('done_at', None), Range('not_before', lte=now))` |
 
-- A board with empty `types` leaves the `type` clause out.
-- The built-in set is found by its key, since its identifier differs
-  between deployments. A client reads it and what it holds once and uses
-  them for every project; a strategy that checks a slug reads them in its
-  run.
-- A subject's threads are its children of type `Comment`, read in
-  sibling order with `useChildren` and `ctx.children` like its other
-  children.
-- A work item's direct children and artifacts, and a project's outline,
-  are read through the parent in sibling order (`useChildren`,
-  `ctx.children`), not by query.
-- The three inbox queries have no project clause: they span every project
-  the viewer can read, which is what makes the inbox work across
-  projects.
-- A work item's artifacts and an artifact's reviews are read as children.
-  The review status of each artifact a view shows comes from its latest
-  review, and a view loads those for all its artifacts in one
-  `useEntities` over their `latest_review`.
-- "Needs my review" and "Waiting on others" keep, in the client, only
-  the reviews their artifact's `latest_review` names. A change request
-  the requester has answered with a new review is no longer waiting.
-- "Waiting on others" leaves out, in the client, the reviews already
-  under "Needs my review" (a request the viewer made of themselves).
-- "Recently decided" lists the decisions the viewer can read, whoever
-  made them, that their artifact's `latest_review` still names, less
-  those already under "Waiting on others". So an artifact is in one list
-  at most: a decision a later review replaced is the artifact's history,
-  which its page lists under Earlier reviews.
-- The inbox keeps its selection as a review and shows that review's
-  artifact. When a newer review takes the artifact's row, or for the
-  moment it has no row, the artifact stays open beside the list. Closing
-  it then would drop its reviews from the page just as the new one
-  arrives, and it would open again without it.
-- Queries return in identifier order. The inbox reads each section whole
-  and sorts it in the client: "Needs my review" and "Waiting on others"
-  by `requested_at`, oldest first; "Recently decided" by `decided_at`,
-  newest first.
+- Finishing an item finds what waited for it with
+  `AllOf(ContainsValue('waits_for', item), Equal('stage', None), Equal('done_at', None))`,
+  so it reads only the items it may start. Ordering a card reads only the
+  project's open items (`Equal('done_at', None)`): done items show by when
+  they were done, so their places do not count.
+- A client loads all of a project's work items in one query and derives
+  every board's columns, the done rail, subtrees, blocks and tab counts from
+  them.
+  Horizon, type, owner, agent, stage, `done_at`, `parent_item` and
+  `not_before` are indexed columns, so each is also a server-side filter.
+- "Waiting for my decision" and "Yours to do" carry `Equal('done_at', None)`
+  because an item marked done part-way keeps its `stage`. Whether an item
+  waits on a decision is not a column: it is the kind of the stage it is
+  in, read from its current run.
+- A project's boards are listed by `project`, not by parent, because a
+  personal board has no parent. No access clause is needed: the read
+  predicate leaves out other people's personal boards.
+- Who a stage falls to is on its run, not on the item, so "Yours to do"
+  reads each candidate's current run and keeps those whose `doer` is the
+  viewer.
 
-## Appendix H — Routes and views
-
-### H.1 Routes and addresses
+### Routes and addresses
 
 | Address | View name | Subject |
-| ------- | --------- | ------- |
+| --- | --- | --- |
 | `/tracks` | `tracks.home` | — |
-| `/tracks/inbox` | `tracks.inbox` | — |
 | `/e/<backend>/<project>` | `tracks.project` (default for `Project`) | the project |
-| `/e/<backend>/<board>` | `tracks.board` (default for `Board`) | the board |
 | `/e/<backend>/<work item>` | `tracks.work_item` (default for `WorkItem`) | the work item |
-| `/e/<backend>/<artifact>` | `tracks.artifact` (default for `Artifact`) | the artifact |
 
 ```python
 def configure(routes):
-    routes.add('/tracks', 'tracks.home', catalog=Catalog(
-        label='Tracks', icon='/static/tracks/icon.svg',
-        description='Track work in projects and decide on artifacts',
-    ))
-    routes.add('/tracks/inbox', 'tracks.inbox')
+    routes.add('/tracks', 'tracks.home', catalog=Catalog(label='Tracks', description='Plan work for people and agents: …'))
 ```
 
-`/tracks` is the app's catalog entry, so a workspace shows Tracks in its
-dock. The inbox is a route of its own, so a person adds it to a workspace
-as a shortcut and an agent opens it directly.
+`/tracks` is the app's only route. Every other surface has a subject and is
+that entity's address.
 
-### H.2 Web views
+### Web views
 
 | View | Default for | Renders | View state | While loading |
-| ---- | ----------- | ------- | ---------- | ------------- |
-| `tracks.home` | — | My projects and Shared with me; a link to the inbox; create a project | selected section | a list skeleton |
-| `tracks.inbox` | — | On the left, three lists: Needs my review, Waiting on others, Recently decided. On the right, the selected review's artifact, placed as `<EntityView entityId={…} />` | selected review, collapsed lists | a list skeleton beside a card skeleton |
-| `tracks.project` | `Project` | Tabs: Outline (the tree of work items; create, nest, reorder, move), Boards (the project's boards, the selected one placed inline); Settings (types, statuses, sharing) from the project's menu. A click on a work item shows it in a dialog over the page | selected tab, expanded items, selected board | a skeleton of the selected tab |
-| `tracks.board` | `Board` | Columns by status with cards; drag between columns; the board's types and columns | — | column skeletons |
-| `tracks.work_item` | `WorkItem` | Type badge, title, status, the path of its ancestors, description, custom fields, child items, artifacts with their review status, references; Activity: its comment threads with replies and a comment box | — | a card skeleton |
-| `tracks.artifact` | `Artifact` | Artifact type, title and review status; its work item with type badge and top item; its latest review: requester, reviewer and how long it has waited, or the decision and its note; its earlier reviews, newest first; its links, the selected one shown inline; its comment threads, open ones first, with replies; Request review, Approve, and Request changes with a note; comment, reply, resolve | — | a card skeleton over a document skeleton |
+| --- | --- | --- | --- | --- |
+| `tracks.home` | — | My projects and the projects shared with me; create a project | — | A list skeleton |
+| `tracks.project` | `Project` | The project's boards and its settings | The selected board, unsaved filters, the open item, whether the done rail is expanded | Column skeletons |
+| `tracks.work_item` | `WorkItem` | Its project's board with the item open as a full page over it | As `tracks.project` | As `tracks.project` |
 
-Each view is a `defineView` export from the app's `react_frontend`
-module. It lists through `useEntityQuery` with the predicates above and
-`useChildren` for ordered children, suspending on what it needs, and
-writes only through the generated strategy builders. The kernel is the
-only judge of permission: a view offers each action and shows a refused
-strategy's failed result.
+- **A board** is one column per horizon, in the project's order, each
+  holding its open items in board order. Done items are a collapsed rail
+  after the last column. Dragging a card runs `PlaceWorkItem` with the
+  horizon and the neighbour it was dropped beside.
+- **The intake column** holds what is waiting to be placed. Its cards
+  offer one-click moves to each other horizon, each a `PlaceWorkItem` with
+  that horizon.
+- **Tabs and the filter bar.** Boards are tabs: the shared ones in their
+  order, then the viewer's own. The filter bar narrows by scope (a
+  parent's subtree), types, owner, agent, state, label and a text search;
+  saving it runs `CreateBoardView`, for everyone or with `personal` for the
+  viewer alone, or `UpdateBoardView`.
+- **A card** shows the type badge, the label, the owner and the agent, the
+  title, one state line and the parent item's name. The state line is the
+  type's stages as bars (finished, current, to come) and whose move it is:
+  the doer's in a work stage, the owner's in a review stage. A
+  not-started item says what holds it: an item it waits for, its
+  `not_before`, or nothing. On a stage waiting for the reader's decision,
+  the card's button says **Review** and opens the item, rather than
+  approving blind.
+- **An item opens as a full page over the board.** It shows the item's
+  fields, edited in place with
+  `UpdateWorkItem`; whose move it is, first and plainly ("Waiting on you:
+  Fix has nobody on it", "Waiting on you: Review"); what it waits for and
+  what it blocks; its start rule; the lifecycle as a timeline of the type's
+  stages, the current one boxed; Start, Mark done and Reopen; and its
+  threads.
+- **In a work stage** the item shows what the stage hands over and a field
+  for it by form (a line of text, a Markdown editor, a picker of entities of
+  the asked-for type), with a button that says where it goes next ("Hand
+  over for review"). When the work is an agent's, the same form is behind
+  one more click. After a send-back, the reviewer's note and what was
+  handed over last time sit above the field.
+- **In a review stage** the item shows what it is reviewing (the
+  artifact, which work stage handed it over, attempt, by whom) and, to
+  the owner, **Approve** and **Request changes**, each saying where the
+  item goes.
+- **Moving by hand.** Every other stage in the timeline offers "Back to …"
+  or "Skip to …" (`MoveToStage`).
+- **A new card** is scrolled into view and marked for a moment after it is
+  added. A card's menu has Delete, and Delete or Backspace deletes the
+  focused card or the open item, each after a confirmation.
+- **Who is doing what.** Every stage line names its doer in a sentence
+  ("Atlas is doing Fix · hands over a Pull request", "Fix: waiting for an
+  agent (no agent assigned)", "You review the Pull request from Fix"),
+  never a blank.
+- **The item is a set of tabs** (see Item layout). Its head holds the
+  title, a pill that says whose move it is with the move beside it, and the
+  stages in a row; under it are the tabs (keys 1–9), each with an icon of
+  what it shows. From 1080px **Split view** opens a second pane with its own
+  row of the same tabs (the agent's first, if the type has one); opening,
+  in one pane, the tab the other shows swaps them; the divider resizes them
+  and **×** closes the second pane. Which tabs a reader has open is kept in
+  their browser, per type. On a phone one tab shows at a time. While the
+  overview is in sight, the head only says where the item is: the move
+  itself is on the overview's stage card.
+- **Each pane's row of tabs ends with what any tab can do**: **Open in new
+  window** opens the entity the tab shows (the linked entity, the sandbox,
+  the conversation) through the host's `open` (`useHost`): a window of its
+  own in a workspace, a browser tab on a page of its own. A tab shows no
+  such button while it shows no entity (the overview). **Present** puts the
+  pane on the whole screen with the browser's Fullscreen API, as a slide
+  deck is presented: a slim bar names the item, the tabs still switch, and
+  Esc or the button leaves. It is left out where the browser cannot (an
+  iPhone). A workspace window frames apps with `allow="fullscreen"` so this
+  works there too.
+- **Stages**, the first tab when the type has stages: every stage left to
+  right, then Done. Each step says where it stands: the one in progress
+  marked (**Your turn**, **Your review**, **Now**), a finished work stage
+  with its artifact's name, a review with its decision, a stage to come
+  with who will do it. Under the row is the stage picked; at first the one
+  the item is in, as the stage card below. Picking a finished stage opens
+  what it produced at full size under the row (earlier attempts folded
+  under it), a review shows its decision and what it looked at, a stage to
+  come says what it will do; each offers to move the item there. ← and →
+  walk the row.
+- **Overview**: the sections the type's layout lists and the details. When
+  the layout has no stages tab, the stages come first here, as below.
+  - **The stage card**: a band saying whose move it is ("Your turn", "Your
+    review", "Atlas is working", "Atlas is not working", "With Priya", "Not
+    started", "Done"), the stage, and the move: in a work stage, what it
+    produces and the form to hand it over (open for the doer, one click away
+    for anyone else); in a review, the artifact under review at full size
+    and **Approve** and **Request changes**; in the agent's stage, **Open the
+    conversation**, and **Nudge** or **Start** for the owner when nothing is
+    running; before the first stage, when it will start and **Start now**. A
+    send-back's note sits above the form, with what the earlier attempt
+    produced.
+  - **The journey**: every stage in order, each finished work stage with its
+    artifact, each review with its decision, the stage in progress marked
+    Now, and the rest saying who will do them; a menu on each row moves the
+    item there.
+  - **Artifacts** are shown by kind: a written document as a page clipped to
+    a few lines with **Read all**; a link as a link; other text as written;
+    something from another app with its name, **Preview** (its own view,
+    inline) and **Open** (in a window of its own). Under review, everything
+    is open from the start.
+  - Then the sections the type's layout lists (description, the items under
+    it, comments). The details (horizon, owner, agent, labels, waits for,
+    links) sit in a column beside them; with no room for one they fold into
+    a line under the stages.
+- **Agent**: the chosen conversation fills the tab, drawn by the agents
+  app's own view (`EntityView`) with its composer, under one bar: the
+  conversation (a picker when the item has several), whether the agent is
+  working (derived, see Agents on work items), **Nudge on <stage>** to the
+  owner in an agent's stage, **New conversation** (the agents app's
+  `CreateConversation` in the item) and a link to the conversation on its
+  own. Tracks hides that view's own header and sets its text at the
+  item's size with CSS scoped to the tab (`.tracks-conversation`),
+  because the agents app does not yet offer an embedded mode. With no
+  conversation the tab offers **Start <agent> on <stage>** to the owner
+  (choosing an agent when the item has none and the owner has no default)
+  and tells anyone else it waits on the owner. When the stage is the
+  agent's and no conversation is running, the head says the agent is not
+  working and offers the owner **Nudge**.
+- **Artifacts**: what each work stage last handed over (each artifact, as
+  on the stages tab, opened out), newest first, with **Approve** and **Request changes** when it is the
+  reader's review.
+- **Sandbox**: the item's sandbox, drawn by the sandbox app across the
+  whole tab. With none yet, the tab says when one is made and **Add a
+  sandbox now** runs `AttachToItem`.
+- **A linked tab** ("Design doc"): the linked entity drawn by its own app
+  (`EntityView`, with the item as context, so a document opens as a page to
+  read, edit and comment on), under a bar with its name, **Change**, a link
+  to it in its own app, and **Unlink** (with Undo). With nothing linked it
+  offers a finder: the readable entities of the type the tab accepts, the
+  most recently changed first, filtered as you type, or one pasted as an
+  address. It runs `SetLink`.
+- **Project settings** has a section for horizons (rename, reorder, add,
+  remove, asking where a removed horizon's items go; which one is the
+  intake, or none), one for artifacts (name, form, entity type; one in
+  use cannot be removed) and one per type. A type's stages are edited as a
+  pipeline that wraps onto more rows: one block per stage, a review drawn
+  in amber with a tick, a `+` between blocks, and below it the selected
+  stage's kind, doer and artifact, with "Add a review after it". A new
+  type starts with no stages, offering templates on a secondary line ("Or
+  start from a template"). Under **Item layout** the type's tabs are listed
+  in order with **Customize layout**, which opens the layout builder.
+  Deleting a type asks first; a
+  artifact in use says which stages use it. **Your agent** sets the
+  reader's own default agent (`SetDefaultAgent`), for every project.
+- **The layout builder** (from Customize layout, or "Customize the … layout"
+  in an item's menu) covers the board. On the left, the tabs that can be
+  added: the built-in ones (each once) and a linked tab for a document, a
+  stack, a diagram, a work item, a project or anything. In the middle, a
+  picture of an item of the type, with its real stages, whose tab row is the
+  layout: drag a tab to reorder it (the first, marked "opens first", is the
+  one an item opens on), select one to see what it shows. On the right, the
+  selected tab: its name; for a linked tab what it links to and its key
+  (following the name until edited, and warning that items linked under the
+  old key show the tab empty); for the sandbox, whether it is made when the
+  item starts; for the overview, its sections; its position; and Remove.
+  Nothing is saved until **Save**; **Cancel** asks before discarding
+  changes; **Reset to default** goes back to the layout the stages suggest.
+  On a phone the picture is cut short above the selected tab's settings,
+  and tabs are added from **+ Tab** on the picture.
+- **The top bar** holds only the board tabs; the board's own menu (rename,
+  copy, count, delete) sits in the filter bar beneath.
 
-- **An inbox row** is a review. It shows its artifact's type and title,
-  the work item with type badge, the work item's top item, who requested
-  the review or who decided it, and how long ago. The artifact, work item
-  and top item come from the review's `ancestor_ids`, loaded with the
-  list in one `useEntities`.
-- **The three inbox queries are preloaded together**, so the lists
-  appear at once. The detail pane sits in its own `Loading` boundary, so
-  selecting another artifact never brings back the lists' fallback.
-- **The inbox handles `select` and `open` for the lists below it** with a
-  `Host`: selecting a row shows that review's artifact in the pane.
-  Every link that leaves a view (to a work item, a project, a linked
-  entity) is an `OpenLink`, so a workspace opens a window and a page on
-  its own goes there.
-- **Links inline.** `tracks.artifact` lists its links in order, as tabs
-  when there are several, and shows the selected one, the first by
-  default. Which link is selected is view state. A link shows in one of
-  three ways:
-  - an entity of this deployment that the viewer can read is placed with
-    `<EntityView entityId={link} />` inside its own `Loading` boundary. It
-    renders with the default view of its type, so a Stacks document shows
-    its body and its comment threads, drawn and written by Stacks. Tracks
-    imports nothing from the app that owns it;
-  - an entity that is missing, unreadable or on another deployment shows a
-    card with the artifact's stored title, the cause, and an `OpenLink` to
-    the entity's address;
-  - a URL shows a card with the title and the URL, which opens in a new
-    tab.
-- **Review actions.** Request review offers a reviewer, the viewer by
-  default; on an artifact in review it reads Change reviewer. Approve and
-  Request changes run `DecideReview` on the open review with its
-  `version` as `base_version`, and show only while a review is open. On
-  `Conflict` the pane shows the review as it now is, with the decision
-  someone else made.
-- **A work item's Activity.** `tracks.work_item` is laid out as task
-  trackers lay out an issue: a header with type badge, title and path;
-  the description, child items and artifacts in the main column; status,
-  type, custom fields and references in a side panel that stacks above the main
-  column on a narrow frame; and below the main column, Activity.
-  - Activity lists the item's threads oldest first, each comment with the
-    author's avatar and name, how long ago, and the body rendered as
-    Markdown; an edited comment says so. Replies sit indented under their
-    thread, and each thread has a Reply control that opens a box under
-    it.
-  - A resolved thread collapses to one line naming who resolved it, and
-    expands on click.
-  - The comment box is fixed at the end of Activity, so a person reads
-    the conversation and answers below it. It submits with a button or
-    Cmd/Ctrl+Enter, and keeps its draft as view state in the browser
-    (`keep: 'device'`, since every keystroke changes it) while the person
-    is away.
-  - A comment's own controls (edit and delete for its author, delete for
-    an editor, resolve on a thread) sit in a menu on the comment.
-  - References list in order, each as the entity's type and
-    `display_name`, loaded together in one `useEntities` and opened with
-    an `OpenLink`. One that is missing, unreadable or on another
-    deployment shows its identifier and the cause. An editor adds a
-    reference by picking an entity or pasting its identifier, and removes
-    one from its menu.
-  - Activity shows comments only. It does not interleave changes to the
-    item's fields (Appendix L).
-- **Comments** sit below the artifact's reviews: open threads in the
-  order they were written, then resolved ones collapsed. A box at the
-  end starts a thread; each thread has its own reply box. The viewer's
-  own comments offer edit and delete; an editor sees delete on every
-  comment. A comment has no view of its own.
-- **A review has no view of its own.** It shows inside its artifact, and
-  a link to a review opens its artifact.
-- **Editing a work item.** Title, status and custom fields save as the
-  control changes. The description is a draft (`useEditable`) saved with
-  its base version; on `Conflict` the view keeps the unsaved text and
-  shows the newer description beside it.
-- **Types and statuses.** The project's Settings tab lists the built-in
-  types, which it shows and does not edit, then the project's custom work
-  item types and artifact types in sibling order, which it edits. It
-  lists statuses the same way, in listing order. A type or a status has
-  no web view of its own.
-- **Status controls** offer the project's statuses in listing order. A
-  board's settings choose its columns from the same list and order them.
-- **A status a board leaves out is never hidden silently.**
-  - Creating a status in Settings lists the project's boards, each with a
-    control that adds the status as a column, at the end.
-  - A board names, beside its columns, each status of the project it
-    leaves out that has work items of the board's types, with the number
-    of items and a control that adds the column.
-  - Setting a work item, from its own view, to a status that none of the
-    project's boards shows says so beside the status control.
-- **Type badges** are drawn from the built-in types, read once, and the
-  project's custom types, read once per project view: the type's icon and
-  name, tinted with its `color`. In the inbox, which spans projects, a
-  built-in type resolves without reading any project, and a custom type
-  is read from the row's project. A status shows its name in a neutral
-  badge.
-  Everything else inside the frame uses the neutral and status tokens of
-  `APP_STYLING.md`.
+Views list with `useEntityQuery` and the predicates above, write only
+through the generated strategy builders, and take live changes from the
+entity subscription. A `Conflict` on a description keeps the person's text
+beside the current one. Any other refusal is shown where the action was
+taken, in the strategy's words, and the board returns to the server's
+state. Styling follows Block (`docs/APP_STYLING.md`): a type badge takes
+its `TypeColor` tint, and no hue carries state.
 
-### H.3 Agent views and tools
+### Agent views and tools
 
 | Agent view | Default for | Render | Tools |
-| ---------- | ----------- | ------ | ----- |
-| `tracks.home` | — | My projects and the projects shared with me, as places; the number of artifacts needing my review, with the inbox's address | `create_project(name, description?)` |
-| `tracks.inbox` | — | Needs my review, Waiting on others and Recently decided, each row its artifact's place: artifact type, title, review status, work item, requester or decider, and when | — |
-| `tracks.project` | `Project` | Description; work item types, built-in and custom, with slug, level and custom fields; artifact types with slug; statuses with slug; boards as places; the outline two levels deep, each item a place with its type and status; the pipeline as counts by review status | `update_project(…)`, `create_work_item(title, type, …)`, `create_board(name, …)`, `create_work_item_type(slug, name, level, …)`, `create_artifact_type(slug, name, …)`, `create_status(slug, name)` |
-| `tracks.board` | `Board` | One heading per column with its cards as places; the statuses the board leaves out, with the number of work items in each | `update_board(…)`, the type's `delete` |
-| `tracks.work_item` | `WorkItem` | Type, status, the path of its ancestors, description with its version, custom fields, child items and artifacts as places; references in order, each as a place, or one line with the reason when unreadable; open threads with their replies, oldest first, each thread a place; the number of resolved threads | `update_work_item(…)`, `create_work_item(title, type, …)` (a child), `attach_artifact(type, links, title?)`, `comment(body)`, `move(parent_id)`, the type's `delete` |
-| `tracks.artifact` | `Artifact` | Type, title, review status; its reviews, newest first, each with reviewer, requester, decision and note; each link in order, a linked entity as a full placement, a URL as written; open threads with their replies, each thread a place; the number of resolved threads | `request_review(reviewer?)`, `decide_review(decision, note?)` while a review is open, `comment(body)`, `update_artifact(…)`, the type's `delete` |
-| `tracks.type` | `WorkItemType`, `ArtifactType` | Slug, name, look, level, custom fields, whether built-in | `update_work_item_type(…)` or `update_artifact_type(…)`, `delete_type()` |
-| `tracks.status` | `Status` | Slug, name, whether built-in | `update_status(…)`, `delete_status()` |
-| `tracks.thread` | `Comment` | The thread and its replies, with authors and times | `reply(body)`, `update_comment(body?, resolved?)`, `delete` |
+| --- | --- | --- | --- |
+| `tracks.home` | — | What Tracks is; "Waiting for your decision" (items I own in a review stage) and "Yours to do" (items whose current run's doer is me), each with its label, stage, project and identifier; projects as places | `create_project` |
+| `tracks.project` | `Project` | Name, prefix, counts, and which items wait for my decision or are mine to do; the project's artifacts with their ids and forms; which horizon is the intake, and that new items land there; types, each with its slug, its stages as a one-line pipeline and where new items start; the project's boards, listed by `project`, each marked "everyone's" or "yours only", with their filters in words; one section per horizon with its id and its open items in board order (label, title, type, state, owner, agent, parent), the intake's headed as the intake with its items waiting to be placed; done items, most recent first | `create_work_item`, `update_project`, `set_horizons`, `set_artifacts`, `create_work_item_type`, `create_board_view` |
+| `tracks.work_item` | `WorkItem` | Label, title, type, horizon, owner, agent, labels; whose move it is; the start rule; parent and items under it; waits for and blocks; the type's stages, marked done, current or to come; in a work stage what it hands over and how to give it in `content`; in a review stage what is being reviewed; a send-back's note; whether stages go to the agent by themselves; the conversations kept in it (latest last, with status) and what is attached; every run; the description with the version to pass as `base_version`; open threads | By state: `start_work_item` (not started), `submit_stage` (in a work stage), `decide_stage` (in a review stage, to the owner), `move_to_stage` (open, with stages), `start_agent` (in a stage, to the owner), `reopen_work_item` (done), `complete_work_item` (open). Always: `update_work_item`, `place_work_item`, `comment`, `delete` |
+| `tracks.stage_run` | `StageRun` | Stage, kind and attempt, its item, doer, the artifact it asked for, when it was handed over or decided and by whom, the decision, the note and the content as a part | — |
+| `tracks.type` | `WorkItemType` | Slug, name, description, stages with their ids, where new items start; a catalog type says how to copy it | `update_work_item_type`, `delete_work_item_type`; none on a catalog type |
+| `tracks.catalog` | `Catalog` | The built-in types, each with its slug, name, description, pipeline and identifier, and how to add a copy with `copy_of` | — |
+| `tracks.board_view` | `BoardView` | Name, project, whether it is for everyone or the reader only, filter in words, whether its tab counts | `update_board_view`, `delete` |
+| `tracks.thread` | `Comment` | The thread and its replies | `reply`, `update_comment`, `delete` |
 
 ```python
-async def artifact_tools(ctx, artifact):
-    tools = [
-        strategy_tool('RequestReview', name='request_review', bind=artifact.entity_id),
-        strategy_tool('UpdateArtifact', name='update_artifact', bind=artifact.entity_id),
-        strategy_tool('AddComment', name='comment', bind=artifact.entity_id),
-        strategy_tool('DeleteEntity', name='delete', bind=artifact.entity_id),
-    ]
-    review = await open_review(ctx, artifact)  # its latest review, if open
-    if review is not None:
-        tools.append(strategy_tool('DecideReview', name='decide_review',
-                                   bind=review.entity_id))
-    return tools
+async def project_tools(ctx, project):
+    bound = lambda strategy: strategy_tool(strategy, bind=project.entity_id)
+    return [bound('CreateWorkItem'), bound('UpdateProject'), bound('SetHorizons'), bound('SetArtifacts'),
+            bound('CreateWorkItemType'), bound('CreateBoardView')]
+
+@agent_view('tracks.project', default_for=['tracks.Project'], tools=project_tools)
+async def project(ctx, p): ...
 ```
 
-- An agent runs a view tool through the generic `call(at, tool, params)`,
-  naming the place's address in `at`; the server binds the tool's target
-  to that place's entity, so `params` never carry it.
-- Every tool is a strategy bound to an entity: an agent decides with the
-  same strategies the web client runs. `decide_review` is bound to the
-  artifact's open review, and is listed only while there is one: it runs
-  `DecideAsReviewer` for the person the review asks and `DecideReview` for
-  anyone else. `move` is `MoveWorkItem` on a work item and the kernel's
-  `ReparentChild` on an artifact.
-- A tool appears whether or not the caller may run it; the strategy's
-  authorization is the answer, returned as a failed result.
-- The artifact view places each linked entity of this deployment in
-  full, in order (`ctx.place(link, full=True)`), so an agent reads what
-  it is asked to decide on in the same `open`. A linked entity that is
-  unreadable, on another deployment, or too large to place beside the
-  others renders as one line with the reason, and the agent opens that
-  link's address itself.
-- The inbox and a board render every row; when a list passes its limit
-  (`ctx.more`), the render says so and names the `find` that narrows it.
-- An agent reads a project's types and statuses from the project's place
-  before it creates or moves a work item, since `type` and `status` take
-  slugs that resolve in that project. The place lists the built-in ones
-  with the project's own.
+- Every tool is a strategy bound to the place's entity. An agent runs it
+  through the generic `call(at, tool, params)`, naming the place's address
+  in `at`; `params` never carry the target.
+- A work item's place lists the tools that fit its state. The strategy's
+  own checks and authorization remain the answer: a tool that is listed and
+  not permitted returns a failed result.
+- A tool's parameters are its strategy's, so `set_horizons` takes `intake`
+  and `create_board_view` takes `personal`.
+- Every identifier a tool takes is in a render: horizon ids and type slugs
+  on the project's place, stage ids on the type's, item identifiers on
+  every item line.
+- A pipeline renders on one line:
+  `Plan (work, agent, hands over Document) → Plan review (review, owner decides) → Build (work, agent, hands over Pull request) → Code review (review, owner decides)`.
+- Calls run as the person who runs the agent, with that person's grants.
 
-## Appendix I — Invariants
+### Invariants
 
-- Only projects hold grants that people make. A work item, board, custom
-  type, custom status or artifact has exactly the access of its project,
-  plus its owner's. The built-in set holds one grant, `viewer` to `PUBLIC`,
-  declared by the manifest.
-- Every work item, board, custom type, custom status and artifact has
-  exactly one project among its ancestors. Every artifact's parent is a
-  work item.
-- Tracks requires only kernel permissions.
-- Every Tracks entity is created by a Tracks strategy, except the
-  built-in set and the built-in types and statuses, which only `migrate`
-  writes.
-- A deployment has one built-in set, holding one entity for each built-in
-  type and status. No strategy creates, changes, moves or deletes one.
-- Two deployments on the same release of Tracks agree on every field of
-  every built-in type and status.
-- A slug never changes. A custom type is created only with a slug that no
-  built-in type of its kind, and no other type of its kind in its
-  project, has. A custom status is created only with a slug that no
-  built-in status, and no other status in its project, has.
-- A work item's or artifact's `type` is, when written, the slug of a
-  built-in type or of a type in its project. It is unresolved only after
-  a move, and only when its type is custom.
-- A custom type that a work item or artifact in its project uses is not
-  deleted, nor a custom status that a work item in its project has.
-- A work item's `status` is, when written, the slug of a built-in status
-  or of a status in its project. It is unresolved only after a move, and
-  only when its status is custom.
-- A review is created only by `RequestReview`, written only by
-  `RequestReview` and `DecideReview`, and deleted only with its artifact.
-- Every review has a reviewer, a requester and a request time.
-- An artifact has at most one open review. Its `latest_review` is null or
-  names a review inside it, and no review inside it that a request
-  completed was requested later.
-- A decision is written only by `DecideReview`, once, with who decided
-  and when. A decided review never changes.
-- A change request has a non-blank note.
-- A decision applies only to an open review. Of two decisions on one
-  review, exactly one applies.
-- An artifact's review status is read from its latest review and stored
-  nowhere.
-- An artifact has at least one link. Each is an entity identifier or an
-  `https` URL, and none is repeated. Changing an artifact's links changes
-  no review.
-- A description is never overwritten by a replacement made against an
-  older version.
-- No strategy reads an artifact's reviews to allow or refuse a change to
-  anything else.
-- A work item's `refs` hold only entity identifiers, none
-  repeated.
-- Tracks writes nothing on an entity an artifact links to or a work item
-  refers to, and reads one only to default a title or to show it.
-- A thread's parent is a work item or an artifact; a reply's parent is
-  a thread. Every comment has one subject, and moves and is deleted only
-  with it.
-- A comment's body is non-blank and changed only by its author.
-  `resolved` is set on every thread and on no reply.
-- Comments are written only by `AddComment` and `EditComment`, and
-  no other strategy reads or writes them.
+- Only projects hold grants. Everything else has exactly the access of its
+  project, plus its creator's, except a personal board, which has its
+  creator's alone.
+- Tracks requires only kernel permissions, and every allowlist is closed.
+- Every work item, type and shared board is a direct child of a project;
+  every run is a child of a work item. A personal board has no parent.
+- Every board's `project` names its project, which for a shared board is
+  its parent. A board does not outlive its project.
+- A board is read by everyone who reads its project, or by its creator
+  alone.
+- A project has 1 to 12 horizons, with ids unique in the project and names
+  unique ignoring case. A horizon's id never changes.
+- Every work item's `horizon` is one of its project's horizon ids.
+- A project's `intake` is null or one of its horizon ids.
+- `intake` is read only to place an item created without a horizon.
+- No strategy branches on which horizon an item is in, except to compare it
+  with that item's own `start_in`.
+- A type's `slug` is unique in its project and never changes. Every work
+  item's `type` is the slug of a type of its project.
+- `number` is unique in its project and never reused.
+- `run` is null exactly when `stage` is. An open item's
+  `stage` is null or a stage id of its type.
+- `done_at` is set exactly while the item is done.
+- An item enters a stage only by starting, advancing, being sent back or
+  being moved, and each creates exactly one run.
+- A type's review stages each have a work stage before them, and fall to
+  the owner. An open item leaves a review stage only by `DecideStage`,
+  `MoveToStage` or `CompleteWorkItem`.
+- `SubmitStage` always advances: nothing about who did the work skips a
+  stage.
+- A run's `decision`, `decided_by`, `decided_at` and `note` are written
+  only by `DecideStage`, and `decided_by` is the item's owner at that
+  moment.
+- A submitted run that asked for an artifact has non-blank `content`; one
+  of form `entity` names an entity the submitter could read, of the run's
+  `entity_type` when it named one.
+- Every work stage's `hands_over` is null or one of its project's
+  artifact ids.
+- An item never starts by itself while an item in its `waits_for` is open,
+  before its `not_before`, with a null `start_in`, or outside the horizon
+  its `start_in` names.
+- `waits_for` and `parent_item` name work items of the same project, and
+  neither relation contains a cycle.
+- A thread is a comment whose parent is a work item; a reply is a comment
+  whose parent is a thread. Only threads carry `resolved`.
+- A comment's body is changed only by its author. A description is never
+  replaced by text written against an older version.
 - No Tracks entity holds per-principal interface state.
 
-## Appendix J — Worked examples
+### Worked examples
 
-**Tracking work (R1, R2, R4).** Andrew runs `CreateProject` with
-`name: "Tracks"`. The project is top-level and Andrew's. It holds no types of
-its own and offers the eight built-in ones.
-Andrew creates the epic "Review inbox" in the project, the feature "Inbox
-view" inside the epic, and the story "Needs my review list" inside the
-feature. `CreateBoard` with `name: "Delivery"` and
-`types: ["story", "task", "bug"]` makes a board whose Not started column
-shows the story and not the epic. Andrew drags the card to Started; the view
-runs `UpdateWorkItem` with `status: "started"`, and a second board
-with every type shows the same card in the same column.
+**A personal project, shared (R1).** Andrew runs `CreateProject` with
+`name: "Billing"` and no target. The project is top-level and his, with
+prefix `BILL`. He grants Carl `editor` on it. Carl finds it under "Shared
+with me" and creates items in it; Carl's `DeleteEntity` on the project is
+refused.
 
-**A shared project (R10).** Andrew runs `CreateGrant` on the project with
-Carl as `editor`. Carl sees it under Shared with me, creates a bug inside
-the feature, and reads every artifact in the project. Dana, a `viewer`,
-opens the board and the pipeline; Dana's `UpdateWorkItem` is refused and the
-view shows the failed result.
+**Renaming and removing horizons (R2).** Andrew runs `SetHorizons` with
+`[{id: intake, name: "Triage"}, {id: now, name: "This week"}, {id: next, name: "Next"}, {name: "Someday"}]`.
+Coding tasks still start in the renamed horizon, because their `start_in` is
+the id `now`, and new items still land in Triage, because the project's
+intake is the id `intake`. Later is left out and holds two items, so the
+request fails with `Conflict` naming the count; he repeats it with
+`move_items_to: someday`.
 
-**A custom type (R3).** An agent working for Carl opens the project and
-calls `create_work_item_type` with `slug: "spike"`, `name: "Spike"`,
-`level: 3` and `custom_fields: [{"name": "timebox", "label": "Timebox"}]`.
-It then calls `create_work_item` at the feature with `type: "spike"` and
-`fields: {"timebox": "2 days"}`. The spike shows on the Delivery board
-once Carl adds `spike` to its `types`, and on the board with every type at
-once. A later `DeleteType` on `spike` is refused with `Conflict`: one work
-item uses it.
+**The intake (R2, R3).** Carl creates BILL-1, a bug, and BILL-2, a code
+task, without naming a horizon. Both land in Intake, in that order, and
+BILL-2 has not started: its `start_in` is `now`. Andrew places BILL-2 in
+Now, where it starts, and BILL-1 in Later. Later the team stops triaging:
+`SetHorizons` with the same horizons and `intake: null` returns
+`intake: null`, and the next item created without a horizon lands last in
+Later. Had they instead left Intake out of the list, the intake would have
+been cleared the same way.
 
-**A custom status (R4).** Carl runs `CreateStatus` on the project with
-`slug: "in_qa"` and `name: "In QA"`. Status controls list it after the
-four built-in statuses. The Delivery board does not change until Carl
-runs `UpdateBoard` with
-`statuses: ["not_started", "started", "in_qa", "blocked", "completed"]`;
-it then shows an In QA column, and Andrew drags the story into it. A
-`CreateStatus` with `slug: "blocked"` is refused with `Conflict`: a
-built-in status has it. A later `DeleteStatus` on `in_qa` is refused with
-`Conflict`: one work item has it.
+**Placing (R3).** BILL-1, BILL-2 and BILL-3 sit in Intake in that order.
+`PlaceWorkItem` on BILL-3 with `before: BILL-1` makes the order 3, 1, 2;
+on BILL-1 with `horizon: now` it puts BILL-1 last in Now.
 
-**Attach and review (R5, R6, R7).** Carl's agent writes a technical design
-in Stacks, opens the story, and calls `attach_artifact` with
-`type: "tdd"` and `links` holding the document's identifier; the title
-defaults to the document's. It calls `request_review` with Andrew as `reviewer`,
-which creates the artifact's first review. The review appears under Needs
-my review in Andrew's inbox, with the artifact, the story, its top item
-"Review inbox", Carl as requester and the time waiting. Andrew selects
-it; the pane places the Stacks document with its comment threads. Andrew
-comments in Stacks, then clicks Request changes with the note "Cover the
-conflict case". The review holds Andrew's decision, so the artifact is
-`draft`. The review leaves Needs my review, and shows under Waiting on
-others for Andrew and under Recently decided for everyone else on the project.
-The agent revises the document and calls `request_review` again. A
-second review opens, the first leaves Andrew's Waiting on others, and
-Andrew approves the second. The artifact is `approved` and lists both
-reviews: changes requested with the note, then approved.
+**A type with one stage (R4).** A team that wants "someone picked it up"
+on plain tasks runs `UpdateWorkItemType` on Task with
+`stages: [{name: "Doing", doer: "owner"}]`. Any task is then started by
+hand, or marked done without starting.
 
-**Discussing an artifact (R12).** Dana, a viewer, opens the TDD artifact
-and starts a thread: "Does this cover the inbox on mobile?". Carl's agent
-opens the artifact, sees the open thread, and calls `reply` on its place
-with "Not in v0; listed under Open items." Carl resolves the thread. A
-week later Carl adds the diagrams document to the artifact's `links`;
-the thread stays where it was, resolved. Dana deletes a comment with a
-typo that Dana wrote; Dana's attempt to edit Carl's reply is refused with
-`InvalidRequest`.
+**A code task, by an agent (R5, R6, R7, R12).** Andrew creates BILL-4
+"Prorate upgrades", type `code`, with his coding agent in `agent`. It lands
+in Intake, not started. He drags it to Now: `PlaceWorkItem` returns
+`started: true`, and the item is in Plan with run 1 falling to the agent.
+The agent, connected over MCP as Andrew, opens the item's place and calls
+`submit_stage` with the plan in `content`. The item moves to Plan review,
+and its card shows **Review** to Andrew, which opens the item on the plan.
+He requests changes with the note "Credit downgrades too": the item is back
+in Plan, attempt 2, with the note on its run. The agent submits again,
+Andrew approves, and the item is in Build. The agent submits
+"PR #42 on acme/billing", the item is in Code review, Andrew approves, and
+BILL-4 is done with six runs: Plan 1, Plan review 1, Plan 2, Plan review 2,
+Build 1, Code review 1.
 
-**Talking on a work item (R12).** Andrew opens the story "Needs my
-review list" and writes in its Activity "Should the list group by
-project?". Carl's agent opens the story's place, sees the open thread,
-and calls `reply` on the thread's place with "Not in v0; sorted by
-waiting time." Andrew resolves the thread; it collapses to "Resolved by
-Andrew". Carl later moves the story under another feature; its thread
-moves with it, and Activity is unchanged.
+**The same flow, done by the owner (R6).** BILL-5 is a bug with no agent,
+so Fix falls to Andrew. He fixes it himself and hands over
+"fixed on fix/rounding; PR to follow". The item still moves to Review,
+which is Andrew's too: he approves, and it is done. Carl, an editor, could
+have handed Fix over for him, but `DecideStage` from Carl is `Forbidden`.
 
-**References on a work item (R2).** Carl opens the bug "Inbox shows
-decided reviews", and from its side panel adds the Stacks document that
-reports it and the story it breaks. The view runs `UpdateWorkItem` with
-`refs` holding both identifiers. The story's own view is
-unchanged, and "Work items that refer to a thing" on the document finds
-the bug. When the document is deleted, the bug shows that reference as
-unavailable.
+**Going back by hand (R4).** Andrew approved BILL-9's plan too soon. In
+Build he picks "Back to Plan" (`MoveToStage`); Plan begins again as attempt
+2, and Build's open run stays in the history with nothing handed over.
 
-**A composite artifact (R5).** The design gains a document of sequence
-diagrams. Carl's agent calls `update_artifact` on the TDD artifact with
-`links` holding the design and then the diagrams. The artifact view
-shows two tabs, the design first. The artifact is still `approved`, with
-both reviews: its links are its own to change.
+**An artifact of the project's own (R6).** The team adds "Write-up", form
+`entity`, type `stacks.Document`, with `SetArtifacts`, and an Experiment
+type whose Write-up stage hands it over. The agent hands over a Stacks
+document's identifier; the review shows the document's title as a link.
 
-**An agent decides (R6, R7).** A pull request artifact
-(`type: "pr"`, `links: ["https://…/pull/42"]`) is in review with Carl as
-reviewer. An agent working for Carl opens it and calls `decide_review`
-with `decision: "approved"`. The review is decided, `decided_by` Carl,
-and the artifact is `approved`: the agent acts as Carl, and nothing on
-the review tells its decision from Carl's. Andrew sees it under Recently
-decided, although the request never reached Andrew's own list.
+**Waiting and held back (R5, R8).** BILL-7 is a code task in Now that
+waits for BILL-6. Andrew marks BILL-6 done with `CompleteWorkItem`; in the
+same request BILL-7 enters Plan. BILL-8 is created in Now with `not_before`
+set to Monday 09:00; within a minute after that moment `start_due` starts
+it, as Andrew.
 
-**Two decisions (R11).** Andrew and Carl both have the artifact open,
-its review at version 1. Carl approves. Andrew clicks Request changes;
-`DecideReview` with `base_version: 1` raises `Conflict`, and Andrew's pane
-shows the review approved by Carl, with the note still in the box.
+**Done part-way, then reopened (R8).** BILL-9 is in Build when Andrew
+marks it done. He reopens it a day later and it is in Build again, in the
+same run.
 
-**A stale description (R11).** Andrew and the agent both read the story
-at version 4. The agent saves a new description; the story is version 5.
-Andrew saves a version with `base_version: 4` and is refused with the current
-version. Andrew's view keeps the unsaved text, shows the agent's beside it, and
-Andrew saves the merged text against version 5.
+**Hierarchy (R9).** BILL-10 "Invoices" is an epic; BILL-11 and BILL-12
+have it as `parent_item`. Setting BILL-10's `parent_item` to BILL-12 is
+refused. Deleting BILL-10 deletes all three.
 
-**Moving to another project (R9).** Carl moves the spike to the project
-"Research" with `MoveWorkItem`, naming an epic there as the parent. Carl
-holds `Write` in Tracks and `Create` in Research. The spike, its children
-and its artifacts are now readable by Research's people and no longer by
-Tracks'. Research has no `spike` type, so the item shows a neutral badge
-reading `spike` until someone runs `CreateWorkItemType` there with that
-slug. Its artifacts keep their reviews. A child of the spike with
-the status `in_qa` shows that slug in Research's outline and is on no
-board there, until someone sets a status Research has or adds `in_qa` to
-Research.
+**A shared board (R10).** Andrew saves the filter "bugs I own" as "My
+bugs": `CreateBoardView` with `filter: {types: [bug], owners: [me]}`. The
+board is inside Billing; Carl opens the same tab and sees the bugs Carl
+owns.
 
-**A release changes the built-in types (R3).** A release of Tracks gives
-`bug` a new icon and declares a sixth work item type, `spike`, at level 3.
-`migrate` on that deploy saves the `bug` type once and creates
-`tracks.work_item_type.spike` in the built-in set; it touches no project.
-Every project shows the new icon. Research now resolves the moved item to
-the built-in `spike`, and its neutral badge is gone. The Tracks project
-keeps its own `spike`, with its timebox field, and does not list the
-built-in one. An administrator who runs `UpdateWorkItemType` on the
-built-in `epic` is refused with `InvalidRequest`.
+**A personal board (R10).** Carl, an editor, saves "Urgent" for himself:
+`CreateBoardView` on Billing with `personal: true` and
+`filter: {labels: [urgent]}`. The board has no parent, names Billing in
+`project` and is Carl's. Listing `tracks.BoardView` where
+`project == Billing` returns four boards to Carl and three to Andrew, who
+administers the project and still cannot read, change or delete Carl's.
+Dana, a viewer, is refused a board of either kind. When Andrew deletes
+Billing, Carl's board is deleted with it.
 
-**The pipeline (R8).** An agent opens the project's place. The story
-shows its scope document approved, its design document in review, and two
-PRs in draft.
+**Comments and a stale description (R11).** Dana, a viewer of Billing,
+comments on BILL-4 and later resolves her thread. Andrew and Carl open
+BILL-4 at version 7 and Carl saves a description first; Andrew's
+`UpdateWorkItem` with `base_version: 7` fails with `Conflict` carrying
+version 8, and his editor keeps his text beside Carl's.
 
-**CLI.**
+**CLI (R12).**
 
 ```bash
 graphcore api execute-strategy --await-response \
-  --strategy-name CreateProject --param-json '{"name":"Tracks"}'
-graphcore api execute-strategy --await-response \
-  --strategy-name RequestReview --target-entity-id <artifact id> \
-  --param-json '{"reviewer":"<andrew's id>"}'
-graphcore api execute-strategy --await-response \
-  --strategy-name DecideReview --target-entity-id <review id> \
-  --param-json '{"decision":"changes_requested","note":"Cover the conflict case"}'
-graphcore api list-entities --type-ids tracks.Review \
-  --where-json '{"all_of":[{"equal":{"field":"reviewer","value":"<my id>"}},{"equal":{"field":"decision","value":null}}]}'
+  --strategy-name CreateProject --param-json '{"name":"Billing"}'
+graphcore api execute-strategy --await-response --target-entity-id <project id> \
+  --strategy-name CreateWorkItem --param-json '{"title":"Prorate upgrades","type":"code","horizon":"now"}'
+graphcore api list-entities --type-ids tracks.WorkItem \
+  --where-json '{"equal":{"field":"stage","value":"code_review"}}'
 ```
 
-## Appendix K — Trade-offs
+### Trade-offs
 
-- **Deleting a work item deletes what is under it.** The hierarchy is
-  containment, so an epic's features, stories and artifacts go with it. In
-  exchange the kernel provides nesting, order, moves, and "everything
-  under this item" as one indexed query, and Tracks keeps no parent field
-  to hold consistent. A person who wants to keep the children moves them
-  first.
-- **Anyone who can edit can approve.** Deciding requires `Write`, so a
-  requester can approve their own request and an agent acting as an editor
-  can approve anything in the project. In exchange every container's
-  ordinary roles reach into its projects, and the scope's rule holds: no
-  restriction on who approves. The inbox's Recently decided list is the
-  check on it.
-- **A decision does not say whether an agent made it.** An agent in a
-  conversation acts as a person, and its decision is recorded as that
-  person's. Only an agent that signs in as a service account shows as
-  itself, in `decided_by`. In exchange the record holds nothing a caller
-  reports about itself.
-- **Review status is read, not stored.** An artifact's status comes from
-  its latest review, so every view that shows a status loads the latest
-  reviews beside the artifacts, and no query filters artifacts by status.
-  In exchange a decision is one save of one review, and a status never
-  disagrees with the review it comes from.
-- **One reviewer at a time.** An artifact has one open review with one
-  reviewer. Asking a second person is changing the reviewer, or waiting
-  for the decision and requesting again.
-- **Reviews are never deleted on their own.** An artifact reviewed many
-  times carries every review for as long as it exists.
-- **An approval does not pin what was approved.** A linked document can
-  change after it is approved, and so can the links themselves, and the
-  artifact stays `approved`. A review records who decided about the
-  artifact, not which content or which links they saw.
-- **Comments are not anchored.** A Tracks comment is about its work item
-  or artifact, never a field or a passage of what an artifact links to;
-  a remark on a passage is made in the app that owns the document. A
-  PR's discussion stays on the code host. In exchange a comment survives
-  any change to the links or the item, and an artifact made of URLs
-  still has a place to discuss it.
-- **Any reader comments.** As in Stacks, a viewer who cannot edit can
-  still discuss.
-- **References are untyped.** A work item's references say nothing about
-  why they are there: blocks, duplicates, relates to. In exchange any app
-  can be referred to without Tracks knowing it, and a typed relationship
-  can be added as a field beside it when something needs one.
-- **References are entity identifiers only.** A URL that needs to sit on
-  a work item is an artifact.
-- **A composite is reviewed as one.** An artifact with several links has
-  one review status. Links that need separate decisions are separate
-  artifacts.
-- **A reviewer who cannot read the project never sees the request.**
-  `RequestReview` checks that the reviewer is a principal, not that they
-  can read the artifact. The request shows under the requester's Waiting
-  on others either way.
-- **A viewer asked to review decides that review, and nothing else.**
-  `DecideAsReviewer` needs only `Read` and runs only for the review's
-  reviewer, so naming someone reviewer is how an editor lets a viewer
-  decide. There is no separate reviewing role to grant or manage.
-- **Reading an artifact is not reading its links.** A person on the
-  project sees that a design exists and whether it is approved without
-  being able to open it, when the document is not shared with them.
-- **Types are named by slug, not by reference.** A custom type's items
-  are unresolved after a move to a project without it, and two projects'
-  `spike` types are unrelated. In exchange built-in types mean the same in
-  every project, and a move rewrites nothing.
-- **Built-in types and statuses are declared once for the deployment.**
-  A project cannot change, hide or reorder one, and a release that
-  changes one changes it for every project at once. In exchange no
-  project holds a copy for a release to find and rewrite, changing one is
-  a deploy with no data migration, and an item of a built-in type or
-  status means the same after a move.
-- **A project's types and statuses are two reads.** The built-in ones
-  come from the built-in set and the custom ones from the project. The
-  first read is the same for every project and is made once.
-- **Everyone can read the built-in types and statuses.** The built-in
-  set's grant is to `PUBLIC`, so the names, icons and levels
-  Tracks ships are readable without signing in. They hold nothing a
-  project wrote.
-- **A project's own type or status hides a built-in one added later with
-  its slug.** That project keeps its own definition until it deletes it,
-  which it can do only when no item uses it.
-- **A status is checked on write, not by the schema.** No strategy's
-  request schema lists the valid statuses, so a client or an agent reads
-  them from the project before it sets one. In exchange a project names
-  its own workflow.
-- **A new status is on no board until a board adds it.** A board's
-  columns are a stored, ordered list. An item set to a status that no
-  board lists shows in the outline only. In exchange a board's column
-  order is a person's choice and never shifts when a project adds a
-  status; the web views say which statuses a board leaves out and offer
-  to add them (H.2).
-- **An item with an unresolved status is on no board.** After a move it
-  shows in the new project's outline with its slug until someone sets a
-  status that project has.
-- **No status means "finished".** A status is a name, so nothing in
-  Tracks tells completed work from open work across projects with
-  different statuses: no progress counts and no hiding of finished work.
-  A meaning per status is added when something needs it.
-- **Custom fields are unchecked and unfilterable.** They are one JSON
-  object: no query filters on a custom field, and nothing enforces a
-  type's definitions.
-- **No rank across parents.** Cards order within a column by sibling
-  position, which is a person's chosen order only among items under one
-  parent.
-- **Boards and the inbox read whole lists and sort in the client.**
-  Queries return in identifier order, so a board reads all its cards and
-  the inbox all of each section. Completed items stay on a board until its
-  `statuses` leave `completed` out.
-- **Closed allowlists.** Another app's strategies do not run on Tracks
-  entities, and nothing but work items and artifacts sits under a work
-  item. Another app relates its own entities to a work item by reference.
-- **A link on another deployment is not shown inline.** It opens in a
-  window of its own.
+- **Flat containment.** Every item is a child of its project, so the
+  kernel's order is the board's and placing is one kernel operation. In
+  exchange there is no containment-based subtree query: a scope filter
+  walks `parent_item` on the client.
+- **Clients load the whole board.** Filters, counts, blocks and subtrees
+  are computed by each client from all of a project's items; the server
+  never evaluates a board's filter. A project with many thousands of items
+  pays for it on every open.
+- **Stage runs instead of a current-stage field.** Every attempt is an
+  entity, which costs a write per stage entered. In exchange the history
+  is data, and a stage done by a named agent, an approver other than the
+  owner, or a rejection that returns to an earlier stage each add a field,
+  not a model.
+- **No status.** A plain task is open, then done; "someone picked it up"
+  needs a type with one stage. In exchange no field overlaps with horizon,
+  and each axis of the board has one meaning.
+- **Types belong to the project.** A deployment has no shared set of
+  types. In exchange a project renames, restages or deletes any type
+  without affecting another.
+- **Stages are read live.** Editing a type's stages changes the path of
+  items already in them. Runs keep what was true when they began.
+- **Reviews are stages, not a phase.** The flow reads the same whoever did
+  the work, and sending back is moving to an earlier stage. In exchange a
+  type that wants no review after its owner's own work has to leave the
+  review out for everyone, or skip it by hand.
+- **The owner's agent decides as the owner.** An agent acts as the person
+  who runs it, so the server cannot tell the owner's agent from the owner: a
+  decision made through the owner's own agent session counts as the
+  owner's.
+- **Artifacts are trusted text.** A pull request is whatever the doer
+  writes. In exchange any team's convention fits, and Tracks needs no code
+  host.
+- **Anyone who can write an item moves it along.** Submitting, starting,
+  completing, reopening and moving between stages need `Write`, not a role
+  on the item. Only the decision in a review belongs to one person.
+- **The start rule is evaluated at fixed moments.** It is not a standing
+  condition the server watches. In exchange every start happens inside the
+  request that caused it, and only `not_before` needs a clock.
+- **The intake is a default, not a state.** Nothing records that an item
+  was triaged: an item moved back into the intake reads like a new one, and
+  an item created straight into another horizon never passed through it. In
+  exchange the intake is one field, removable without touching any item,
+  and no horizon carries behaviour.
+- **A personal board needs `Create` on the project.** `CreateBoardView`
+  targets the project for both kinds, so a viewer cannot save a board even
+  for themselves; filters a person has not saved stay in their browser. In
+  exchange one strategy and one rule cover both kinds, and a board always
+  names a project its creator could reach.
+- **Nobody else reads a personal board.** Not the project's administrators,
+  and not a strategy running as someone else: deleting a type leaves its
+  slug in other people's personal boards, where it matches nothing. A
+  personal board is removed only by its creator or with its project.
+- **Kernel permissions only.** There is no viewer who cannot comment, and
+  no editor who cannot change the project's horizons and types. In
+  exchange every container's ordinary roles reach into its projects.
 
-## Appendix L — Open items
+- **Only the owner's own actions start agents.** Moving someone else's item
+  into a stage never starts an agent or makes a sandbox, even when the mover
+  could; the item waits on its owner's Start. In exchange no agent ever
+  runs with the access of someone who did not ask for it, and there is one
+  rule instead of a table of who may hand work to whom.
+- **Horizons, stages and artifacts are lists, not entities.** Each is a
+  handful of short entries, ordered, edited together, with rules that span
+  the list (a review follows a work stage). In exchange the kernel checks no
+  reference to an entry: Tracks' strategies check that items name a horizon
+  the project has and that an artifact no stage uses is the only kind
+  removed. A work item type is an entity because it is edited on its own,
+  has a lifecycle (items must be moved off it) and is addressed by agents.
 
-- **Explicit board membership.** A board is a filter by type and status.
-  Whether a person also places single items on a board by hand, and
-  scopes a board to one epic, is undecided.
-- **Reviewers outside the project.** Asking someone to decide on one
-  artifact without sharing the project needs artifacts, or work items, to
-  be shareable. Deciding without `Write` exists (`DecideAsReviewer`);
-  reading without the project does not. This is the collaborator and
-  client case.
-- **Which version was approved.** Recording the linked entity's version
-  with a decision, and showing "changed since approval", needs the
-  version of a linked entity on any deployment.
-- **Inline links on another deployment.** Placing a remote entity inline
-  needs the kernel's remote gateway to read entities, which it does not.
-- **Moving an item under its own descendant.** `MoveWorkItem` refuses it.
-  The kernel's own `ReparentChild` does not, and an editor can call it
-  directly; whether it should refuse is the kernel's rule to state.
-- **Telling a reviewer.** A request appears in the inbox and nowhere
-  else. Whether a reviewer is notified, and how an agent named reviewer
-  is woken, is undecided.
-- **Field history in Activity.** Task trackers interleave "Carl moved
-  this to Started" with comments. Showing that needs a record of a
-  work item's changes, by whom and when, which Tracks does not keep; the
-  kernel's strategy requests hold it but are not read for this.
-- **Mentions and notifications.** Whether a comment can mention a person,
-  and whether a comment on an item tells anyone, belongs with Telling a
-  reviewer.
-- **Archiving.** Whether completed work items leave boards and the outline
-  after a time, and where they go.
-- **A pull request's own state.** A PR artifact is a URL. Whether Tracks
-  reads the code host for merged or closed, and through which connection,
-  is undecided.
+### Open items
+
+- **Coding agent credentials in a sandbox.** A sandbox made when an item
+  starts is its owner's, made with the secrets the owner stored at the
+  provider; a coding session in it runs with them. Whether someone else
+  working the item (after the owner changes, or a collaborator) uses the
+  owner's credentials, their own, or a project's is undecided.
+- **Loading only open items.** The board still loads every item of a
+  project, done ones included: progress bars, the done count and subtrees
+  count done items. Loading done items on demand needs those counts from
+  the server first.
+- **Start instructions.** The message that asks an agent to do a stage is
+  generic and the same for every type; making it a type's or a stage's
+  setting is the next step.
+- **Making what a linked tab links.** A linked tab links something that
+  exists. Making a new one from the tab (a design doc in a chosen stack)
+  needs the tab to name where it goes, and is the next step.
+- **Which entity types to offer.** The kernel offers no list of types worth
+  linking, so the builder names six; an app declaring its own would replace
+  the list.
+- **Existing types and `attaches`.** Migration `0007` gives every existing
+  type `attaches: []`; only new projects' Coding task, Bug and Research attach a sandbox; an older project gets them by adding the type from the catalog.
+- **Who reviews.** The owner does every review. A review naming another
+  reviewer (a person, an agent, "anyone on the project") is the next
+  extension the model is shaped for, and is undecided.
+- **Who sees a new board by default.** A new board from the web defaults to
+  "Only me" (personal); whether it should default to everyone on the
+  project is undecided.
+- **Screens outside the app.** The README's Tracks screenshots still show
+  the earlier model; `mobile.spec.ts` checks the new board, item and
+  settings, and there is no other browser spec for Tracks yet.
+- **What "something from another app" can be.** The settings offer Stacks
+  documents, stacks and diagrams by name, because the kernel has no list of
+  entity types to offer; an agent may name any type.
+- **Old runs after the review change.** Migration `0006_convert_stages`
+  rewrites each stage that needed approval as a work stage followed by a
+  review. Items already in such a stage stay in the work stage; runs from
+  before keep no `content` (`document` and `url` were dropped).
+- **Discussion before a plan.** Whether it is a stage or the item's
+  comments.
+- **Personal boards of someone who can no longer read the project.**
+  Nothing removes them when a grant is withdrawn. Whether they should go,
+  and whether a type's deletion should reach every personal board, is
+  undecided.
+- **Boards made before `project` existed.** Migration
+  `0004_intake_and_personal_boards` adds the column and fills nothing in: a
+  board created under `0003` has a null `project` and is not found by the
+  boards query until it is set. Projects made before it have a null
+  `intake`, so their new items keep landing in the last horizon.
+- **A parent's horizon.** It is set by hand. Whether it derives from the
+  items under it is undecided.
+- **Approving a pull request.** Whether approving a pull-request stage
+  merges it, and whether a merge is detected from the code host.
+- **Stage extensions.** The model is shaped for, and does not define: a
+  stage assigned to a named agent, automated stages, and versioned
+  pipelines, where an item keeps the stages its type had when it started.
+- **Start rules as automations.** Whether the start rule stays its own
+  mechanism or becomes one case of general "when X happens, do Y" rules.
+- **Data from the earlier model.** Migration `0002_drop_old_model`
+  deletes the earlier built-in types, artifacts, reviews, statuses and
+  boards. Projects and work items made before it are not carried over to
+  horizons and stages; whether they are converted or removed is undecided.
+- **A cross-project inbox on the web.** "Waiting for my decision" across
+  projects is on the agent's home place only.
+- **Start rules after a change that is not the item's.** `SetHorizons`
+  moving items, `ReopenWorkItem`, deleting a waited-for item, and giving a
+  type stages or a `start_in` do not evaluate start rules. Whether each
+  does is undecided.
+- **An item's `start_in` when its horizon is removed or its type changes.**
+  `SetHorizons` clears a type's `start_in` and leaves each item's, which
+  then names no horizon until a new horizon takes the same id. An item
+  that changes type keeps its `start_in`. Whether either follows is
+  undecided.
+- **A done item's kept stage.** An item marked done part-way keeps its
+  `stage` so that reopening resumes. Its type cannot change while it is
+  done, and every query for work in progress carries `done_at`.
+- **An owner without access.** `owned_by` is any person of the deployment
+  the caller can see. Whether it is limited to people who can write the
+  item, the only ones able to decide, is undecided.

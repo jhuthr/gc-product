@@ -74,6 +74,14 @@ Routes give a view an address; agent views render places for agents over
 MCP. Both live in the app (`routes.py`, and the
 `backend/<app>_agent_frontend/` package beside the Django app): `graphcore docs distro/agent-views`.
 
+## Web views
+
+Every web view works on a phone from its first version: build it mobile
+first at a 390px-wide phone and a 768px tablet, following *Phones and
+tablets* in `graphcore docs distro/frontend`. Before opening a pull request
+that changes a view, screenshot every changed view at 390×844 and 768×1024
+with Playwright and put the screenshots in the pull request.
+
 ## Tests
 
 **An app is complete only when it has both unit tests and spec tests.**

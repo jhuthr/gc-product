@@ -165,6 +165,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
       ref={iframe}
       src={frame.src}
       title={win.title || win.path}
+      // An app in a window may put one of its parts on the whole screen (Tracks presents a tab).
+      allow="fullscreen"
       className="h-full w-full border-0 bg-surface"
     />
   );

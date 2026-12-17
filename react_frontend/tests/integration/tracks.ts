@@ -1,11 +1,10 @@
+// What Tracks' browser tests share: signing in, running strategies, and making a project to look at.
 import { expect, type Browser, type Page } from '@playwright/test';
 import { api, principalId, runStrategy } from './workspace';
 
 const PASSWORD = process.env.INTEGRATION_PASSWORD ?? 'testpass123';
 
 export const OWNER = process.env.INTEGRATION_EMAIL ?? 'integration@example.com';
-export const REVIEWER = 'tracks-reviewer@example.com';
-export const VIEWER = 'tracks-viewer@example.com';
 
 /** Signs in to Tracks as `email` of the local realm, registering the person on a first run, and opens `/tracks`. */
 export async function openTracks(page: Page, email: string = OWNER): Promise<void> {
@@ -58,8 +57,6 @@ export async function versionOf(page: Page, entityId: string, type = 'tracks.Wor
 
 export const pathOf = (entityId: string): string => entityId.replace('gc://', '/e/');
 
-export interface Seeded { project: string; items: Record<string, string> }
-
 /** A project of the signed-in person's, deleted when it is their turn again. */
 export async function project(page: Page, name: string): Promise<string> {
   const me = await principalId(page);
@@ -68,29 +65,7 @@ export async function project(page: Page, name: string): Promise<string> {
   return (await does(page, 'CreateProject', null, { name })).project_id;
 }
 
-/** A work item under `parent`: a project or another item. */
-export async function workItem(page: Page, parent: string, title: string, type = 'task', more: object = {}): Promise<string> {
-  return (await does(page, 'CreateWorkItem', parent, { title, type, ...more })).work_item_id;
-}
-
-/** Shares an entity with `other` in a role. */
-export async function share(page: Page, entity: string, other: Page, role: 'viewer' | 'editor'): Promise<string> {
-  const subject = await principalId(other);
-  await does(page, 'CreateGrant', entity, { subject_id: subject, role_name: role });
-  return subject;
-}
-
-export const row = (page: Page, title: string) => page.getByRole('treeitem', { name: title }).first();
-export const dialog = (page: Page, title: string | RegExp) => page.getByRole('dialog', { name: title });
-/** A choice in an open picker or menu. */
-export const option = (page: Page, name: string) => page.getByRole('option', { name, exact: true });
-export const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
-
-/** A project's settings, reached from its menu; they are a page of the project and not one of its tabs. */
-export async function openSettings(page: Page) {
-  await page.getByRole('button', { name: 'More for this project' }).click();
-  await menuItem(page, 'Settings').click();
-  const settings = page.getByRole('region', { name: 'settings' });
-  await expect(settings).toBeVisible();
-  return settings;
+/** A work item in `project`; `more` names any other CreateWorkItem field (horizon, parent_item, agent…). */
+export async function workItem(page: Page, project: string, title: string, type = 'task', more: object = {}): Promise<string> {
+  return (await does(page, 'CreateWorkItem', project, { title, type, ...more })).work_item_id;
 }

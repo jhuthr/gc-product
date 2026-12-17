@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Viewport } from '@xyflow/react';
-import * as kernel from '@graphcore/react-kernel';
 import {
   EntityView,
   UserMenu,
   defineView,
   entityPath,
   equal,
+  useAgentMirror,
+  useAgentMirrorAddress,
   useAuth,
   useEntity,
   useEntityQuery,
@@ -24,15 +25,6 @@ import { WorkspaceStrategies } from './generated/strategies';
 import { ShellProvider, WORKSPACE, errorText, useRun, type WindowEntity, type WorkspaceEntity } from './shared';
 import { TokenSource } from './tokens';
 import { WindowFrame } from './WindowFrame';
-
-interface MirrorControl { setEnabled: (enabled: boolean) => void }
-type MirrorHooks = { useAgentMirror?: () => MirrorControl; useAgentMirrorAddress?: (address: string | null) => void };
-// TODO: import `useAgentMirror` and `useAgentMirrorAddress` directly once gc is on the graphcore
-// release that exports them. Until then, on a kernel without them, the workspace's own page offers
-// no mirror, as its windows don't.
-const offMirror: MirrorControl = { setEnabled: () => {} };
-const useAgentMirror = (kernel as unknown as MirrorHooks).useAgentMirror ?? (() => offMirror);
-const useAgentMirrorAddress = (kernel as unknown as MirrorHooks).useAgentMirrorAddress ?? (() => {});
 
 /**
  * The workspace's own page follows the same switch as its windows: while it shows, the app's mirror

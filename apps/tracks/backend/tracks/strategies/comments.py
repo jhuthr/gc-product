@@ -1,4 +1,4 @@
-"""Comments on work items and artifacts (TRACKS_TDD.md, F.7)."""
+"""Comments on work items (TRACKS_TDD.md, Comments)."""
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -6,16 +6,16 @@ from graphcore.public.entities import Entity
 from graphcore.public.errors import InvalidRequest
 from graphcore.public.strategies import register_strategy
 
-from tracks.entities import Artifact, Comment, WorkItem
-from tracks.strategies._common import Targeted
+from tracks.entities import Comment, WorkItem
+from tracks.strategies._common import TracksStrategy
 from tracks.strategies._schema import TEXT, params, some_of
 
 BODY = {**TEXT, "minLength": 1, "maxLength": 100_000, "description": "Markdown"}
-SUBJECTS = (WorkItem, Artifact)
+SUBJECTS = (WorkItem,)
 
 
 async def thread_of(session, comment: Comment) -> Optional[Comment]:
-    """The thread `comment` belongs to: itself when its parent is a work item or an artifact."""
+    """The thread `comment` belongs to: itself when its parent is a work item."""
     parent = await session.get(comment.parent_id)
     if isinstance(parent, SUBJECTS):
         return comment
@@ -29,10 +29,9 @@ def _body(given: dict) -> str:
 
 
 @register_strategy(Entity)
-class AddComment(Targeted):
+class AddComment(TracksStrategy):
     strategy_description = (
-        "Comments on a work item or an artifact, starting a thread, or replies to a comment, adding to "
-        "that comment's thread."
+        "Comments on a work item, starting a thread, or replies to a comment, adding to that comment's thread."
     )
     param_schema = params({"body": BODY}, required=('body',))
 
@@ -50,14 +49,14 @@ class AddComment(Targeted):
                 raise InvalidRequest(f"{target.entity_id} is not in a thread")
             comment.set_parent(thread.entity_id)
         else:
-            raise InvalidRequest("Comments go on a work item, an artifact or another comment")
+            raise InvalidRequest("Comments go on a work item or another comment")
         comment = await self.save_entity(comment)
         self.strategy_request.ret_val['comment_id'] = comment.entity_id
         return self.strategy_request, self.entity
 
 
 @register_strategy(Comment)
-class EditComment(Targeted):
+class EditComment(TracksStrategy):
     strategy_description = "Edits your own comment's text, or resolves or reopens a thread"
     param_schema = some_of({"body": BODY, "resolved": {"type": "boolean"}})
 

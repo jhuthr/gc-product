@@ -53,3 +53,34 @@
 /* A linked entity shown inside an artifact takes the pane's width. */
 .tracks-embed { min-width: 0; max-width: 100%; }
 .tracks-embed div { min-width: 0; max-width: 100%; }
+
+/* Small, quick motion on the board; none when the reader asks for less. */
+@keyframes tracks-pop { from { opacity: 0; transform: translateY(-3px) scale(0.985); } }
+@keyframes tracks-fade { from { opacity: 0; } }
+@keyframes tracks-slide { from { opacity: 0; transform: translateX(16px); } }
+@keyframes tracks-pulse { 50% { opacity: 0.35; } }
+@keyframes tracks-shimmer { 50% { opacity: 0.45; } }
+.tracks-pop { animation: tracks-pop 120ms cubic-bezier(0.2, 0, 0, 1); transform-origin: top; }
+.tracks-fade { animation: tracks-fade 140ms ease-out; }
+@keyframes tracks-flash { from { box-shadow: 0 0 0 2px var(--color-accent); } to { box-shadow: 0 0 0 2px transparent; } }
+.tracks-flash { animation: tracks-flash 1600ms ease-out; }
+.tracks-slide { animation: tracks-slide 180ms cubic-bezier(0.2, 0, 0, 1); }
+.tracks-pulse { animation: tracks-pulse 1.8s ease-in-out infinite; }
+.tracks-shimmer { background: color-mix(in srgb, var(--color-fg) 7%, transparent); animation: tracks-shimmer 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tracks-pop, .tracks-fade, .tracks-slide, .tracks-pulse, .tracks-shimmer { animation: none; }
+}
+/* A text box as tall as what is in it; two lines where the browser cannot size it. */
+.tracks-autosize { field-sizing: content; min-height: 2.1rem; }
+@supports not (field-sizing: content) { .tracks-autosize { min-height: 3.6rem; } }
+
+/* "Waiting on you": the warn colour pulled toward the foreground so it reads at 4.5:1 on its own tint. */
+.tracks-move-mine { color: color-mix(in srgb, var(--color-warn) 70%, var(--color-fg)); }
+
+/* A conversation drawn inside an item by the agents app. The item's panel already names the conversation and
+   links to it, so the view's own header is put away; and beside the item's text it is set at the item's size
+   (a text box stays at 16px on a phone, so the page does not zoom). */
+.tracks-conversation header:has([data-testid='conversation-status']) { display: none; }
+.tracks-conversation { --text-base: 0.875rem; --text-base--line-height: 1.6; }
+.tracks-conversation :is(.leading-7, .leading-6) { --tw-leading: 1.6; line-height: 1.6; }
+@media (max-width: 767.98px) { .tracks-conversation :is(textarea, input) { font-size: 1rem; } }

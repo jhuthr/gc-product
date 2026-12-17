@@ -1,6 +1,13 @@
 # Tracks — Product Scope v0 (DRAFT)
 Status: brainstorm, started 2026-11-21 (Andrew + Carl). Not approved.
 
+> **Superseded in part by `docs/TRACKS_TDD.md`, which is Tracks' design.** This note is kept as the record of the first brainstorm. The problem (sections 2 and 3) stands; the model below does not. What Tracks has instead:
+> - **Two axes, not status columns.** A work item's *horizon* says when the project means to do it (Now, Next, Later; the project's own list). Its *stage* says how far along it is. There are no statuses and no status boards; a project has one board with saved views.
+> - **Stages, not artifacts and reviews.** A work item type has an ordered list of stages. A stage says who does it (the item's agent or its owner), what it produces (nothing, a document, a pull request) and whether the owner approves it. A plan is still a reviewed document, written and approved inside the item's lifecycle, and every attempt is kept. There are no artifacts, artifact types, reviewers or links to Stacks documents.
+> - **Approval does gate.** A stage that needs approval, done by someone other than the item's owner, waits for the owner. Only the owner decides.
+> - **Types belong to each project**, created with it (epic, feature, task, bug, code task) and freely changed. There is no built-in set, and no custom fields.
+> - **Work items stay in their project**, and the cross-project review inbox is on the agent's home place only.
+
 One line: classic task tracking (epics, features, stories, bugs on boards), plus artifacts with approvals on top. It's where the developer makes decisions, not where code gets written.
 
 ## 1. Domain language

@@ -2,21 +2,25 @@
 // Do not edit by hand — rerun prepare to pick up backend schema changes.
 
 export const TracksStrategies = {
-  attachArtifact(
+  createBoardView(
     targetEntityId: string | null,
     params: {
-      type: string;
-      links: any[];
-      title?: string;
+      name: string;
+      filter?: Record<string, any>;
+      show_count?: boolean;
+      shown_as?: 'board' | 'list';
+      personal?: boolean;
     },
   ) {
     return {
-      strategy_name: 'AttachArtifact',
+      strategy_name: 'CreateBoardView',
       target_entity_id: targetEntityId,
       param_config: {
-        type: params.type,
-        links: params.links,
-        title: params.title,
+        name: params.name,
+        filter: params.filter,
+        show_count: params.show_count,
+        shown_as: params.shown_as,
+        personal: params.personal,
       },
     };
   },
@@ -36,11 +40,45 @@ export const TracksStrategies = {
     };
   },
 
+  createWorkItemType(
+    targetEntityId: string | null,
+    params: {
+      copy_of?: string;
+      slug?: string;
+      name?: string;
+      description?: string;
+      icon?: string;
+      color?: 'none' | 'ember' | 'saffron' | 'moss' | 'lagoon' | 'harbor' | 'cobalt';
+      stages?: any[];
+      start_in?: any;
+      attaches?: any[];
+      layout?: Record<string, any>;
+    },
+  ) {
+    return {
+      strategy_name: 'CreateWorkItemType',
+      target_entity_id: targetEntityId,
+      param_config: {
+        copy_of: params.copy_of,
+        slug: params.slug,
+        name: params.name,
+        description: params.description,
+        icon: params.icon,
+        color: params.color,
+        stages: params.stages,
+        start_in: params.start_in,
+        attaches: params.attaches,
+        layout: params.layout,
+      },
+    };
+  },
+
   createProject(
     targetEntityId: string | null,
     params: {
       name: string;
       description?: string;
+      prefix?: string;
     },
   ) {
     return {
@@ -49,76 +87,8 @@ export const TracksStrategies = {
       param_config: {
         name: params.name,
         description: params.description,
+        prefix: params.prefix,
       },
-    };
-  },
-
-  createWorkItemType(
-    targetEntityId: string | null,
-    params: {
-      slug: string;
-      name: string;
-      level: number;
-      icon?: string;
-      color?: 'none' | 'ember' | 'saffron' | 'moss' | 'lagoon' | 'harbor' | 'cobalt';
-      custom_fields?: any[];
-    },
-  ) {
-    return {
-      strategy_name: 'CreateWorkItemType',
-      target_entity_id: targetEntityId,
-      param_config: {
-        slug: params.slug,
-        name: params.name,
-        level: params.level,
-        icon: params.icon,
-        color: params.color,
-        custom_fields: params.custom_fields,
-      },
-    };
-  },
-
-  createArtifactType(
-    targetEntityId: string | null,
-    params: {
-      slug: string;
-      name: string;
-      icon?: string;
-    },
-  ) {
-    return {
-      strategy_name: 'CreateArtifactType',
-      target_entity_id: targetEntityId,
-      param_config: {
-        slug: params.slug,
-        name: params.name,
-        icon: params.icon,
-      },
-    };
-  },
-
-  createStatus(
-    targetEntityId: string | null,
-    params: {
-      slug: string;
-      name: string;
-    },
-  ) {
-    return {
-      strategy_name: 'CreateStatus',
-      target_entity_id: targetEntityId,
-      param_config: {
-        slug: params.slug,
-        name: params.name,
-      },
-    };
-  },
-
-  deleteType(targetEntityId: string | null) {
-    return {
-      strategy_name: 'DeleteType',
-      target_entity_id: targetEntityId,
-      param_config: {},
     };
   },
 
@@ -128,10 +98,15 @@ export const TracksStrategies = {
       title: string;
       type: string;
       description?: string;
-      status?: string;
-      assignee?: any;
-      fields?: Record<string, any>;
-      refs?: any[];
+      owned_by?: string;
+      agent?: any;
+      labels?: any[];
+      waits_for?: any[];
+      parent_item?: any;
+      start_in?: any;
+      not_before?: any;
+      continue_automatically?: boolean;
+      horizon?: string;
     },
   ) {
     return {
@@ -141,29 +116,30 @@ export const TracksStrategies = {
         title: params.title,
         type: params.type,
         description: params.description,
-        status: params.status,
-        assignee: params.assignee,
-        fields: params.fields,
-        refs: params.refs,
+        owned_by: params.owned_by,
+        agent: params.agent,
+        labels: params.labels,
+        waits_for: params.waits_for,
+        parent_item: params.parent_item,
+        start_in: params.start_in,
+        not_before: params.not_before,
+        continue_automatically: params.continue_automatically,
+        horizon: params.horizon,
       },
     };
   },
 
-  createBoard(
+  setDefaultAgent(
     targetEntityId: string | null,
     params: {
-      name: string;
-      types?: any[];
-      statuses?: any[];
+      agent: any;
     },
   ) {
     return {
-      strategy_name: 'CreateBoard',
+      strategy_name: 'SetDefaultAgent',
       target_entity_id: targetEntityId,
       param_config: {
-        name: params.name,
-        types: params.types,
-        statuses: params.statuses,
+        agent: params.agent,
       },
     };
   },
@@ -185,153 +161,117 @@ export const TracksStrategies = {
     };
   },
 
-  updateArtifact(
+  startAgent(
     targetEntityId: string | null,
     params: {
-      title?: string;
-      type?: string;
-      links?: any[];
+      agent?: any;
+      fresh?: boolean;
+      why?: 'start' | 'next' | 'back' | 'moved' | 'nudge';
+      note?: string;
+      stage?: string;
     },
   ) {
     return {
-      strategy_name: 'UpdateArtifact',
+      strategy_name: 'StartAgent',
       target_entity_id: targetEntityId,
       param_config: {
-        title: params.title,
-        type: params.type,
-        links: params.links,
+        agent: params.agent,
+        fresh: params.fresh,
+        why: params.why,
+        note: params.note,
+        stage: params.stage,
       },
     };
   },
 
-  requestReview(
+  attachToItem(
     targetEntityId: string | null,
     params: {
-      reviewer?: string;
+      kind: 'sandbox';
     },
   ) {
     return {
-      strategy_name: 'RequestReview',
+      strategy_name: 'AttachToItem',
       target_entity_id: targetEntityId,
       param_config: {
-        reviewer: params.reviewer,
+        kind: params.kind,
       },
     };
   },
 
-  decideReview(
+  startWorkItem(
+    targetEntityId: string | null,
+    params: {
+      when_ready?: boolean;
+    },
+  ) {
+    return {
+      strategy_name: 'StartWorkItem',
+      target_entity_id: targetEntityId,
+      param_config: {
+        when_ready: params.when_ready,
+      },
+    };
+  },
+
+  submitStage(
+    targetEntityId: string | null,
+    params: {
+      content?: string;
+    },
+  ) {
+    return {
+      strategy_name: 'SubmitStage',
+      target_entity_id: targetEntityId,
+      param_config: {
+        content: params.content,
+      },
+    };
+  },
+
+  decideStage(
     targetEntityId: string | null,
     params: {
       decision: 'approved' | 'changes_requested';
       note?: string;
-      base_version?: number;
     },
   ) {
     return {
-      strategy_name: 'DecideReview',
+      strategy_name: 'DecideStage',
       target_entity_id: targetEntityId,
       param_config: {
         decision: params.decision,
         note: params.note,
-        base_version: params.base_version,
       },
     };
   },
 
-  decideAsReviewer(
+  moveToStage(
     targetEntityId: string | null,
     params: {
-      decision: 'approved' | 'changes_requested';
-      note?: string;
-      base_version?: number;
+      stage: string;
     },
   ) {
     return {
-      strategy_name: 'DecideAsReviewer',
+      strategy_name: 'MoveToStage',
       target_entity_id: targetEntityId,
       param_config: {
-        decision: params.decision,
-        note: params.note,
-        base_version: params.base_version,
+        stage: params.stage,
       },
     };
   },
 
-  updateProject(
-    targetEntityId: string | null,
-    params: {
-      name?: string;
-      description?: string;
-    },
-  ) {
+  completeWorkItem(targetEntityId: string | null) {
     return {
-      strategy_name: 'UpdateProject',
+      strategy_name: 'CompleteWorkItem',
       target_entity_id: targetEntityId,
-      param_config: {
-        name: params.name,
-        description: params.description,
-      },
+      param_config: {},
     };
   },
 
-  updateWorkItemType(
-    targetEntityId: string | null,
-    params: {
-      name?: string;
-      level?: number;
-      icon?: string;
-      color?: 'none' | 'ember' | 'saffron' | 'moss' | 'lagoon' | 'harbor' | 'cobalt';
-      custom_fields?: any[];
-    },
-  ) {
+  reopenWorkItem(targetEntityId: string | null) {
     return {
-      strategy_name: 'UpdateWorkItemType',
-      target_entity_id: targetEntityId,
-      param_config: {
-        name: params.name,
-        level: params.level,
-        icon: params.icon,
-        color: params.color,
-        custom_fields: params.custom_fields,
-      },
-    };
-  },
-
-  updateArtifactType(
-    targetEntityId: string | null,
-    params: {
-      name?: string;
-      icon?: string;
-    },
-  ) {
-    return {
-      strategy_name: 'UpdateArtifactType',
-      target_entity_id: targetEntityId,
-      param_config: {
-        name: params.name,
-        icon: params.icon,
-      },
-    };
-  },
-
-  updateStatus(
-    targetEntityId: string | null,
-    params: {
-      name?: string;
-    },
-  ) {
-    return {
-      strategy_name: 'UpdateStatus',
-      target_entity_id: targetEntityId,
-      param_config: {
-        name: params.name,
-      },
-    };
-  },
-
-  deleteStatus(targetEntityId: string | null) {
-    return {
-      strategy_name: 'DeleteStatus',
+      strategy_name: 'ReopenWorkItem',
       target_entity_id: targetEntityId,
       param_config: {},
     };
@@ -342,11 +282,15 @@ export const TracksStrategies = {
     params: {
       title?: string;
       type?: string;
-      status?: string;
-      assignee?: any;
-      fields?: Record<string, any>;
-      refs?: any[];
       description?: string;
+      owned_by?: string;
+      agent?: any;
+      labels?: any[];
+      waits_for?: any[];
+      parent_item?: any;
+      start_in?: any;
+      not_before?: any;
+      continue_automatically?: boolean;
       base_version?: number;
     },
   ) {
@@ -356,46 +300,163 @@ export const TracksStrategies = {
       param_config: {
         title: params.title,
         type: params.type,
-        status: params.status,
-        assignee: params.assignee,
-        fields: params.fields,
-        refs: params.refs,
         description: params.description,
+        owned_by: params.owned_by,
+        agent: params.agent,
+        labels: params.labels,
+        waits_for: params.waits_for,
+        parent_item: params.parent_item,
+        start_in: params.start_in,
+        not_before: params.not_before,
+        continue_automatically: params.continue_automatically,
         base_version: params.base_version,
       },
     };
   },
 
-  moveWorkItem(
+  placeWorkItem(
     targetEntityId: string | null,
     params: {
-      parent_id: string;
+      horizon?: string;
+      before?: string;
+      after?: string;
     },
   ) {
     return {
-      strategy_name: 'MoveWorkItem',
+      strategy_name: 'PlaceWorkItem',
       target_entity_id: targetEntityId,
       param_config: {
-        parent_id: params.parent_id,
+        horizon: params.horizon,
+        before: params.before,
+        after: params.after,
       },
     };
   },
 
-  updateBoard(
+  setLink(
     targetEntityId: string | null,
     params: {
-      name?: string;
-      types?: any[];
-      statuses?: any[];
+      key: string;
+      entity_id: any;
     },
   ) {
     return {
-      strategy_name: 'UpdateBoard',
+      strategy_name: 'SetLink',
+      target_entity_id: targetEntityId,
+      param_config: {
+        key: params.key,
+        entity_id: params.entity_id,
+      },
+    };
+  },
+
+  updateBoardView(
+    targetEntityId: string | null,
+    params: {
+      name?: string;
+      filter?: Record<string, any>;
+      show_count?: boolean;
+      shown_as?: 'board' | 'list';
+    },
+  ) {
+    return {
+      strategy_name: 'UpdateBoardView',
       target_entity_id: targetEntityId,
       param_config: {
         name: params.name,
-        types: params.types,
-        statuses: params.statuses,
+        filter: params.filter,
+        show_count: params.show_count,
+        shown_as: params.shown_as,
+      },
+    };
+  },
+
+  updateWorkItemType(
+    targetEntityId: string | null,
+    params: {
+      name?: string;
+      description?: string;
+      icon?: string;
+      color?: 'none' | 'ember' | 'saffron' | 'moss' | 'lagoon' | 'harbor' | 'cobalt';
+      stages?: any[];
+      start_in?: any;
+      attaches?: any[];
+      layout?: Record<string, any>;
+    },
+  ) {
+    return {
+      strategy_name: 'UpdateWorkItemType',
+      target_entity_id: targetEntityId,
+      param_config: {
+        name: params.name,
+        description: params.description,
+        icon: params.icon,
+        color: params.color,
+        stages: params.stages,
+        start_in: params.start_in,
+        attaches: params.attaches,
+        layout: params.layout,
+      },
+    };
+  },
+
+  deleteWorkItemType(targetEntityId: string | null) {
+    return {
+      strategy_name: 'DeleteWorkItemType',
+      target_entity_id: targetEntityId,
+      param_config: {},
+    };
+  },
+
+  updateProject(
+    targetEntityId: string | null,
+    params: {
+      name?: string;
+      description?: string;
+      prefix?: string;
+    },
+  ) {
+    return {
+      strategy_name: 'UpdateProject',
+      target_entity_id: targetEntityId,
+      param_config: {
+        name: params.name,
+        description: params.description,
+        prefix: params.prefix,
+      },
+    };
+  },
+
+  setHorizons(
+    targetEntityId: string | null,
+    params: {
+      horizons: any[];
+      move_items_to?: string;
+      intake?: any;
+    },
+  ) {
+    return {
+      strategy_name: 'SetHorizons',
+      target_entity_id: targetEntityId,
+      param_config: {
+        horizons: params.horizons,
+        move_items_to: params.move_items_to,
+        intake: params.intake,
+      },
+    };
+  },
+
+  setArtifacts(
+    targetEntityId: string | null,
+    params: {
+      artifacts: any[];
+    },
+  ) {
+    return {
+      strategy_name: 'SetArtifacts',
+      target_entity_id: targetEntityId,
+      param_config: {
+        artifacts: params.artifacts,
       },
     };
   },

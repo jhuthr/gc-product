@@ -4,6 +4,5 @@ from graphcore.public.routes import Catalog
 def configure(routes):
     routes.add('/tracks', 'tracks.home', catalog=Catalog(
         label='Tracks',
-        description='Track work in projects and decide on artifacts',
+        description='Plan work for people and agents: what is now, next and later, and how far along it is',
     ))
-    routes.add('/tracks/inbox', 'tracks.inbox')
