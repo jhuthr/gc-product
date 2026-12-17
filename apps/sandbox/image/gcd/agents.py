@@ -1560,10 +1560,11 @@ class Hub:
 
 
 WINDOW_MESSAGES = frozenset({"open", "close", "new", "send", "stop", "answer", "mode", "folders", "set",
-                             "options", "image"})
+                             "options", "image", "activity"})
 # A person doing something. Opening, closing, the mode, a setting and connecting are not: a window that only
-# watches or is set up stamps nothing.
-STAMPING = frozenset({"new", "send", "stop", "answer"})
+# watches or is set up stamps nothing. `activity` is a person typing a message not sent yet: the window sends it
+# only on input, only while it is visible, at most every 30 s, and it does nothing else.
+STAMPING = frozenset({"new", "send", "stop", "answer", "activity"})
 
 
 def _reason(exc: BaseException) -> str:

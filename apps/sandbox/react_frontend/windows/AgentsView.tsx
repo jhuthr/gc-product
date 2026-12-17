@@ -64,6 +64,29 @@ interface Attached extends Image { id: string; url: string; name: string }
 interface Draft { text: string; images: Attached[] }
 const BLANK: Draft = { text: '', images: [] };
 
+/**
+ * A message being written is kept in this browser too, per sandbox and session (`new` for a new session's box), so a
+ * reload, or the sandbox stopping, does not lose it. Its text only: images are too big to keep there.
+ */
+const DRAFTS = 'gc.sandbox.agents.draft';
+const draftKey = (sandboxId: string, session: string | null): string => `${DRAFTS}:${sandboxId}:${session ?? 'new'}`;
+const readDraft = (key: string): Draft => {
+  try {
+    return { text: window.localStorage.getItem(key) ?? '', images: [] };
+  } catch {
+    return BLANK;
+  }
+};
+const keepDraft = (key: string, draft: Draft) => {
+  try {
+    if (draft.text) window.localStorage.setItem(key, draft.text);
+    else window.localStorage.removeItem(key);
+  } catch { /* a browser that keeps nothing still has it until the window closes */ }
+};
+
+/** Typing tells the machine it is in use at most this often, as the editor's activity script does (image/gcd/activity.js). */
+const ACTIVITY_EVERY = 30_000;
+
 /** The time now in seconds, read again every `every` milliseconds while `on`. */
 function useNow(every: number, on = true): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -94,8 +117,11 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
   /** On a narrow window the list and the conversation take turns. */
   const [listed, setListed] = useState(false);
   const [preferences, setPreferences] = useState<Record<string, Chosen>>(readPreferences);
-  const [newDraft, setNewDraft] = useState<Draft>(BLANK);
+  const [newDraft, setNewDraft] = useState<Draft>(() => readDraft(draftKey(sandbox.entity_id, null)));
   const drafts = useRef<Record<string, Draft>>({});
+  useEffect(() => { keepDraft(draftKey(sandbox.entity_id, null), newDraft); }, [newDraft]);
+  /** When typing last told the machine. */
+  const lastActivity = useRef(-Infinity);
   /** The coding agents whose new-session settings have been asked for on this connection. */
   const asked = useRef(new Set<string>());
   const socketRef = useRef<WebSocket | null>(null);
@@ -111,6 +137,18 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
     if (!socket || socket.readyState !== 1) return false;
     socket.send(JSON.stringify(message));
     return true;
+  };
+
+  /**
+   * A person typed in a message box: the machine is told it is in use, as a keystroke in its terminal tells it. Only
+   * from a window in sight, at most every 30 s, and never without input: a window left open keeps nothing on.
+   */
+  const typed = () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    // now < last: the clock was set back; do not go silent until it catches up.
+    if (now >= lastActivity.current && now - lastActivity.current < ACTIVITY_EVERY) return;
+    if (send(say.activity())) lastActivity.current = now;
   };
 
   /** Follows a session, and lets go of the one followed before. */
@@ -214,7 +252,7 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
         preferences={preferences} draft={newDraft} busy={starting !== null} disabled={!live}
         error={data.error?.re === 'new' ? data.error : null} onDraft={setNewDraft} onStart={start}
         onFolders={() => send(say.folders())} onAgent={askDefaults} onChoose={choosePreference}
-        onTyping={() => { if (!composingRef.current) setComposing(true); }} />
+        onTyping={() => { if (!composingRef.current) setComposing(true); }} onInput={typed} />
     );
     composerShown = true;
   } else {
@@ -222,6 +260,7 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
     main = (
       <ConversationPane key={chosen} session={session} sessionId={chosen} conversation={conversation} agents={data.agents} live={live}
         defaults={data.defaults[agent] ?? null} images={data.images} drafts={drafts.current}
+        draftKey={draftKey(sandbox.entity_id, chosen)} onInput={typed}
         error={data.error && data.error.re !== 'new' ? data.error : null}
         onDismiss={() => setData(dismissed)}
         onSend={(text, images) => { setData(dismissed); return send(say.send(chosen, text, images)); }}
@@ -326,12 +365,12 @@ function Sidebar({ sessions, agents, open, chosen, onChoose }: {
 // --- a new session ---------------------------------------------------------------
 
 function NewSession({ agents, workspace, sessions, defaults, preferences, draft, busy, disabled, error, onDraft, onStart, onFolders,
-  onAgent, onChoose, onTyping }: {
+  onAgent, onChoose, onTyping, onInput }: {
   agents: CodingAgent[]; workspace: Workspace | null; sessions: Session[] | null; defaults: Record<string, AgentDefaults>;
   preferences: Record<string, Chosen>; draft: Draft; busy: boolean; disabled: boolean; error: Refusal | null;
   onDraft: (draft: Draft) => void; onStart: (agent: string, cwd: string, draft: Draft, options: Chosen, mode: Mode) => void;
   onFolders: () => void; onAgent: (agent: string) => void; onChoose: (agent: string, id: string, value: string | boolean) => void;
-  onTyping: () => void;
+  onTyping: () => void; onInput: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   /** The folder chosen; the workspace until one is. */
@@ -371,7 +410,7 @@ function NewSession({ agents, workspace, sessions, defaults, preferences, draft,
         <Composer id="new-session-message" boxRef={box} autoFocus draft={draft} busy={busy} disabled={disabled}
           canSend={ready} sendLabel="Start session" takesImages={known?.images ?? false} commands={known?.commands ?? null}
           placeholder={`Ask ${agent?.title ?? 'the coding agent'} to do something in ${cwd}…`}
-          onDraft={(next) => { onDraft(next); if (next.text || next.images.length) onTyping(); }} onSubmit={submit}
+          onDraft={(next) => { onDraft(next); if (next.text || next.images.length) onTyping(); }} onSubmit={submit} onInput={onInput}
           controls={(
             <>
               <Menu label={`Coding agent: ${agent?.title ?? 'none'}`} title="Coding agent" align="start" trigger={agent?.title ?? 'Coding agent'}
@@ -534,9 +573,11 @@ const readImage = (file: File): Promise<Attached> => new Promise((resolve, rejec
  * The message box, for a new session and for the next message of one: what is typed, the images going with it, the
  * slash commands that fit what is typed, and the settings beside it (`controls`).
  */
-function Composer({ id, draft, onDraft, onSubmit, onStop, placeholder, controls, end, commands, takesImages, canSend, busy = false,
-  working: going = false, disabled = false, autoFocus = false, sendLabel = 'Send', boxRef }: {
-  id: string; draft: Draft; onDraft: (draft: Draft) => void; onSubmit: () => void; onStop?: () => void; placeholder: string;
+function Composer({ id, draft, onDraft, onSubmit, onStop, onInput, placeholder, controls, end, commands, takesImages, canSend,
+  busy = false, working: going = false, disabled = false, autoFocus = false, sendLabel = 'Send', boxRef }: {
+  id: string; draft: Draft; onDraft: (draft: Draft) => void; onSubmit: () => void; onStop?: () => void;
+  /** A key pressed, or something pasted, in the box: a person typing. */
+  onInput?: () => void; placeholder: string;
   controls?: ReactNode; end?: ReactNode; commands: Command[] | null; takesImages: boolean; canSend: boolean; busy?: boolean;
   working?: boolean; disabled?: boolean; autoFocus?: boolean; sendLabel?: string; boxRef?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
@@ -641,10 +682,12 @@ function Composer({ id, draft, onDraft, onSubmit, onStop, placeholder, controls,
           aria-controls={showing ? listId : undefined} aria-autocomplete={commands?.length ? 'list' : undefined}
           onChange={(event) => onDraft({ ...draft, text: event.target.value })}
           onPaste={(event) => {
+            onInput?.();
             const pasted = [...event.clipboardData.files];
             if (pasted.some((file) => IMAGE_TYPES.includes(file.type))) { event.preventDefault(); void attach(pasted); }
           }}
           onKeyDown={(event) => {
+            onInput?.();
             if (showing) {
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
@@ -695,15 +738,16 @@ function Composer({ id, draft, onDraft, onSubmit, onStop, placeholder, controls,
 
 // --- one conversation ------------------------------------------------------------
 
-function ConversationPane({ session, sessionId, conversation, agents, live, defaults, images, drafts, error, onDismiss, onSend, onStop,
-  onSet, onMode, onAnswer, onEarlier, onImage, onAgent }: {
+function ConversationPane({ session, sessionId, conversation, agents, live, defaults, images, drafts, draftKey: key, error, onDismiss,
+  onSend, onStop, onSet, onMode, onAnswer, onEarlier, onImage, onAgent, onInput }: {
   session: Session | null; sessionId: string; conversation: Conversation | null; agents: CodingAgent[] | null; live: boolean;
-  defaults: AgentDefaults | null; images: Record<string, string>; drafts: Record<string, Draft>; error: Refusal | null;
+  defaults: AgentDefaults | null; images: Record<string, string>; drafts: Record<string, Draft>; draftKey: string;
+  error: Refusal | null; onInput: () => void;
   onDismiss: () => void; onSend: (text: string, images: Image[]) => boolean; onStop: () => void;
   onSet: (id: string, value: string | boolean) => void; onMode: (mode: Mode) => void; onAnswer: (ask: Ask, option: string) => void;
   onEarlier: (before: number) => void; onImage: (turn: number, index: number) => void; onAgent: (agent: string) => void;
 }) {
-  const [draft, setDraft] = useState<Draft>(() => drafts[sessionId] ?? BLANK);
+  const [draft, setDraft] = useState<Draft>(() => drafts[sessionId] ?? readDraft(key));
   /** What was sent and not yet seen as a turn: kept so a refusal gives it back. */
   const [sent, setSent] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -722,8 +766,8 @@ function ConversationPane({ session, sessionId, conversation, agents, live, defa
   const plan = currentPlan(conversation);
   const ask = conversation?.ask ?? null;
 
-  // The draft outlives switching to another session and back.
-  useEffect(() => { drafts[sessionId] = draft; }, [draft]);
+  // The draft outlives switching to another session and back, and a reload: it goes once it is sent.
+  useEffect(() => { drafts[sessionId] = draft; keepDraft(key, draft); }, [draft]);
   // Whether it takes images is known from what a new session of the agent would have.
   useEffect(() => { if (live) onAgent(agent); }, [agent, live]);
   // The turn the message started has come, or the daemon refused it: the box is the person's again.
@@ -801,7 +845,7 @@ function ConversationPane({ session, sessionId, conversation, agents, live, defa
         {/* A session that cannot be read at all says so in its place; anything else refused is said here. */}
         {error && (error.re !== 'open' || conversation) && <Alert onDismiss={onDismiss}>{error.message}</Alert>}
         <div className="shrink-0">
-          <Composer id={`message-${sessionId}`} draft={draft} onDraft={setDraft} onSubmit={submit} onStop={onStop}
+          <Composer id={`message-${sessionId}`} draft={draft} onDraft={setDraft} onSubmit={submit} onStop={onStop} onInput={onInput}
             working={busy} busy={sent !== null} disabled={!live || !conversation} canSend={ready}
             placeholder={busy ? `${name} is working… you can write the next message` : `Message ${name}, or / for commands`}
             commands={commands} takesImages={defaults?.images ?? false}

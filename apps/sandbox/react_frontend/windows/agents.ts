@@ -432,6 +432,8 @@ export const say = {
   answer: (session: string, id: string, option: string) => ({ type: 'answer', session, id, option }),
   mode: (session: string, mode: Mode) => ({ type: 'mode', session, mode }),
   folders: () => ({ type: 'folders' }),
+  /** A person is typing a message not sent yet: use of the sandbox, as a keystroke in its terminal is. */
+  activity: () => ({ type: 'activity' }),
 };
 
 // --- what the window says about it ---------------------------------------------

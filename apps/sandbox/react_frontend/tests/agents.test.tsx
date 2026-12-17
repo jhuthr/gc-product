@@ -1,6 +1,6 @@
 // The Agents window: a sandbox's conversations with its coding agents, by folder, and one of them live
 // (docs/SANDBOX_CODING_AGENTS_TDD.md, The Agents window; the socket's messages are in windows/agents.ts).
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@graphcore/react-kernel', async () => (await import('./kernel')).kernelModule);
@@ -932,5 +932,129 @@ describe('a connection that drops', () => {
     await tell(update({ kind: 'turn', turn: aTurn(2, { message: 'from the old socket' }) }), first);
 
     expect(screen.queryByText('from the old socket')).toBeNull();
+  });
+});
+
+describe('typing is use of the sandbox', () => {
+  // A person typing in a box: a keydown, the new value, a keyup, a character every `every` ms.
+  const typeSlowly = async (field: () => HTMLTextAreaElement, text: string, every: number) => {
+    for (const ch of text) {
+      fireEvent.keyDown(field(), { key: ch });
+      fireEvent.change(field(), { target: { value: field().value + ch } });
+      fireEvent.keyUp(field(), { key: ch });
+      await later(every);
+    }
+  };
+  const activity = () => last().said('activity');
+  const shown = (state: DocumentVisibilityState) =>
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  afterEach(() => { delete (document as unknown as Record<string, unknown>).visibilityState; });
+
+  it('tells the machine while a person types in a session’s box, at most every 30 s, longer than the sandbox stays on unused', async () => {
+    vi.useFakeTimers();
+    shown('visible');
+    await open();
+
+    // Eleven minutes, a character a second: the sandbox here stops after ten unused.
+    await typeSlowly(box, 'x'.repeat(660), 1000);
+
+    expect(box().value).toHaveLength(660);
+    // At 0 s, 30 s, … 630 s: never two within 30 s, never a minute without one.
+    expect(activity()).toEqual(Array(22).fill({ type: 'activity' }));
+    expect(last().said('send')).toEqual([]);
+  });
+
+  it('tells the machine while a person types in the box of a new session', async () => {
+    vi.useFakeTimers();
+    shown('visible');
+    await mount();
+    await connect({ sessions: [] });
+
+    await typeSlowly(() => screen.getByLabelText('Message') as HTMLTextAreaElement, 'x'.repeat(61), 1000);
+
+    expect(activity()).toHaveLength(3);
+  });
+
+  it('says nothing without input, however long the window is open', async () => {
+    vi.useFakeTimers();
+    shown('visible');
+    await open();
+
+    await later(60 * 60_000);
+
+    expect(activity()).toEqual([]);
+  });
+
+  it('says nothing from a window out of sight, and goes on once it is in sight again', async () => {
+    vi.useFakeTimers();
+    await open();
+    shown('hidden');
+
+    await typeSlowly(box, 'x'.repeat(120), 1000);
+    expect(activity()).toEqual([]);
+
+    shown('visible');
+    await typeSlowly(box, 'x', 1000);
+    expect(activity()).toHaveLength(1);
+  });
+
+  it('keeps a session’s draft through a reload, or the window going with a stop, and lets it go once sent', async () => {
+    await open();
+    type(box(), 'half a long message');
+    cleanup();
+
+    await open();
+    expect(box().value).toBe('half a long message');
+
+    await enter(box());
+    expect(last().said('send')).toEqual([{ type: 'send', session: S1, message: 'half a long message' }]);
+    cleanup();
+
+    await open();
+    expect(box().value).toBe('');
+  });
+
+  it('keeps a draft per sandbox and session', async () => {
+    await open();
+    type(box(), 'for this session');
+    cleanup();
+
+    const other = 'gc://abcdefghij/other0000001';
+    await mount(<AgentsView entityId={other} />, sandbox({ entity_id: other }));
+    await connect();
+    await tell(history([aTurn(1)]));
+    expect(box().value).toBe('');
+  });
+
+  it('keeps the draft when Send cannot go, the link having dropped', async () => {
+    await open();
+    type(box(), 'written while the link was up');
+    await drop();
+
+    await enter(box());
+    cleanup();
+
+    await open();
+    expect(box().value).toBe('written while the link was up');
+  });
+
+  it('keeps a new session’s message through a reload until the session has started', async () => {
+    await mount();
+    await connect({ sessions: [] });
+    type(screen.getByLabelText('Message'), 'Fix the flaky test');
+    cleanup();
+
+    await mount();
+    await connect({ sessions: [] });
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Fix the flaky test');
+
+    await enter(screen.getByLabelText('Message'));
+    const asked = last().said('new')[0] as { ref: string };
+    await tell({ type: 'started', ref: asked.ref, session: S1 });
+    cleanup();
+
+    await mount();
+    await connect({ sessions: [] });
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('');
   });
 });

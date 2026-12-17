@@ -844,6 +844,23 @@ async def test_activity_is_a_person_or_a_waiter_never_a_watcher(gc, stamps):
             await eventually(lambda: stamps.stamped)
 
 
+async def test_a_person_typing_in_a_window_stamps_and_nothing_else_happens(gc, stamps):
+    """The window sends `activity` while a person types a message not sent yet (only on input, only while it is
+    visible, at most every 30 s): that is use, as a keystroke in the terminal is. It is answered with nothing."""
+    session = (await gc.turn("first"))["session"]
+    async with gc.window() as ws:
+        await receive(ws, of("sessions"))
+        await ws.send_json({"type": "open", "session": session})
+        await receive(ws, of("history"))
+        stamps.reset()
+        await ws.send_json({"type": "activity"})
+        await eventually(lambda: stamps.stamped)
+        # Nothing is said back: the next thing the window hears is the answer to what it asks next.
+        await ws.send_json({"type": "folders"})
+        assert (await receive(ws, lambda m: True))["type"] == "folders"
+    assert len(gc.calls("prompt")) == 1, "it starts no turn"
+
+
 async def test_wait_stamps_every_30_seconds(gc, stamps, monkeypatch):
     from gcd import gcagent
 

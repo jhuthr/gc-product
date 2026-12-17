@@ -105,7 +105,7 @@ written at most once per second and reported by `gc-run status` as
 | `mcp` (the router) | A `POST`: an agent outside the machine asking something of the browser. | `GET` (the stream it listens on) and `DELETE`. |
 | `editor` (the router) | `POST /__gc/activity`. | Everything else, including the editor's own WebSocket. |
 | `port:<n>` (the router) | Any request whose method is not GET, HEAD or OPTIONS. A GET whose `Sec-Fetch-Dest` is `document`; when that header is absent, a GET whose `Accept` starts with `text/html`. | Every other GET (polling, assets, `Sec-Fetch-Dest: iframe`), HEAD, OPTIONS, WebSocket handshakes and traffic. |
-| `agents` (the daemon) | Window messages `new`, `send`, `stop`, `answer`. | Connect, `open`, `close`, `mode`. `gc-agent` calls other than `wait`. A turn in progress keeps the machine on another way (`gc-run status`'s `agents`). |
+| `agents` (the daemon) | Window messages `new`, `send`, `stop`, `answer`, `activity` (a person typing a message not sent yet: the window sends it on input, only while visible, at most every 30 s). | Connect, `open`, `close`, `mode`. `gc-agent` calls other than `wait`. A turn in progress keeps the machine on another way (`gc-run status`'s `agents`). |
 | `gc-run start` | Each call. | |
 | `gc-run wait` | When it starts waiting and every 30 s while it waits. | |
 | `gc-agent wait` | When it starts waiting and every 30 s while it waits. | |
@@ -516,6 +516,7 @@ Client to server:
 | `{"type":"answer","session":<id>,"id":<ask id>,"option":<option id>}` | Answer an approval. |
 | `{"type":"mode","session":<id>,"mode":"auto"\|"ask"}` | Set the session's mode. Switching to `auto` grants an approval still waiting. |
 | `{"type":"folders"}` | Ask again for the workspace's folders; answered with `folders`. |
+| `{"type":"activity"}` | A person is typing in the window (Activity). Nothing else is done and nothing is answered. |
 
 Turns a window sends are `via: window`. Unknown types are ignored. The
 server pings every 20 s, and closes a client more than 4096 messages behind
