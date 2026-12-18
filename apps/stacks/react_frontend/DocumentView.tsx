@@ -439,7 +439,7 @@ export function Editor({ doc, onSelect }: { doc: DocumentEntity; onSelect: (pend
 
 // --- threads -------------------------------------------------------------
 
-function Margin({ doc, threads, active, setActive, composing, closeComposer, positioned }: {
+export function Margin({ doc, threads, active, setActive, composing, closeComposer, positioned }: {
   doc: DocumentEntity; threads: CommentEntity[]; active: string | null; setActive: (id: string | null) => void;
   composing: Quote | null; closeComposer: () => void; positioned: boolean;
 }) {
@@ -460,11 +460,15 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
     }
     const layout = () => {
       const origin = el.getBoundingClientRect().top;
-      const items = placed.map(({ thread }) => {
-        const mark = document.querySelector(`mark[data-threads~="${thread.entity_id}"]`);
-        return { id: thread.entity_id, wanted: mark ? mark.getBoundingClientRect().top - origin : 0 };
-      });
-      if (composing && composerAt.current) items.push({ id: COMPOSING, wanted: composerAt.current.offset });
+      const markAt = (id: string) => {
+        const mark = document.querySelector(`mark[data-threads~="${id}"]`);
+        return mark ? mark.getBoundingClientRect().top - origin : null;
+      };
+      const items = placed.map(({ thread }) => ({ id: thread.entity_id, wanted: markAt(thread.entity_id) ?? 0 }));
+      // The composer lines up with its passage's mark, as threads do, so it stays beside the selection however the
+      // page scrolled or reflowed since (opening the column narrows the text); where the selection was on screen
+      // is only a fallback.
+      if (composing && composerAt.current) items.push({ id: COMPOSING, wanted: markAt(COMPOSING) ?? composerAt.current.offset });
       items.sort((a, b) => a.wanted - b.wanted);
       const next: Record<string, number> = {};
       let floor = 0;
@@ -521,6 +525,10 @@ function Margin({ doc, threads, active, setActive, composing, closeComposer, pos
 function Composer({ doc, quote, close }: { doc: DocumentEntity; quote: Quote; close: () => void }) {
   const [body, setBody] = useState('');
   const { run, busy, error } = useStrategy();
+  // Focused without scrolling: the card mounts at the top of the column before the margin moves it beside its
+  // passage, and `autoFocus` would scroll the page up to it there.
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
   const post = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!body.trim()) return;
@@ -533,7 +541,7 @@ function Composer({ doc, quote, close }: { doc: DocumentEntity; quote: Quote; cl
     <form onSubmit={post} className="flex flex-col gap-2 rounded-window border border-accent bg-surface p-3 shadow-md ring-2 ring-accent/15">
       <Quoted text={quote.quote} />
       <label htmlFor="new-comment" className="sr-only">Comment</label>
-      <textarea id="new-comment" autoFocus rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add a comment"
+      <textarea id="new-comment" ref={area} rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Add a comment"
         onKeyDown={(e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void post(); }}
         className="resize-none rounded-control border border-line bg-surface p-2 text-sm focus:border-accent focus:outline-none" />
       <div className="flex items-center gap-1.5">
