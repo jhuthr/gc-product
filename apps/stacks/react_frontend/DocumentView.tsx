@@ -74,6 +74,14 @@ function EmbeddedDocument({ doc }: { doc: DocumentEntity | null }) {
   );
 }
 
+/** One visit to a document: whether it had no threads when it opened, and the reader's own choice since. */
+export interface CommentsVisit { doc: string; startedEmpty: boolean; open: boolean | null }
+
+/** Whether the comments column shows on a wide screen: the reader's choice, else hidden for a document that opened without threads, else the stored layout. */
+export function commentsColumnOpen(visit: Pick<CommentsVisit, 'startedEmpty' | 'open'>, stored: boolean): boolean {
+  return visit.open ?? (visit.startedEmpty ? false : stored);
+}
+
 /** A document's title, body and threads: on its own page or filling a stack's reading pane. */
 export function DocumentPane({ entityId }: { entityId: string }) {
   const doc = useEntity(entityId, { suspend: true }) as DocumentEntity | null;
@@ -89,21 +97,36 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   const paneWidth = useWidth(pane);
   const narrow = paneWidth > 0 ? paneWidth < 640 : typeof window !== 'undefined' && window.innerWidth < 768;
   const [layout, setLayout] = useLayout();
-  const columnOpen = !narrow && layout.comments.open;
+  // The query suspends until it has loaded, so the count is right on the first render; the entities may come later.
+  const threadIds = useEntityQuery({ typeIds: [COMMENT], parentId: entityId, all: true, suspend: true }).ids;
+  const threads = useEntities(threadIds) as CommentEntity[];
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  // A document with no threads opens with the column hidden, without changing the stored layout. Decided once per
+  // visit, so threads arriving later don't move it; showing or hiding it by hand wins for the rest of the visit.
+  // The pane is reused when a stack selects another document, so a new document starts a new visit.
+  const [visit, setVisit] = useState<CommentsVisit>(() => ({ doc: entityId, startedEmpty: threadIds.length === 0, open: null }));
+  if (visit.doc !== entityId) {
+    setVisit({ doc: entityId, startedEmpty: threadIds.length === 0, open: null });
+    setThreadsOpen(false);
+    setComposing(null);
+    setActive(null);
+  }
+  const columnOpen = !narrow && commentsColumnOpen(visit, layout.comments.open);
+  const setColumn = (open: boolean) => {
+    setVisit((now) => ({ ...now, open }));
+    setLayout({ comments: { open } });
+  };
   // The grid's room: the pane less its padding and the gap.
   const room = Math.max(0, (paneWidth || 1024) - 64 - 24);
   const commentsWidth = shownWidth('comments', layout.comments.width, room);
-  const [threadsOpen, setThreadsOpen] = useState(false);
   useEffect(() => { if (narrow && active) setThreadsOpen(true); }, [narrow, active]);
-  const toggleComments = () => (narrow ? setThreadsOpen((open) => !open) : setLayout({ comments: { open: !layout.comments.open } }));
+  const toggleComments = () => (narrow ? setThreadsOpen((open) => !open) : setColumn(!columnOpen));
   usePanelKey('comments', toggleComments);
   // A passage clicked while the column is hidden brings it back, with its thread in focus.
   const focusThread = (id: string | null) => {
     setActive(id);
-    if (id && !narrow && !layout.comments.open) setLayout({ comments: { open: true } });
+    if (id && !narrow && !columnOpen) setColumn(true);
   };
-  const threadIds = useEntityQuery({ typeIds: [COMMENT], parentId: entityId, all: true, suspend: true }).ids;
-  const threads = useEntities(threadIds) as CommentEntity[];
   const prose = useRef<HTMLDivElement>(null);
   const aloud = useReadAloud(prose);
   const { stop } = aloud;
@@ -125,7 +148,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
   const resolvedCount = threads.filter((t) => t.resolved).length;
   const startComment = () => {
     if (!pending || pending.blocked) return;
-    if (!narrow && !layout.comments.open) setLayout({ comments: { open: true } });
+    if (!narrow && !columnOpen) setColumn(true);
     setComposing({ quote: pending.quote, start: pending.start, top: pending.top });
     setPending(null);
     document.getSelection()?.removeAllRanges();
@@ -145,7 +168,7 @@ export function DocumentPane({ entityId }: { entityId: string }) {
         {/* The title's own actions, kept together when the bar wraps. */}
         <span className="flex shrink-0 items-center gap-3">
           <IconButton label="Share this document" onClick={() => setSharing(true)}><ShareIcon /></IconButton>
-          <CopyIdButton entityId={doc.entity_id} />
+          <CopyIdButton entityId={doc.entity_id} typeId={DOCUMENT} />
           {state.mode === 'preview' && doc.body.trim() && (
             <IconButton label="Read aloud" aria-pressed={!!aloud.reading} disabled={aloud.opening}
               onClick={() => (aloud.reading ? stop() : aloud.read())} className={aloud.reading ? 'bg-surface-2 text-fg' : ''}>

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { COPIED_MS, CopyIdButton, copyText } from '../copy';
+import { COPIED_MS, CopyIdButton, CopyStatus, copyIdItem, copyIdLabel, copyText, useCopy } from '../copy';
 
 const ID = 'gc://0g8jrw0ey7/46ykhbgah6y5';
 const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -59,9 +59,9 @@ describe('the copy entity id button', () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
     setClipboard({ writeText });
-    render(<CopyIdButton entityId={ID} />);
-    const button = screen.getByRole('button', { name: 'Copy entity id' });
-    expect(button.getAttribute('title')).toBe('Copy entity id');
+    render(<CopyIdButton entityId={ID} typeId="stacks.Document" />);
+    const button = screen.getByRole('button', { name: 'Copy document id' });
+    expect(button.getAttribute('title')).toBe('Copy document id');
 
     await act(async () => { fireEvent.click(button); });
     expect(writeText).toHaveBeenCalledWith(ID);
@@ -84,4 +84,52 @@ describe('the copy entity id button', () => {
     expect(button.dataset.state).toBe('failed');
     expect(screen.getByRole('status').textContent).toBe('Couldn’t copy');
   });
+});
+
+describe('copying from a menu', () => {
+  function Probe() {
+    const { state, copy } = useCopy();
+    const item = copyIdItem(copy, ID, 'stacks.Folder');
+    return (
+      <span>
+        <button type="button" onClick={item.onSelect}>{item.label}</button>
+        <CopyStatus state={state} />
+      </span>
+    );
+  }
+
+  it('names what it copies, with the copy icon, and copies the id it was made for', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    const item = copyIdItem(() => undefined, ID, 'stacks.Stack');
+    expect(item.label).toBe('Copy stack id');
+    expect(item.icon).toBeTruthy();
+
+    vi.useFakeTimers();
+    render(<Probe />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy folder id' })); });
+    expect(writeText).toHaveBeenCalledWith(ID);
+    expect(screen.getByRole('status').textContent).toBe('Copied');
+    act(() => { vi.advanceTimersByTime(COPIED_MS); });
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('says Couldn’t copy when nothing worked', async () => {
+    setClipboard(undefined);
+    execCommand.mockReturnValue(false);
+    render(<Probe />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy folder id' })); });
+    expect(screen.getByRole('status').textContent).toBe('Couldn’t copy');
+  });
+});
+
+describe('naming what is copied', () => {
+  it.each([
+    ['stacks.Stack', 'Copy stack id'],
+    ['stacks.Folder', 'Copy folder id'],
+    ['stacks.Document', 'Copy document id'],
+    ['diagrams.Diagram', 'Copy diagram id'],
+    ['other.Thing', 'Copy entity id'],
+    [undefined, 'Copy entity id'],
+  ])('%s → %s', (typeId, label) => expect(copyIdLabel(typeId)).toBe(label));
 });

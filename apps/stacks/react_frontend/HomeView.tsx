@@ -5,6 +5,7 @@ import {
   useEntityQuery, useViewState,
 } from '@graphcore/react-kernel';
 
+import { CopyStatus, copyIdItem, useCopy } from './copy';
 import { DeleteDialog } from './Delete';
 import { MoveDialog } from './Move';
 import { StacksStrategies } from './generated/strategies';
@@ -71,6 +72,7 @@ function Home() {
 function Item({ entity }: { entity: StackEntity }) {
   const [dialog, setDialog] = useState<'share' | 'delete' | 'move' | null>(null);
   const { label, openElsewhere } = useOpenElsewhere();
+  const { state: copied, copy } = useCopy();
   const isStack = entity.entity_type_id === STACK;
   return (
     <li className="group/item flex items-center gap-1 border-b border-line-soft pr-2 last:border-b-0 hover:bg-surface-2/60">
@@ -84,11 +86,15 @@ function Item({ entity }: { entity: StackEntity }) {
         </span>
       </Link>
       <IconButton label={`Share ${nameOf(entity)}`} onClick={() => setDialog('share')}><ShareIcon /></IconButton>
-      <Menu label={`More for ${nameOf(entity)}`} icon={<DotsIcon />} items={[
-        ...(isStack ? [] : [{ label: 'Move to…', icon: <MoveIcon />, onSelect: () => setDialog('move') }]),
-        { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entity.entity_id)) },
-        { label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') },
-      ]} />
+      <span className="relative">
+        <Menu label={`More for ${nameOf(entity)}`} icon={<DotsIcon />} items={[
+          ...(isStack ? [] : [{ label: 'Move to…', icon: <MoveIcon />, onSelect: () => setDialog('move') }]),
+          { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entity.entity_id)) },
+          copyIdItem(copy, entity.entity_id, entity.entity_type_id),
+          { label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') },
+        ]} />
+        <CopyStatus state={copied} className="top-full right-0 mt-1" />
+      </span>
       {dialog === 'move' && <MoveDialog entry={entity} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog entityId={entity.entity_id} name={nameOf(entity)} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && (

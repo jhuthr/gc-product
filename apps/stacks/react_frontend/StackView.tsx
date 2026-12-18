@@ -5,6 +5,7 @@ import {
   useViewState,
 } from '@graphcore/react-kernel';
 
+import { CopyStatus, copyIdItem, useCopy } from './copy';
 import { DeleteDialog } from './Delete';
 import { DocumentPane } from './DocumentView';
 import { MoveDialog, moveRequest } from './Move';
@@ -171,6 +172,7 @@ function SidebarHeading({ root, onDismiss, onCollapse }: { root: StackEntity | F
   const { create } = useTreeActions();
   const [name, setName] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const { state: copied, copy } = useCopy();
   const { run, error } = useStrategy();
   const save = async () => {
     if (name === null) return;
@@ -200,6 +202,10 @@ function SidebarHeading({ root, onDismiss, onCollapse }: { root: StackEntity | F
           { label: 'New document', icon: <DocIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'document' }) },
           { label: 'New folder', icon: <FolderIcon />, onSelect: () => create({ inside: root.entity_id, kind: 'folder' }) },
         ]} />
+        <span className="relative">
+          <Menu label={`More for ${nameOf(root)}`} icon={<DotsIcon />} items={[copyIdItem(copy, root.entity_id, root.entity_type_id)]} />
+          <CopyStatus state={copied} className="top-full right-0 mt-1" />
+        </span>
         {onDismiss && <IconButton label="Hide contents" onClick={onDismiss}><XIcon /></IconButton>}
         {onCollapse && <IconButton label={`Hide contents (${panelKeyLabel('contents')})`} aria-expanded onClick={onCollapse}><PanelIcon side="left" /></IconButton>}
       </div>
@@ -297,21 +303,22 @@ const TreeRow = memo(function TreeRow({ name, kind, ...row }: RowProps & { name:
   const [seen, setSeen] = useState(() => !watch || row.isSelected);
   const placeholder = useRef<HTMLDivElement>(null);
   useEffect(() => (seen || !watch || !placeholder.current ? undefined : watch(placeholder.current, () => setSeen(true))), [seen, watch]);
-  if (seen || row.isSelected) return <Row {...row} />;
+  if (seen || row.isSelected) return <Row {...row} kind={kind} />;
   return (
     <div ref={placeholder} className="flex h-8.5 items-center gap-1.5 pl-1 pr-1 text-sm text-fg touch:h-tap" style={{ paddingLeft: row.depth * 16 + 8 }}>
-      <span className="flex w-3.5 justify-center text-muted">{row.isFolder && <ChevronIcon open={row.open} />}</span>
-      <span className="text-muted">{rowIcon(kind, row.isFolder, row.open)}</span>
+      <span className="flex w-3.5 shrink-0 justify-center text-muted">{row.isFolder && <ChevronIcon open={row.open} />}</span>
+      <span className="shrink-0 text-muted">{rowIcon(kind, row.isFolder, row.open)}</span>
       <span className="truncate">{name}</span>
     </div>
   );
 });
 
-function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
+function Row({ entityId, depth, isFolder, open, isSelected, kind }: RowProps & { kind: string }) {
   const entity = useEntity(entityId);
   const { select, toggle, create } = useTreeActions();
   const { label, openElsewhere } = useOpenElsewhere();
   const [dialog, setDialog] = useState<'share' | 'delete' | 'move' | null>(null);
+  const { state: copied, copy } = useCopy();
   const name = nameOf(entity);
   const drop = useDrop(entityId);
   return (
@@ -324,13 +331,14 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
         e.dataTransfer.effectAllowed = 'move';
       }}
       aria-selected={isSelected}
-      className={`group/row flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors touch:h-tap ${drop.over && isFolder ? 'bg-accent/10 outline-1 outline-dashed outline-accent/50' : isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
+      className={`group/row relative flex h-8.5 items-center gap-0.5 rounded-control pr-1 text-sm transition-colors touch:h-tap ${drop.over && isFolder ? 'bg-accent/10 outline-1 outline-dashed outline-accent/50' : isSelected ? 'bg-accent/10 font-medium text-fg' : 'text-fg hover:bg-surface-2'}`}
       style={{ paddingLeft: depth * 16 + 4 }}
     >
       <button type="button" onClick={() => { if (isFolder) toggle(entityId); else select(entityId); }}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-control pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
-        <span className="flex w-3.5 justify-center text-muted">{isFolder && <ChevronIcon open={open} />}</span>
-        <span className={isSelected ? 'text-accent' : 'text-muted'}>{rowIcon(entity?.entity_type_id, isFolder, open)}</span>
+        {/* Fixed widths: the chevron's slot is empty on a document, and a long title would otherwise squeeze it. */}
+        <span className="flex w-3.5 shrink-0 justify-center text-muted">{isFolder && <ChevronIcon open={open} />}</span>
+        <span className={`shrink-0 ${isSelected ? 'text-accent' : 'text-muted'}`}>{rowIcon(kind, isFolder, open)}</span>
         <span className="truncate">{name}</span>
       </button>
       {/* With a mouse the row's actions show on hover; on a touch screen there is no hover, so they always show. */}
@@ -347,9 +355,12 @@ function Row({ entityId, depth, isFolder, open, isSelected }: RowProps) {
           ...(isFolder ? [] : [{ label: 'Share', icon: <ShareIcon />, onSelect: () => setDialog('share') }]),
           { label: 'Move to…', icon: <MoveIcon />, onSelect: () => setDialog('move') },
           { label, icon: <ExternalIcon />, onSelect: () => openElsewhere(entityPath(entityId)) },
+          copyIdItem(copy, entityId, kind),
           ...(TOUCH.matches ? [{ label: 'Delete', icon: <TrashIcon />, danger: true, onSelect: () => setDialog('delete') }] : []),
         ]} />
       </span>
+      {/* Outside the actions, which fade once the pointer leaves the row, and inside it, so the tree's scroll box never clips it. */}
+      <CopyStatus state={copied} className="top-1/2 right-9 -translate-y-1/2" />
       {dialog === 'move' && entity && <MoveDialog entry={entity} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog entityId={entityId} name={name} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && (

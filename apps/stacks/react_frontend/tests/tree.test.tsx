@@ -145,3 +145,100 @@ describe('the stack tree', () => {
     expect(within(beta).getByRole('button', { name: 'Delete Beta' })).toBeTruthy();
   });
 });
+
+describe('copying an entity id from the tree and its header', () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+
+  beforeEach(() => {
+    kernel.entities.clear();
+    kernel.view = { expanded: [], selected: null };
+    kernel.entities.set(STACK_ID, { entity_id: STACK_ID, entity_type_id: 'stacks.Stack', name: 'Notes' });
+    add('gc://b1/d1', 'stacks.Document', 'Alpha');
+    add('gc://b1/g1', 'diagrams.Diagram', 'Flow');
+    add('gc://b1/f1', 'stacks.Folder', 'Zeta folder');
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+  });
+
+  const show = () => render(<MemoryRouter><StackView entityId={STACK_ID} /></MemoryRouter>);
+  const copyFrom = async (menu: string, item: string) => {
+    fireEvent.click(screen.getByRole('button', { name: menu }));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: item })); });
+  };
+
+  it.each([
+    ['More for Alpha', 'Copy document id', 'gc://b1/d1'],
+    ['More for Zeta folder', 'Copy folder id', 'gc://b1/f1'],
+    ['More for Flow', 'Copy diagram id', 'gc://b1/g1'],
+    ['More for Notes', 'Copy stack id', STACK_ID],
+  ])('%s: %s copies the full entity id', async (menu, item, id) => {
+    show();
+    await copyFrom(menu, item);
+    expect(writeText).toHaveBeenCalledWith(id);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain('Copied');
+  });
+
+  it('says Copied beside the row for a moment after the menu closes', async () => {
+    vi.useFakeTimers();
+    show();
+    await copyFrom('More for Alpha', 'Copy document id');
+    const row = screen.getByRole('button', { name: 'Alpha' }).parentElement!;
+    const status = within(row).getByRole('status');
+    expect(status.textContent).toBe('Copied');
+    // Outside the actions that fade when the pointer leaves the row.
+    expect(status.closest('.opacity-0')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(status.textContent).toBe('');
+  });
+
+  it('says Couldn’t copy when the browser refuses', async () => {
+    writeText.mockRejectedValue(new Error('NotAllowedError'));
+    (document as unknown as { execCommand: () => boolean }).execCommand = () => false;
+    show();
+    await copyFrom('More for Notes', 'Copy stack id');
+    expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain('Couldn’t copy');
+  });
+});
+
+describe('the tree’s rows line up', () => {
+  beforeEach(() => {
+    kernel.entities.clear();
+    kernel.view = { expanded: [], selected: null };
+    kernel.entities.set(STACK_ID, { entity_id: STACK_ID, entity_type_id: 'stacks.Stack', name: 'Notes' });
+    add('gc://b1/d1', 'stacks.Document', '2026-10-26 Weekly priorities and planning for the quarter, a title far too long for the tree');
+    add('gc://b1/f1', 'stacks.Folder', 'Working Sessions');
+  });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); FakeObserver.made = []; });
+
+  // jsdom lays nothing out, so this holds the cause: the chevron's slot (empty on a document) and the icon never
+  // shrink, or a long title squeezes them by an amount that depends on its length and the row's start drifts.
+  const leading = (item: HTMLElement) => {
+    const name = [...item.querySelectorAll('.truncate')][0] as HTMLElement;
+    return [...name.parentElement!.children].slice(0, 2) as HTMLElement[];
+  };
+
+  it('keeps the chevron slot and icon at a fixed width in a full row', () => {
+    render(<MemoryRouter><StackView entityId={STACK_ID} /></MemoryRouter>);
+    for (const item of screen.getAllByRole('treeitem')) {
+      for (const span of leading(item)) expect(span.className).toContain('shrink-0');
+    }
+  });
+
+  it('and in a row drawn as its name alone, off screen', () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    render(<MemoryRouter><StackView entityId={STACK_ID} /></MemoryRouter>);
+    for (const item of screen.getAllByRole('treeitem')) {
+      expect(within(item).queryByRole('button')).toBeNull();
+      for (const span of leading(item)) expect(span.className).toContain('shrink-0');
+    }
+  });
+});
