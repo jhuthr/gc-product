@@ -1,8 +1,8 @@
 // A project's page: its boards as tabs, each one column per horizon with its own filters; an item opens as a
 // page over the board; and the project's settings (horizons, and each type's stages).
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { defineView, useEntity, useHost, useViewState } from '@graphcore/react-kernel';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { defineView, useAuth, useEntity, useHost, useViewState } from '@graphcore/react-kernel';
 
 import { TracksStrategies } from '../generated/strategies';
 import { useAct } from '../hooks/act';
@@ -28,8 +28,17 @@ import { BoardTabs } from './BoardTabs';
 import { FilterBar } from './FilterBar';
 import { ItemList, NothingPicked, listed } from './List';
 
-function ProjectBoard({ project, initialItem }: { project: ProjectEntity; initialItem?: string | null }) {
-  const { board, views } = useBoard(project);
+// A board with no filter of its own: one object, so what is laid out from it does not look changed.
+const NO_FILTER: Filter = {};
+
+/**
+ * A project's page. It does not read who is signed in: `useAuth` redraws whoever calls it each time any entity
+ * arrives in this window (it holds the list of every entity the window has), and a window of the workspace
+ * receives one for every strategy the workspace runs, such as a window dropped. The page is handed `me`,
+ * and is drawn again only for what it reads itself.
+ */
+const ProjectBoard = memo(function ProjectBoard({ project, initialItem, me }: { project: ProjectEntity; initialItem?: string | null; me: string | null }) {
+  const { board, views } = useBoard(project, me);
   const [saved, save] = useViewState<{ view: string | null; doneOpen: boolean }>({ view: null, doneOpen: false });
   // Filter changes not yet saved to a view: kept in this browser, per view, so they survive a reload.
   // Also kept here: which panels the reader has open on items of each type.
@@ -57,14 +66,17 @@ function ProjectBoard({ project, initialItem }: { project: ProjectEntity; initia
 
   const active = views.find((view) => view.entity_id === saved.view) ?? views[0] ?? null;
   const key = active?.entity_id ?? 'none';
-  const base: Filter = active?.filter ?? {};
+  const base: Filter = active?.filter ?? NO_FILTER;
   const filter: Filter = drafts[key] ?? base;
   const dirty = !!drafts[key] && !sameFilter(drafts[key], base);
   const setFilter = (next: Filter | null) => {
     const rest = Object.fromEntries(Object.entries(drafts).filter(([id]) => id !== key));
     void setDrafts({ drafts: next && !sameFilter(next, base) ? { ...rest, [key]: compact(next) } : rest });
   };
-  const scope = useCallback((id: string | null) => setFilter({ ...filter, scope: id }), [filter, key]);       // eslint-disable-line react-hooks/exhaustive-deps
+  // The same function every render, so the cards it is handed to are not drawn again for it.
+  const current = useRef({ setFilter, filter });
+  current.current = { setFilter, filter };
+  const scope = useCallback((id: string | null) => current.current.setFilter({ ...current.current.filter, scope: id }), []);
   const saveView = async () => {
     if (active && await act(TracksStrategies.updateBoardView(active.entity_id, { filter: compact(filter) }))) setFilter(null);
   };
@@ -74,7 +86,7 @@ function ProjectBoard({ project, initialItem }: { project: ProjectEntity; initia
   const beside = asList && width >= 900;
   const listWidth = Math.min(400, Math.max(300, Math.round(width * 0.3)));
   const groups = asList ? listed(board, filter, query, now) : [];
-  const lanes = layout(board, filter, query, now);
+  const lanes = useMemo(() => layout(board, filter, query, now), [board, filter, query, now]);
   const shown = Object.values(lanes).reduce((sum, items) => sum + items.length, 0);
   const total = board.items.length;
   // A new item goes where the project takes new work in: its intake, when it has one.
@@ -145,7 +157,7 @@ function ProjectBoard({ project, initialItem }: { project: ProjectEntity; initia
                 </span>} />
             </div>
           ) : (
-            <Board board={board} filter={filter} now={now} query={query} narrow={narrow} selected={selected} name={name} adding={adding} onAdding={setAdding}
+            <Board board={board} filter={filter} now={now} lanes={lanes} narrow={narrow} selected={selected} name={name} adding={adding} onAdding={setAdding}
               doneOpen={saved.doneOpen} onDoneOpen={(open) => void save({ doneOpen: open })} onOpen={setSelected} onScope={scope} />
           )}
         </main>
@@ -175,20 +187,22 @@ function ProjectBoard({ project, initialItem }: { project: ProjectEntity; initia
       )}
     </div>
   );
-}
+});
 
 function ProjectPage({ entityId }: { entityId?: string | null }) {
   const project = useEntity(entityId, { suspend: true }) as ProjectEntity | null;
+  const { principalEntityId } = useAuth();
   if (!usable(project)) return <Unavailable what="project" />;
-  return <AppRoot className="h-full overflow-hidden bg-canvas text-fg"><ProjectBoard key={project.entity_id} project={project} /></AppRoot>;
+  return <AppRoot className="h-full overflow-hidden bg-canvas text-fg"><ProjectBoard key={project.entity_id} project={project} me={principalEntityId ?? null} /></AppRoot>;
 }
 
 /** A work item's own address shows its project's board with the item open beside it. */
 function WorkItemPage({ entityId }: { entityId?: string | null }) {
   const item = useEntity(entityId, { suspend: true }) as WorkItemEntity | null;
   const project = useEntity(item?.parent_id ?? undefined, { suspend: true }) as ProjectEntity | null;
+  const { principalEntityId } = useAuth();
   if (!usable(item) || !usable(project)) return <Unavailable what="work item" />;
-  return <AppRoot className="h-full overflow-hidden bg-canvas text-fg"><ProjectBoard key={project.entity_id} project={project} initialItem={item.entity_id} /></AppRoot>;
+  return <AppRoot className="h-full overflow-hidden bg-canvas text-fg"><ProjectBoard key={project.entity_id} project={project} initialItem={item.entity_id} me={principalEntityId ?? null} /></AppRoot>;
 }
 
 export const ProjectView = defineView('tracks.project', ProjectPage, { defaultFor: [PROJECT], label: 'Board', fallback: <BoardSkeleton /> });

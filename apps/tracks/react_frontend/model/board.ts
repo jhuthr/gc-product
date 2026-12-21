@@ -21,8 +21,14 @@ export function boardOf(project: ProjectEntity, items: WorkItemEntity[], types: 
 
 const NO_TYPE = { slug: '', name: 'Unknown type', icon: '', color: 'none' as TypeColor, stages: [] as StageDef[], start_in: null };
 export type TypeLike = Pick<WorkItemTypeEntity, 'slug' | 'name' | 'icon' | 'color' | 'stages' | 'start_in'> & { attaches?: WorkItemTypeEntity['attaches']; layout?: WorkItemTypeEntity['layout'] };
-export const typeOf = (board: Board, slug: string): TypeLike =>
-  board.types.find((type) => type.slug === slug) ?? { ...NO_TYPE, slug, name: humanize(slug) };
+/** What a type no longer in the project stands in as. One object per slug, so a card that shows one does not look changed. */
+const unknownTypes = new Map<string, TypeLike>();
+export const typeOf = (board: Board, slug: string): TypeLike => {
+  const known = board.types.find((type) => type.slug === slug);
+  if (known) return known;
+  if (!unknownTypes.has(slug)) unknownTypes.set(slug, { ...NO_TYPE, slug, name: humanize(slug) });
+  return unknownTypes.get(slug)!;
+};
 export const labelOf = (project: Pick<ProjectEntity, 'prefix'>, item: Pick<WorkItemEntity, 'number'>): string => `${project.prefix}-${item.number}`;
 export const horizonName = (project: ProjectEntity, id: string | null): string =>
   project.horizons.find((horizon) => horizon.id === id)?.name ?? (id ? humanize(id) : '');
@@ -33,7 +39,18 @@ export const soonest = (project: ProjectEntity): string | null => project.horizo
 export const landing = (project: ProjectEntity): string | null =>
   (project.intake && project.horizons.some((horizon) => horizon.id === project.intake) ? project.intake : project.horizons[project.horizons.length - 1]?.id ?? null);
 
-export const childrenOf = (board: Board, id: string): WorkItemEntity[] => board.items.filter((item) => item.parent_item === id);
+/** Who is under whom, built once for a board: a card asks for its children, and asking must not scan every item. */
+const childIndexes = new WeakMap<Board, Map<string, WorkItemEntity[]>>();
+function childIndex(board: Board): Map<string, WorkItemEntity[]> {
+  let index = childIndexes.get(board);
+  if (!index) {
+    index = new Map();
+    for (const item of board.items) if (item.parent_item) index.set(item.parent_item, [...(index.get(item.parent_item) ?? []), item]);
+    childIndexes.set(board, index);
+  }
+  return index;
+}
+export const childrenOf = (board: Board, id: string): WorkItemEntity[] => childIndex(board).get(id) ?? [];
 
 export function ancestorsOf(board: Board, id: string): WorkItemEntity[] {
   const path: WorkItemEntity[] = [];
@@ -41,12 +58,10 @@ export function ancestorsOf(board: Board, id: string): WorkItemEntity[] {
   return path;
 }
 export function descendantsOf(board: Board, id: string): WorkItemEntity[] {
-  const under = new Map<string, WorkItemEntity[]>();
-  for (const item of board.items) if (item.parent_item) under.set(item.parent_item, [...(under.get(item.parent_item) ?? []), item]);
   const found: WorkItemEntity[] = [];
   const seen = new Set<string>([id]);
   const walk = (parent: string) => {
-    for (const child of under.get(parent) ?? []) {
+    for (const child of childrenOf(board, parent)) {
       if (seen.has(child.entity_id)) continue;
       seen.add(child.entity_id);
       found.push(child);

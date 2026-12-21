@@ -28,3 +28,16 @@ export const collide = (ids: () => Ids): CollisionDetection => (args) => {
   }
   return [hit];
 };
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, at) => id === b[at]);
+/**
+ * `next`, with each lane that holds the same cards in the same order being the very array `previous` had, and
+ * the whole object being `previous` when no lane changed. Drag and drop's sortable lists rebuild themselves, and
+ * every card in them, whenever they are handed a new array, so a lane that did not change must not be a new one.
+ */
+export function shareIds(previous: Ids | undefined, next: Ids): Ids {
+  if (!previous) return next;
+  const lanes = Object.keys(next);
+  const shared: Ids = Object.fromEntries(lanes.map((lane) => [lane, previous[lane] && sameIds(previous[lane], next[lane]) ? previous[lane] : next[lane]]));
+  return lanes.length === Object.keys(previous).length && lanes.every((lane) => shared[lane] === previous[lane]) ? previous : shared;
+}

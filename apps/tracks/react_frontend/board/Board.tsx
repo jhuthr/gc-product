@@ -3,35 +3,50 @@
 // A column is a horizon and nothing more: what a card is doing is its own line, read from its stage.
 
 /// <reference path="../dnd-kit.d.ts" />
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
 
 import { TracksStrategies } from '../generated/strategies';
 import { kernel, useAct } from '../hooks/act';
-import { DONE, descendantsOf, labelOf, layout, type Board as BoardData, type Filter } from '../model';
+import { useCardModels } from '../hooks/board';
+import { DONE, descendantsOf, labelOf, type Board as BoardData, type Filter, type WorkItemEntity } from '../model';
 import { DeleteDialog, takesWithIt } from '../shell/dialogs';
 import { FOCUS } from '../ui';
 import { PlusIcon } from '../ui/icons';
 import { useToast } from '../ui/toasts';
 import { CardFace, SortableCard } from './Card';
 import { Column, Composer, DoneColumn, DoneRail } from './Column';
-import { collide, isLane, laneIn, type Ids, type Item, type Lane } from './lanes';
+import { collide, isLane, laneIn, shareIds, type Ids, type Item, type Lane } from './lanes';
+
+const NO_IDS: string[] = [];
+// The sensors' options are constants: dnd-kit makes a new set of drag handlers, and redraws every card that can be dragged,
+// whenever it is handed options it has not seen before, and a literal in the render is new each time.
+const MOUSE = { activationConstraint: { distance: 5 } };
+const TOUCH = { activationConstraint: { delay: 250, tolerance: 8 } };
+const focusCard = (id: string) => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus()));
 
 interface BoardProps {
-  board: BoardData; filter: Filter; now: number; query: string; narrow: boolean; selected: string | null;
+  board: BoardData; filter: Filter; now: number;
+  /** What the filter and the search leave on the board, by lane: the project page lays it out once and the board draws it. */
+  lanes: Record<string, WorkItemEntity[]>;
+  narrow: boolean; selected: string | null;
   name: (id: string | null) => string;
   adding: string | null; onAdding: (horizon: string | null) => void;
   doneOpen: boolean; onDoneOpen: (open: boolean) => void;
   onOpen: (id: string) => void; onScope: (id: string | null) => void;
 }
 
-export function Board({ board, filter, now, query, narrow, selected, name, adding, onAdding, doneOpen, onDoneOpen, onOpen, onScope }: BoardProps) {
+export function Board({ board, filter, now, lanes, narrow, selected, name, adding, onAdding, doneOpen, onDoneOpen, onOpen, onScope }: BoardProps) {
   const horizons = board.project.horizons;
   const LANES = useMemo(() => [...horizons.map((horizon) => horizon.id), DONE], [horizons]);
   const laneName = (lane: Lane) => (lane === DONE ? 'Done' : horizons.find((horizon) => horizon.id === lane)?.name ?? lane);
-  const lanes = useMemo(() => layout(board, filter, query, now), [board, filter, query, now]);
-  const fromWorld = useMemo<Ids>(() => Object.fromEntries(Object.entries(lanes).map(([lane, items]) => [lane, items.map((item) => item.entity_id)])), [lanes]);
+  const models = useCardModels(board, lanes, { now, name, scope: filter.scope ?? null });
+  // The lanes' ids, each lane the same array as last time while its cards are the same cards in the same order:
+  // the sortable lists below rebuild themselves, and all their cards, when handed a new array.
+  const sharing = useRef<Ids>(undefined);
+  const worldIds = useMemo<Ids>(() => Object.fromEntries(Object.entries(lanes).map(([lane, items]) => [lane, items.map((item) => item.entity_id)])), [lanes]);
+  const fromWorld = (sharing.current = shareIds(sharing.current, worldIds));
   const [drag, setDrag] = useState<{ id: string; ids: Ids } | null>(null);
   // Where a card was just dropped, held until the server has said the same, so the card does not jump back.
   const [held, setHeld] = useState<Ids | null>(null);
@@ -41,7 +56,8 @@ export function Board({ board, filter, now, query, narrow, selected, name, addin
   const [deleting, setDeleting] = useState<Item | null>(null);
   const toast = useToast();
   const { act } = useAct();
-  const settled = useMemo<Ids>(() => {
+  const holding = useRef<Ids>(undefined);
+  const settledNow = useMemo<Ids>(() => {
     if (!held) return fromWorld;
     const shown = new Set(Object.values(fromWorld).flat());
     const kept = Object.fromEntries(LANES.map((lane) => [lane, (held[lane] ?? []).filter((id) => shown.has(id))]));
@@ -49,14 +65,12 @@ export function Board({ board, filter, now, query, narrow, selected, name, addin
     for (const lane of LANES) kept[lane] = [...kept[lane], ...(fromWorld[lane] ?? []).filter((id) => !placed.has(id))];
     return kept;
   }, [held, fromWorld, LANES]);
+  const settled = (holding.current = shareIds(holding.current, settledNow));
   const ids = drag?.ids ?? settled;
   const live = useRef(ids);
   live.current = ids;
   const detect = useMemo(() => collide(() => live.current), []);
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-  );
+  const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH));
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
     if (!over) return;
@@ -107,11 +121,17 @@ export function Board({ board, filter, now, query, narrow, selected, name, addin
     setHeld(null);
     if (placed?.started && item.stage === null) toast.say(`${label} started`);
   };
-  const focusCard = (id: string) => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus()));
+
+  // The handlers every card gets are the same functions on every render, so a card is not drawn again for them: they read
+  // what they need from here at the moment they are called.
+  const latest = useRef({ board, ids, fromWorld, LANES, doneOpen, narrow, onOpen, move, laneName });
+  latest.current = { board, ids, fromWorld, LANES, doneOpen, narrow, onOpen, move, laneName };
 
   /** The keyboard's version of a drag: Shift with an arrow moves the card; a bare arrow moves the focus. */
-  const onCardKey = (e: React.KeyboardEvent, item: Item) => {
-    if (e.target !== e.currentTarget) return;
+  const onCardKey = useCallback((e: React.KeyboardEvent, id: string) => {
+    const { board, fromWorld, LANES, doneOpen, narrow, onOpen, move, laneName } = latest.current;
+    const item = board.byId.get(id);
+    if (!item || e.target !== e.currentTarget) return;
     const lane = laneIn(fromWorld, item.entity_id)!;
     const order = fromWorld[lane];
     const at = order.indexOf(item.entity_id);
@@ -141,15 +161,19 @@ export function Board({ board, filter, now, query, narrow, selected, name, addin
       setSaid(`${item.title} moved to ${laneName(to)}`);
     }
     focusCard(item.entity_id);
-  };
+  }, []);
+  const onDelete = useCallback((id: string) => setDeleting(latest.current.board.byId.get(id) ?? null), []);
+  const onMove = useCallback((id: string, to: Lane, top?: boolean) => {
+    const { board, ids, move } = latest.current;
+    const item = board.byId.get(id);
+    if (item) void move(item, to, top ? ids[to].find((each) => each !== id) ?? null : null, top ? null : [...ids[to]].reverse().find((each) => each !== id) ?? null);
+  }, []);
 
   const card = (id: string) => {
-    const item = board.byId.get(id);
-    return item && <SortableCard key={id} item={item} board={board} now={now} name={name} act={act} selected={selected === id} scope={filter.scope ?? null}
-      onOpen={onOpen} onScope={onScope} onKey={onCardKey} onDelete={() => setDeleting(item)}
-      onMove={(to, top) => void move(item, to, top ? ids[to].find((each) => each !== id) ?? null : null, top ? null : [...ids[to]].reverse().find((each) => each !== id) ?? null)} />;
+    const model = models.get(id);
+    return model && <SortableCard key={id} model={model} act={act} selected={selected === id} onOpen={onOpen} onScope={onScope} onKey={onCardKey} onDelete={onDelete} onMove={onMove} />;
   };
-  const dragged = drag ? board.byId.get(drag.id) : null;
+  const dragged = drag ? models.get(drag.id) : null;
   const columns = narrow ? horizons.filter((horizon) => horizon.id === tab) : horizons;
 
   return (
@@ -167,12 +191,12 @@ export function Board({ board, filter, now, query, narrow, selected, name, addin
       )}
       <div role="group" aria-label="Board" className={`flex min-h-0 flex-1 gap-3 bg-canvas p-3 ${narrow ? '' : 'overflow-x-auto'}`}>
         {columns.map((column) => (
-          <Column key={column.id} lane={column.id} name={column.name} count={(ids[column.id] ?? []).length} ids={ids[column.id] ?? []} dragging={!!drag} narrow={narrow}
+          <Column key={column.id} lane={column.id} name={column.name} count={(ids[column.id] ?? NO_IDS).length} ids={ids[column.id] ?? NO_IDS} dragging={!!drag} narrow={narrow}
             onAdd={() => onAdding(column.id)}
             footer={adding === column.id
               ? <Composer board={board} filter={filter} horizon={column.id} name={column.name} onClose={() => onAdding(null)} onOpen={onOpen} />
               : <button type="button" onClick={() => onAdding(column.id)} className={`flex h-8 w-full items-center gap-1.5 rounded-control px-2 text-sm text-muted transition-colors touch:h-tap hover:bg-fg/5 hover:text-fg ${FOCUS}`}><PlusIcon />Add item</button>}>
-            {(ids[column.id] ?? []).map(card)}
+            {(ids[column.id] ?? NO_IDS).map(card)}
           </Column>
         ))}
         {narrow ? tab === DONE && <DoneColumn ids={ids[DONE]} dragging={!!drag} narrow onCollapse={null}>{ids[DONE].map(card)}</DoneColumn>
@@ -181,7 +205,7 @@ export function Board({ board, filter, now, query, narrow, selected, name, addin
             : <DoneRail count={ids[DONE].length} dragging={!!drag} onOpen={() => onDoneOpen(true)} />}
       </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
-        {dragged && <div className="tracks-app"><CardFace item={dragged} board={board} now={now} name={name} scope={filter.scope ?? null} lifted /></div>}
+        {dragged && <div className="tracks-app"><CardFace model={dragged} lifted /></div>}
       </DragOverlay>
       <span role="status" aria-live="assertive" className="sr-only">{said}</span>
       {deleting && (

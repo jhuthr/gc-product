@@ -9,7 +9,7 @@ import { TypeGlyph } from './icons';
 // --- stages ---------------------------------------------------------------
 
 /** A type's stages as short bars: passed, the current one (amber when it waits on the reader), and still to come. */
-export function StageTrack({ stages, state }: { stages: StageDef[]; state: State }) {
+export function StageTrack({ stages, state }: { stages: StageDef[]; state: Pick<State, 'kind' | 'at' | 'mine'> }) {
   if (!stages.length) return null;
   const done = state.kind === 'done';
   const at = state.at;
