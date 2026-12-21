@@ -181,9 +181,11 @@ class FakeAgent:
             try:
                 with open(os.environ["FAKE_LOGIN_ANSWER"]) as f:
                     said = f.read()
-                break
+                if said:    # an empty file is one the test has made but not yet written
+                    break
             except (KeyError, OSError):
-                await asyncio.sleep(0.02)
+                pass
+            await asyncio.sleep(0.02)
         if said != "ok":
             raise RequestError.internal_error({"details": said})
         keep_login()

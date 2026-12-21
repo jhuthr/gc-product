@@ -417,6 +417,15 @@ class DaytonaProvider(SandboxProvider):
             except daytona_errors.NotFoundError:
                 return None
 
+    async def delete_image(self, name: str) -> None:
+        """Delete the image `name` from the project. Daytona keeps a name whose build failed, and builds a name
+        once, so a failed image is deleted before its name can be built again. One the project lacks is gone."""
+        with _Calls(f'Deleting the image {name}'):
+            try:
+                await self._v2().images.delete(name)
+            except daytona_errors.NotFoundError:
+                return
+
     # The project.
 
     async def inventory(self) -> Inventory:

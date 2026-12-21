@@ -323,7 +323,10 @@ pull.
   ships (`/usr/bin/chromium`), not a browser of its own: after raising either,
   run the tests marked `chromium`.
 - `NODE_MAJOR`, `UV_VERSION`, `PYTHON_NEW` and `CLAUDE_CODE_VERSION`, in
-  `standard/Dockerfile`.
+  `standard/Dockerfile`. `CLAUDE_CODE_VERSION` is an exact version, never a
+  channel such as `stable`: a build installs what its arguments name, so the
+  same files build the same image, and a deploy does not install a release
+  published minutes before.
 - `CLAUDE_AGENT_ACP_VERSION`, `CODEX_ACP_VERSION` and `ANTIGRAVITY_RELEASE`
   (with its two checksums), in `standard/Dockerfile`, are exact on purpose:
   the agents daemon knows their mode ids and how each signs in (`AGENTS` in

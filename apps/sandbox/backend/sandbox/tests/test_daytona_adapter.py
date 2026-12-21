@@ -619,6 +619,22 @@ class ImageTests(DaytonaCase):
 
         self.assertIsNone(await self.provider.image_status('gc-sandbox-standard-0123456789ab'))
 
+    async def test_an_image_is_deleted_by_name_and_one_already_gone_is_fine(self):
+        self.v2.images.delete = AsyncMock()
+
+        await self.provider.delete_image('gc-sandbox-standard-0123456789ab')
+        self.v2.images.delete.assert_awaited_once_with('gc-sandbox-standard-0123456789ab')
+
+        self.v2.images.delete = AsyncMock(side_effect=daytona_errors.NotFoundError('not found', status_code=404))
+        await self.provider.delete_image('gc-sandbox-standard-0123456789ab')
+
+    async def test_an_image_a_machine_still_uses_is_not_deleted(self):
+        self.v2.images.delete = AsyncMock(side_effect=daytona_errors.ConflictError(
+            'image is in use by 1 sandbox(es)', status_code=409))
+
+        with self.assertRaises(ProviderError):
+            await self.provider.delete_image('gc-sandbox-standard-0123456789ab')
+
     async def test_a_build_under_way_can_be_waited_for(self):
         self.v2.images.get = AsyncMock(return_value=SimpleNamespace(status='ready'))
 

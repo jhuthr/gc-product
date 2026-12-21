@@ -17,8 +17,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG UV_VERSION=0.13.10
 # The current Node LTS line (NodeSource packages include npm).
 ARG NODE_MAJOR=26
-# A release channel (stable, latest) or an exact version of Claude Code.
-ARG CLAUDE_CODE_VERSION=stable
+# Claude Code, exactly: a channel (stable, latest) installs whatever it names on the day of the build, and a
+# release minutes old may not be downloadable yet. A machine's `claude` still updates itself once it runs.
+ARG CLAUDE_CODE_VERSION=2.1.352
 # @openai/codex, of the minor version codex-acp brings: a terminal's `codex` and the Agents window share one
 # sign-in and one history.
 ARG CODEX_VERSION=0.178.0
