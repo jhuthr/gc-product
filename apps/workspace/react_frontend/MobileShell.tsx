@@ -11,6 +11,7 @@ import {
 } from './shared';
 import { HistoryButtons } from './HistoryButtons';
 import { WindowHistory } from './history';
+import { useWindowTitle } from './titles';
 import { WindowFrame } from './WindowFrame';
 
 /**
@@ -60,7 +61,7 @@ const tap = 'flex size-tap shrink-0 items-center justify-center rounded-control'
 /** A window's app tile and name, as the switcher and the header show it. */
 function WindowLabel({ win, onApp = false }: { win: WindowEntity; onApp?: boolean }) {
   const app = useWindowApp(win);
-  const name = win.title || win.path;
+  const name = useWindowTitle(win);
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       {app ? <AppIcon entry={app} size="row" /> : <span aria-hidden className="size-6 shrink-0 rounded-control bg-app-none" />}
@@ -154,15 +155,22 @@ function Switcher({ windows, shown, name, onShow, onClose, onSettings, onDismiss
                 className="flex min-h-13 min-w-0 flex-1 items-center rounded-[8px] px-2 text-left hover:bg-fg/5">
                 <WindowLabel win={win} />
               </button>
-              <button type="button" aria-label={`Close ${win.title || win.path}`} onClick={() => onClose(win.entity_id)}
-                className={`${tap} text-muted hover:bg-fg/6 hover:text-fg`}>
-                <CloseIcon />
-              </button>
+              <CloseSwitcherWindow win={win} onClose={onClose} />
             </li>
           ))}
         </ul>
       </div>
     </Sheet>
+  );
+}
+
+function CloseSwitcherWindow({ win, onClose }: { win: WindowEntity; onClose: (id: string) => void }) {
+  const name = useWindowTitle(win);
+  return (
+    <button type="button" aria-label={`Close ${name}`} onClick={() => onClose(win.entity_id)}
+      className={`${tap} text-muted hover:bg-fg/6 hover:text-fg`}>
+      <CloseIcon />
+    </button>
   );
 }
 
@@ -279,7 +287,7 @@ export function MobileShell({ workspace, history: given, name, settings, assista
   const windowsRef = useRef(windows);
   windowsRef.current = windows;
   /** Shows the window already at `address`, or opens one there; answers its id, as the canvas does. */
-  const open = useCallback(async (address: string, title?: string): Promise<string> => {
+  const open = useCallback(async (address: string): Promise<string> => {
     const at = canonicalAddress(address, home);
     const existing = windowsRef.current.find((w) => canonicalAddress(addressOn(w.backend_id, w.path), home) === at);
     if (existing) {
@@ -290,15 +298,15 @@ export function MobileShell({ workspace, history: given, name, settings, assista
       show(existing.entity_id);
       return existing.entity_id;
     }
-    const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address, title }));
+    const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address }));
     history.add(opened.window_id);
     setChosen(opened.window_id);
     setSwitching(false);
     return opened.window_id;
   }, [home, run, show, workspaceId, history]);
 
-  const openFromDock = useCallback((address: string, title: string) => {
-    open(address, title).catch((error) => setFlash(errorText(error)));
+  const openFromDock = useCallback((address: string) => {
+    open(address).catch((error) => setFlash(errorText(error)));
   }, [open, setFlash]);
 
   /** A closed window leaves the history at once; closing the shown one shows the window before it there, else the next highest. */

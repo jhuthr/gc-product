@@ -83,7 +83,7 @@ const workspace = { entity_id: WORKSPACE, name: 'My workspace', apps: null, shor
 let version = 0;
 const put = (id: string, fields: object = {}) => kernel.put({
   entity_id: id, entity_type_id: 'workspace.Window', parent_id: WORKSPACE, version: ++version,
-  backend_id: 'home000001', path: '/tracks', title: id, x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
+  backend_id: 'home000001', path: '/tracks', x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
 });
 
 function show() {
@@ -105,22 +105,22 @@ afterEach(() => {
 
 describe('the workspace on a phone', () => {
   it('shows one window, the workspace’s focused one, filling the screen', () => {
-    put('w1', { z: 1, title: 'Board' });
-    put('w2', { z: 3, title: 'Launch plan', path: '/stacks' });
+    put('w1', { z: 1, path: '/tracks/board' });
+    put('w2', { z: 3, path: '/stacks/launch-plan' });
     show();
     expect(screen.getByText('frame of w2')).toBeTruthy();
     expect(screen.queryByText('frame of w1')).toBeNull();
-    expect(screen.getByTestId('window-titlebar').textContent).toContain('Launch plan');
+    expect(screen.getByTestId('window-titlebar').textContent).toContain('/stacks/launch-plan');
     expect(screen.getByRole('button', { name: 'Windows, 2 open' })).toBeTruthy();
   });
 
   it('moves to another window from the switcher, and makes it the focused one', async () => {
-    put('w1', { z: 1, title: 'Board' });
-    put('w2', { z: 3, title: 'Launch plan' });
+    put('w1', { z: 1, path: '/tracks/board' });
+    put('w2', { z: 3, path: '/stacks/launch-plan' });
     show();
     fireEvent.click(screen.getByRole('button', { name: 'Windows, 2 open' }));
     const list = screen.getByRole('list', { name: 'Open windows' });
-    await act(async () => { fireEvent.click(within(list).getByText('Board')); });
+    await act(async () => { fireEvent.click(within(list).getByText('/tracks/board')); });
     expect(screen.queryByRole('dialog', { name: 'Windows' })).toBeNull();
     expect(screen.getByText('frame of w1').closest('[hidden]')).toBeNull();
     // The one shown before keeps its frame, out of sight, so it comes back as it was.
@@ -129,8 +129,8 @@ describe('the workspace on a phone', () => {
   });
 
   it('closes the shown window and shows the next', async () => {
-    put('w1', { z: 1, title: 'Board' });
-    put('w2', { z: 3, title: 'Launch plan' });
+    put('w1', { z: 1, path: '/tracks/board' });
+    put('w2', { z: 3, path: '/stacks/launch-plan' });
     show();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close window' })); });
     expect(kernel.sent.map(nameOf)).toEqual(['DeleteEntity']);
@@ -139,7 +139,7 @@ describe('the workspace on a phone', () => {
   });
 
   it('opens an app from the dock as a new window, or shows the window already at its address', async () => {
-    put('w1', { z: 1, title: 'Tracks', path: '/tracks' });
+    put('w1', { z: 1, path: '/tracks' });
     show();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tracks' })); });
     expect(kernel.sent).toEqual([]);
@@ -164,38 +164,36 @@ describe('Back and Forward on a phone', () => {
     await act(async () => { fireEvent.click(within(screen.getByRole('list', { name: 'Open windows' })).getByText(title)); });
   };
 
-  it('names a window by its app and title, its path when it has no title, and nothing with no window', () => {
-    const win = (fields: object) => ({ path: '/stacks/abc', title: '', ...fields }) as any;
-    expect(historyLabel('Back', win({ title: 'Roadmap' }), { label: 'Stacks' })).toBe('Back to STACKS / Roadmap');
-    expect(historyLabel('Forward', win({}), { label: 'Stacks' })).toBe('Forward to STACKS / /stacks/abc');
-    expect(historyLabel('Back', win({ title: 'Roadmap' }), null)).toBe('Back to Roadmap');
+  it('names a window by its app and title, and nothing with no window', () => {
+    expect(historyLabel('Back', 'Roadmap', { label: 'Stacks' })).toBe('Back to STACKS / Roadmap');
+    expect(historyLabel('Back', 'Roadmap', null)).toBe('Back to Roadmap');
     expect(historyLabel('Back', null, null)).toBe('Back');
   });
 
   it('starts at the shown window, with nowhere to go', () => {
-    put('w1', { z: 1, title: 'Board' });
-    put('w2', { z: 3, title: 'Launch plan' });
+    put('w1', { z: 1, path: '/tracks/board' });
+    put('w2', { z: 3, path: '/stacks/launch-plan' });
     show();
     expect([backButton().disabled, forwardButton().disabled]).toEqual([true, true]);
     expect(backButton().getAttribute('aria-label')).toBe('Back');
   });
 
   it('shows the window before on Back and the one after on Forward, named as the bar names them', async () => {
-    put('w1', { z: 1, title: 'Board', path: '/tracks' });
-    put('w2', { z: 2, title: 'Launch plan', path: '/stacks' });
-    put('w3', { z: 3, title: 'Roadmap', path: '/tracks' });
+    put('w1', { z: 1, path: '/tracks/board' });
+    put('w2', { z: 2, path: '/stacks/launch-plan' });
+    put('w3', { z: 3, path: '/tracks/roadmap' });
     show();
-    await fromSwitcher('Board');
-    await fromSwitcher('Launch plan');
+    await fromSwitcher('/tracks/board');
+    await fromSwitcher('/stacks/launch-plan');
     expect(shownFrame()).toBe('w2');
-    expect(backButton().title).toBe('Back to TRACKS / Board');
+    expect(backButton().title).toBe('Back to TRACKS / /tracks/board');
 
     kernel.sent.length = 0;
     await act(async () => { fireEvent.click(backButton()); });
     expect(shownFrame()).toBe('w1');
     expect(sent('FocusWindow').map(targetOf)).toEqual(['w1']);
-    expect(forwardButton().getAttribute('aria-label')).toBe('Forward to STACKS / Launch plan');
-    expect(backButton().title).toBe('Back to TRACKS / Roadmap');
+    expect(forwardButton().getAttribute('aria-label')).toBe('Forward to STACKS / /stacks/launch-plan');
+    expect(backButton().title).toBe('Back to TRACKS / /tracks/roadmap');
 
     await act(async () => { fireEvent.click(forwardButton()); });
     expect(shownFrame()).toBe('w2');
@@ -203,16 +201,16 @@ describe('Back and Forward on a phone', () => {
   });
 
   it('forgets a closed window: closing the shown one shows the one before it, and Back skips it', async () => {
-    put('w1', { z: 1, title: 'Board' });
-    put('w2', { z: 2, title: 'Launch plan' });
-    put('w3', { z: 3, title: 'Roadmap' });
+    put('w1', { z: 1, path: '/tracks/board' });
+    put('w2', { z: 2, path: '/stacks/launch-plan' });
+    put('w3', { z: 3, path: '/tracks/roadmap' });
     show();
-    await fromSwitcher('Board');
-    await fromSwitcher('Launch plan');
+    await fromSwitcher('/tracks/board');
+    await fromSwitcher('/stacks/launch-plan');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close window' })); });
     await act(async () => kernel.put({ ...kernel.entities.get('w2'), deleted: true, version: ++version }));
     expect(shownFrame()).toBe('w1');
-    expect(backButton().title).toBe('Back to TRACKS / Roadmap');
+    expect(backButton().title).toBe('Back to TRACKS / /tracks/roadmap');
     expect(forwardButton().disabled).toBe(true);
   });
 });

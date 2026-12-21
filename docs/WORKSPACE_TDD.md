@@ -106,7 +106,7 @@ window's own, and a reload closes it.
 | Type id | Access shape | Parent | `can_contain` | Typed fields (column-bound) |
 | ------- | ------------ | ------ | ------------- | --------------------------- |
 | `workspace.Workspace` | Personal; never shared | none | Window | `name`, `apps`, `shortcuts`, `focused_window_id`, `agent_mirror` |
-| `workspace.Window` | Its workspace's | Workspace | none | `backend_id`, `path`, `title`, `x`, `y`, `width`, `height`, `z` |
+| `workspace.Window` | Its workspace's | Workspace | none | `backend_id`, `path`, `x`, `y`, `width`, `height`, `z` (`title`, from before window titles were derived, is no longer read or written) |
 
 `apps` is an ordered list of addresses: the catalog entries this workspace
 shows, in icon order. An address with no catalog entry is skipped when
@@ -179,7 +179,7 @@ different view state (Open items).
 | `UpdateWorkspace(name?, apps?, shortcuts?)` | Workspace | Validates each app against the catalog and each shortcut's address. |
 | `OpenWindow(address, x?, y?, width?, height?)` | Workspace | Validates the address, creates a window and focuses it. With no position, places it beside the focused window. |
 | `MoveWindow(x?, y?, width?, height?)` | Window | Sets geometry. |
-| `NavigateWindow(address, title?)` | Window | Sets the window's deployment and path. Run by the host when the framed app reports a page, and by an agent to send the window somewhere. |
+| `NavigateWindow(address)` | Window | Sets the window's deployment and path. Run by the host when the framed app reports a page, and by an agent to send the window somewhere. |
 | `FocusWindow()` | Window | Raises `z` and sets the workspace's `focused_window_id`. |
 | `DeleteEntity` | Window, Workspace | Closes a window; deletes a workspace and its windows. |
 
@@ -338,7 +338,7 @@ The canvas is in one of three modes:
   than that keeps the key; the title bar's "Done" is the way out there.
 
 - **A window is an iframe.** Its `src` is its deployment's `web_url` and its path. The
-  title bar shows the window's title and, for a connection, its handle.
+  title bar shows the window's app, its title (Window titles) and, for a connection, its handle.
 - **Writes happen when a gesture ends.** Drag stop and resize end run
   `MoveWindow`; nothing is written during the gesture. The local position
   is used until the stored one arrives.
@@ -382,6 +382,29 @@ The canvas is in one of three modes:
   and gc's own windows hold one socket to gc's backend; a connection's
   windows hold one to theirs. Nothing in the workspace takes part.
 
+### Window titles
+
+A window is called what it shows, worked out when it is drawn; nothing
+stores it. The title bar, the phone's window bar and switcher, Back and
+Forward, and the workspace's agent view (`title · address` per window)
+name it the same way, first of:
+
+1. **Its app's label at the app's home:** a window at a catalog entry's
+   address is called by the entry's label ("Stacks").
+2. **The name of the entity it shows,** read live (the entity's
+   `display_name`), so a rename shows at once. The entity is the one the
+   address names with `?shows=<backend id>/<local id>` (Stacks names the
+   document open in a stack this way, Tracks the item open over a
+   project), else its own page's (`/e/<backend id>/<local id>`), else the
+   one an app's route names (`/sandbox/{entity}/terminal`). The host reads
+   entities on the home deployment only; an entity the reader cannot read
+   names nothing.
+3. **Its path,** truncated to fit.
+
+The browser tab is the workspace's name and "· Waylink", whichever window
+is in front. The page's own `document.title`, which the framed app sends
+with `gc/notifications/navigated`, is not used.
+
 ### The bridge
 
 The bridge is JSON-RPC 2.0 over `postMessage`, the envelope MCP Apps uses,
@@ -394,7 +417,7 @@ so every app on the framework speaks it without app code.
 | `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, keys, token, expires_at, settings}`; `keys` are the key presses the host takes, each `{code, ctrl, meta, alt, shift}`; `settings` the host settings, `{agent_mirror}`. |
 | `gc/token` | framed app → host | request | A current token: `{token, expires_at}`. |
 | `gc/open` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
-| `gc/notifications/navigated` | framed app → host | notification | `{address, title}`: the page the window is now on. |
+| `gc/notifications/navigated` | framed app → host | notification | `{address, title, app}`: the page the window is now on. The host records `address` only; `title` is not a window's title (Window titles). |
 | `gc/notifications/key` | framed app → host | notification | One of the host's `keys` was pressed in the app, as listed. The app does not see it. gc takes ⌃Space only. |
 | `gc/navigate` | host → framed app | request | `{address}`: go to this page. |
 | `gc/notifications/settings` | host → framed app | notification | The host settings again, whole, after one changed. |

@@ -6,6 +6,7 @@ import { FrameChannel, HOST_COMMANDS, PROTOCOL, SETTINGS_NOTIFICATION, type Host
 import { HOST_KEYS } from './keyboard';
 import { WorkspaceStrategies } from './generated/strategies';
 import { useShell, type WindowEntity, type WorkspaceEntity } from './shared';
+import { useWindowTitle } from './titles';
 import { expiryOf, useTokens, type Token } from './tokens';
 
 /** How long a window's page must settle before the window records it. */
@@ -39,14 +40,13 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const tokens = useTokens();
   const backendId = win?.backend_id || null;
   const path = win?.path ?? null;
+  const name = useWindowTitle(win);
 
   const [frame, setFrame] = useState<Frame | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const stored = useRef(path);
   stored.current = path;
-  const storedTitle = useRef(win?.title ?? '');
-  storedTitle.current = win?.title ?? '';
   const reported = useRef<string | null>(null);
   // The window's own recordings not yet answered; the server's replies to the earlier ones are stale.
   const recording = useRef(0);
@@ -116,19 +116,19 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
     bridge.handle('gc/notifications/navigated', (params) => {
       if (typeof params?.address !== 'string' || !params.address.startsWith('/')) return;
       const now: string = params.address;
-      const title = typeof params.title === 'string' && params.title ? params.title : undefined;
       reported.current = now;
       if (timer === undefined) recording.current += 1;
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
-        // The same place under a new title (a sandbox's name, once it has loaded) is still worth recording.
-        if (now === stored.current && (!title || title === storedTitle.current)) {
+        // The page's own `title` is not recorded: it is read before the page has named itself, and an app
+        // that never sets one reports the shell's placeholder. The window is named after what it shows.
+        if (now === stored.current) {
           recording.current -= 1;
           return;
         }
         // A page the workspace does not frame (its own home, say) stays unrecorded.
-        run(WorkspaceStrategies.navigateWindow(windowId, { address: addressOn(frame.backendId, now), title }))
+        run(WorkspaceStrategies.navigateWindow(windowId, { address: addressOn(frame.backendId, now) }))
           .catch(() => undefined)
           .finally(() => { recording.current -= 1; });
       }, NAVIGATED_DEBOUNCE_MS);
@@ -164,7 +164,7 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
       key={`${frame.backendId}:${frame.src}`}
       ref={iframe}
       src={frame.src}
-      title={win.title || win.path}
+      title={name}
       // An app in a window may put one of its parts on the whole screen (Tracks presents a tab).
       allow="fullscreen"
       className="h-full w-full border-0 bg-surface"

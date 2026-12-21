@@ -10,6 +10,7 @@ import { rectOf, useCanvas, type WindowNode } from './controller';
 import { resizeRect, type Rect, type ResizeDirection } from './layout';
 import { useIsLive } from './live';
 import { hueColorOf, useShell, useWindowApp, type WindowEntity } from './shared';
+import { useWindowTitle } from './titles';
 import { WindowFrame } from './WindowFrame';
 
 const HANDLES: Array<{ name: string; dir: ResizeDirection; className: string }> = [
@@ -97,7 +98,7 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
   const handle = backendId && backendId !== home
     ? catalog?.deployments.find((d) => d.backend_id === backendId)?.handle ?? null
     : null;
-  const name = win?.title || win?.path;
+  const name = useWindowTitle(win);
   const app = useWindowApp(win);
   const hue = hueColorOf(app);
 

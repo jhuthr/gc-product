@@ -155,9 +155,9 @@ class WindowTests(WorkspaceTestCase):
         window_id = await self.open_window(carl, workspace_id)
 
         await self.run_strategy(carl, MoveWindow.request_constructor(window_id, x=-5, width=500))
-        await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address='/agents', title='Agents'))
+        await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address='/agents?tab=open'))
         window = await self.get_entity(carl, window_id)
-        self.assertEqual((window.x, window.width, window.title), (-5, 500, 'Agents'))
+        self.assertEqual((window.x, window.width, window.path), (-5, 500, '/agents?tab=open'))
         with self.assertRaises(InvalidRequest):
             await self.run_strategy(carl, MoveWindow.request_constructor(window_id, width=10))
 
@@ -184,3 +184,13 @@ class WindowTests(WorkspaceTestCase):
         await self.run_strategy(carl, DeleteEntity.request_constructor(workspace_id))
 
         self.assertNotIsInstance(await self.get_entity(carl, window_id), Window)
+
+    async def test_a_window_takes_no_title_it_is_named_after_what_it_shows(self):
+        carl = await self.create_user('carl')
+        workspace_id = await self.create_workspace(carl)
+        window_id = await self.open_window(carl, workspace_id)
+
+        with self.assertRaises(InvalidRequest):
+            await self.open_window(carl, workspace_id, title='Mine')
+        with self.assertRaises(InvalidRequest):
+            await self.run_strategy(carl, NavigateWindow.request_constructor(window_id, address='/agents', title='Mine'))

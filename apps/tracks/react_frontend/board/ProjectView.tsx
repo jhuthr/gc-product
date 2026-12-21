@@ -6,6 +6,7 @@ import { defineView, useEntity, useHost, useViewState } from '@graphcore/react-k
 
 import { TracksStrategies } from '../generated/strategies';
 import { useAct } from '../hooks/act';
+import { useShownInAddress } from '../hooks/address';
 import { useAgents, useBoard, useNamer, usePeople } from '../hooks/board';
 import { useNow, useWidth } from '../hooks/device';
 import { Detail, type Panes } from '../item/Detail';
@@ -38,6 +39,7 @@ function ProjectBoard({ project, initialItem }: { project: ProjectEntity; initia
   const [frame, width] = useWidth<HTMLDivElement>();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(initialItem ?? null);
+  useShownInAddress(selected, setSelected, initialItem ?? null);
   const [adding, setAdding] = useState<string | null>(null);
   const [settings, setSettings] = useState<string | null | false>(false);
   // The type whose layout is being built, and whether its settings were open before.

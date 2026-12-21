@@ -19,7 +19,6 @@ export type WindowEntity = Entity & {
   /** The deployment the window is on, and the path there. */
   backend_id: string;
   path: string;
-  title: string;
   x: number;
   y: number;
   width: number;

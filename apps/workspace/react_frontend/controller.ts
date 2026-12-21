@@ -269,7 +269,7 @@ export function createController({ workspaceId, flow, state, live, history, cont
     setTimeout(drop, NODE_WAIT_MS);
     if (!state.get().focusedId) reveal(rect, origin);
     try {
-      const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address, title, ...rect }));
+      const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address, ...rect }));
       whenNode(opened.window_id, () => {
         drop();
         if (follows && state.get().focusedId === originId) enterFocus(opened.window_id);

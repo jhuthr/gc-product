@@ -93,17 +93,30 @@ async def _(w: WorkspaceDsl):
     ana = w.as_('Ana')
     studio = await ana.creates_a_workspace('Studio')
     me = await ana.entity_id()
-    await ana.opens_a_window(studio, await ana.own_page(), title='Me')
+    await ana.opens_a_window(studio, await ana.own_page())
 
     seen = await ana.agent_opens(address_of(studio))
     assert 'Workspace: Studio' in seen
-    assert f'Me · {me}' in seen
+    assert f' · {me} · window ' in seen
 
-    opened = await ana.agent_calls(address_of(studio), 'open_window', address=me, title='Me again')
+    opened = await ana.agent_calls(address_of(studio), 'open_window', address='/agents')
 
-    assert opened['result']['address'] == me
+    assert opened['result']['address'].endswith('/agents')
     assert len(await ana.windows_of(studio)) == 2
-    assert 'Me again' in await ana.agent_opens(address_of(studio))
+    assert '- Agents · ' in await ana.agent_opens(address_of(studio))
+
+
+@scenario('R6', 'A window is named after what it shows, and an agent reads the same name')
+async def _(w: WorkspaceDsl):
+    ana = w.as_('Ana')
+    studio = await ana.creates_a_workspace('Studio')
+    window = await ana.opens_a_window(studio, '/agents')
+    assert '- Agents · ' in await ana.agent_opens(address_of(studio))
+
+    await ana.agent_calls(address_of(window), 'navigate', address='/agents?tab=all')
+    seen = await ana.agent_opens(address_of(studio))
+    assert '- /agents?tab=all · ' in seen
+    assert 'GraphCore dev shell' not in seen
 
 
 @scenario('R6', 'An agent’s home lists the person’s workspaces')

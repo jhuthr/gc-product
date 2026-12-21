@@ -25,6 +25,7 @@ import { SettingsIcon } from './icons';
 import { Settings } from './Settings';
 import { WorkspaceStrategies } from './generated/strategies';
 import { ShellProvider, WORKSPACE, errorText, useRun, type WindowEntity, type WorkspaceEntity } from './shared';
+import { useTabTitle, useWindowTitle } from './titles';
 import { TokenSource } from './tokens';
 import { WindowFrame } from './WindowFrame';
 
@@ -197,6 +198,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const history = useMemo(() => new WindowHistory(), [entityId]);
   // Desktop only for now: the phone shell's windows each have their own bar.
   useWorkspaceMirror(entityId ?? null, !hosted && !mobile && workspace?.agent_mirror === true);
+  useTabTitle(workspace?.name ?? '');
 
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (!entityId || !workspace) return <Notice>Loading the workspace…</Notice>;
@@ -250,18 +252,26 @@ function WindowAlone({ entityId }: { entityId?: string | null }) {
   if (!entityId || !win) return <Notice>Loading the window…</Notice>;
   return (
     <ShellProvider>
-      <TokenSource>
-        <div className="flex h-full w-full flex-col">
-          <div className="flex h-10 shrink-0 items-center border-b border-line bg-surface-2 px-3 text-sm font-medium text-fg">
-            <span className="flex-1 truncate">{win.title || win.path}</span>
-            <UserMenu />
-          </div>
-          <div className="min-h-0 flex-1">
-            <WindowFrame windowId={entityId} workspaceId={win.parent_id ?? null} />
-          </div>
-        </div>
-      </TokenSource>
+      <WindowAloneShown win={win} />
     </ShellProvider>
+  );
+}
+
+function WindowAloneShown({ win }: { win: WindowEntity }) {
+  const name = useWindowTitle(win);
+  const entityId = win.entity_id;
+  return (
+    <TokenSource>
+      <div className="flex h-full w-full flex-col">
+        <div className="flex h-10 shrink-0 items-center border-b border-line bg-surface-2 px-3 text-sm font-medium text-fg">
+          <span className="flex-1 truncate">{name}</span>
+          <UserMenu />
+        </div>
+        <div className="min-h-0 flex-1">
+          <WindowFrame windowId={entityId} workspaceId={win.parent_id ?? null} />
+        </div>
+      </div>
+    </TokenSource>
   );
 }
 

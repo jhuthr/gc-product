@@ -7,6 +7,7 @@ import { useCanvas } from './controller';
 import { FitIcon, MinusIcon, PlusIcon } from './icons';
 import { GRID, type Guide } from './layout';
 import type { WindowEntity } from './shared';
+import { useWindowTitle } from './titles';
 
 const LEVEL = 4;
 const MIN_SPACING = 12;
@@ -85,11 +86,12 @@ export function ModeIndicator({ state }: { state: CanvasState }) {
   const navigating = useCanvasState(state, (s) => s.navigating && !s.focusedId);
   const selectedId = useStore((s) => s.nodes.find((n) => n.selected)?.id ?? null);
   const win = useEntity(navigating ? selectedId : null) as WindowEntity | null;
+  const name = useWindowTitle(win);
   if (!navigating) return null;
   return (
     <div data-testid="mode-indicator" className="gc-float absolute left-1/2 top-3 z-30 flex h-9 -translate-x-1/2 items-center gap-3 rounded-[8px] px-3 text-[11px] text-muted">
       <span className="font-semibold tracking-wider text-fg">NAVIGATE</span>
-      {win && <span data-testid="mode-window" className="max-w-[160px] truncate text-fg">{win.title || win.path}</span>}
+      {win && <span data-testid="mode-window" className="max-w-[160px] truncate text-fg">{name}</span>}
       <span aria-hidden className="h-4 w-px bg-fg/10" />
       <span><Key>←↑→↓</Key> move</span>
       <span><Key>+ −</Key> zoom</span>

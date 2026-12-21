@@ -5,6 +5,7 @@ import { addressOn } from './addresses';
 import { chooseTheme, readTheme, type ThemeChoice } from './appearance';
 import { AppIcon } from './Dock';
 import { WorkspaceStrategies } from './generated/strategies';
+import { useWindowTitle } from './titles';
 import {
   AccountIcon, AppearanceIcon, AppsIcon, CheckIcon, CloseIcon, ConnectionsIcon, DownIcon, MirrorIcon, MoonIcon, NextIcon,
   PlusIcon, ShortcutIcon, SunIcon, SystemIcon, UpIcon,
@@ -121,6 +122,7 @@ function Shortcuts({ workspace, update }: { workspace: WorkspaceEntity; update: 
   const focused = useEntity(workspace.focused_window_id) as WindowEntity | null;
   const address = focused ? addressOn(focused.backend_id, focused.path) : '';
   const offered = focused && !focused.deleted && !workspace.shortcuts.some((s) => s.address === address);
+  const name = useWindowTitle(focused);
   const kept = workspace.shortcuts.map((s) => ({ label: s.label ?? s.address, address: s.address }));
 
   return (
@@ -140,8 +142,8 @@ function Shortcuts({ workspace, update }: { workspace: WorkspaceEntity; update: 
       )}
       {offered && (
         <button type="button" data-testid="add-shortcut" className={`${button} max-w-full`}
-          onClick={() => void update({ shortcuts: [...kept, { label: focused.title || focused.path, address }] })}>
-          <PlusIcon size={14} /><span className="truncate">Add “{focused.title || focused.path}”</span>
+          onClick={() => void update({ shortcuts: [...kept, { label: name, address }] })}>
+          <PlusIcon size={14} /><span className="truncate">Add “{name}”</span>
         </button>
       )}
     </div>

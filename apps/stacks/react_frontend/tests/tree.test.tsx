@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const STACK_ID = 'gc://b1/stack1';
@@ -64,7 +64,7 @@ vi.mock('@graphcore/react-kernel', async (importOriginal) => {
 
 vi.mock('../DocumentView', () => ({ DocumentPane: () => null }));
 
-import { StackView } from '../StackView';
+import { StackView, shownIn } from '../StackView';
 
 const add = (entity_id: string, entity_type_id: string, name: string, parent_id = STACK_ID) =>
   kernel.entities.set(entity_id, { entity_id, entity_type_id, name, title: name, parent_id });
@@ -240,5 +240,61 @@ describe('the tree’s rows line up', () => {
       expect(within(item).queryByRole('button')).toBeNull();
       for (const span of leading(item)) expect(span.className).toContain('shrink-0');
     }
+  });
+});
+
+describe('the selected document in the address (WAY-198)', () => {
+  const STACK = 'gc://z9xs2xn2a7/abcdefghjkmn';
+  const DOC_A = 'gc://z9xs2xn2a7/aaaaaaaaaaaa';
+  const DOC_B = 'gc://z9xs2xn2a7/bbbbbbbbbbbb';
+  let location = '';
+
+  function Where() {
+    const at = useLocation();
+    location = `${at.pathname}${at.search}`;
+    return null;
+  }
+
+  beforeEach(() => {
+    kernel.entities.clear();
+    kernel.view = { expanded: [], selected: null };
+    kernel.entities.set(STACK, { entity_id: STACK, entity_type_id: 'stacks.Stack', name: 'Engineering' });
+    kernel.entities.set(DOC_A, { entity_id: DOC_A, entity_type_id: 'stacks.Document', title: 'Alpha', name: 'Alpha', parent_id: STACK });
+    kernel.entities.set(DOC_B, { entity_id: DOC_B, entity_type_id: 'stacks.Document', title: 'Beta', name: 'Beta', parent_id: STACK });
+  });
+  afterEach(cleanup);
+
+  const show = (at: string) => render(
+    <MemoryRouter initialEntries={[at]}>
+      <Routes><Route path="*" element={<><StackView entityId={STACK} /><Where /></>} /></Routes>
+    </MemoryRouter>,
+  );
+
+  it('names the document chosen in the tree', () => {
+    show('/e/z9xs2xn2a7/abcdefghjkmn');
+    expect(location).toBe('/e/z9xs2xn2a7/abcdefghjkmn');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
+
+    expect(location).toBe('/e/z9xs2xn2a7/abcdefghjkmn?shows=z9xs2xn2a7%2Faaaaaaaaaaaa');
+    expect(shownIn(new URLSearchParams(location.split('?')[1]))).toBe(DOC_A);
+  });
+
+  it('opens the document an address names, over the one last selected', () => {
+    kernel.view = { expanded: [], selected: DOC_A };
+    show('/e/z9xs2xn2a7/abcdefghjkmn?shows=z9xs2xn2a7/bbbbbbbbbbbb');
+    expect(kernel.view.selected).toBe(DOC_B);
+  });
+
+  it('puts the last selected document in an address that names none', () => {
+    kernel.view = { expanded: [], selected: DOC_B };
+    show('/e/z9xs2xn2a7/abcdefghjkmn');
+    expect(location).toBe('/e/z9xs2xn2a7/abcdefghjkmn?shows=z9xs2xn2a7%2Fbbbbbbbbbbbb');
+  });
+
+  it('takes no entity from a malformed parameter', () => {
+    expect(shownIn(new URLSearchParams('shows=gc://x'))).toBeNull();
+    expect(shownIn(new URLSearchParams('shows=z9xs2xn2a7/AAAAAAAAAAAA'))).toBeNull();
+    expect(shownIn(new URLSearchParams(''))).toBeNull();
   });
 });

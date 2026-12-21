@@ -1,9 +1,15 @@
 """Agent views of the workspace app (WORKSPACE_TDD.md, Agent views and tools)."""
+import re
+from urllib.parse import parse_qs, urlsplit
+
 from graphcore.agent_frontend import agent_view, join_address, strategy_tool
 from graphcore.agent_frontend.base.views import deployment_tools, deployments_section, routes_section
+from graphcore.public.errors import InvalidRequest, NotFound
+from graphcore.public.routes import resolve
 
 WORKSPACE = 'workspace.Workspace'
 WINDOW = 'workspace.Window'
+ID_SEGMENTS = re.compile(r'^([0-9a-hjkmnp-tv-z]{10})/([0-9a-hjkmnp-tv-z]{12})$')
 
 
 async def _my_workspaces(ctx) -> list:
@@ -52,6 +58,30 @@ def shows(window) -> str:
     return join_address(window.backend_id, window.path)
 
 
+def shown_in(path: str):
+    """The entity a page's `shows` parameter names (`?shows=<backend id>/<local id>`), or None."""
+    named = ID_SEGMENTS.match((parse_qs(urlsplit(path).query).get('shows') or [''])[0])
+    return f"gc://{named[1]}/{named[2]}" if named else None
+
+
+async def title_of(ctx, window, entries: list[dict]) -> str:
+    """What `window` is called, as its title bar names it (WORKSPACE_TDD.md, Window titles): its
+    app's label at the app's home (`entries`, the catalog's), else the name of the entity it shows
+    (the one its `shows` parameter names, else its route's), read now, else its path."""
+    address = shows(window)
+    entry = next((e for e in entries if e['address'] == address), None)
+    if entry is not None:
+        return entry['label']
+    entity_id = shown_in(window.path)
+    if entity_id is None:
+        try:
+            entity_id = (await resolve(ctx.principal, address)).entity_id
+        except (InvalidRequest, NotFound):
+            entity_id = None
+    entity = await ctx.get(entity_id) if entity_id else None
+    return (entity.display_name if entity is not None else None) or window.path
+
+
 async def workspace_tools(ctx, workspace) -> list:
     return [
         strategy_tool('OpenWindow', name='open_window', bind=workspace.entity_id),
@@ -63,6 +93,7 @@ async def workspace_tools(ctx, workspace) -> list:
 async def workspace(ctx, w) -> list:
     windows = sorted(await ctx.children(w, WINDOW), key=lambda win: -win.z)
     apps = await shown_apps(ctx, w)
+    entries = (await ctx.catalog())['entries']
     parts = [
         f"Workspace: {w.name}",
         f"Agent mirror: {'on' if w.agent_mirror else 'off'} (each window offers what an agent reads there; `update` agent_mirror)",
@@ -75,7 +106,7 @@ async def workspace(ctx, w) -> list:
         parts.append("None open. Open one with `open_window`.")
     for window in windows:
         focused = " · focused" if window.entity_id == w.focused_window_id else ''
-        parts.append(f"- {window.title or 'Untitled'} · {shows(window)} · window {window.entity_id}{focused}")
+        parts.append(f"- {await title_of(ctx, window, entries)} · {shows(window)} · window {window.entity_id}{focused}")
     focused = next((win for win in windows if win.entity_id == w.focused_window_id), None)
     if focused is not None:
         parts += ["## In the focused window", ctx.place(shows(focused), full=True)]
@@ -94,7 +125,7 @@ async def window_tools(ctx, window) -> list:
 @agent_view('workspace.window', default_for=[WINDOW], tools=window_tools)
 async def window(ctx, win) -> list:
     return [
-        f"Window: {win.title or 'Untitled'}",
+        f"Window: {await title_of(ctx, win, (await ctx.catalog())['entries'])}",
         f"Shows: {shows(win)}",
         f"At ({win.x:g}, {win.y:g}), {win.width:g} × {win.height:g}, layer {win.z}",
         f"On workspace: {win.parent_id}",

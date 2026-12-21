@@ -44,7 +44,6 @@ export const WorkspaceStrategies = {
     targetEntityId: string | null,
     params: {
       address: string;
-      title?: string;
       x?: number;
       y?: number;
       width?: number;
@@ -56,7 +55,6 @@ export const WorkspaceStrategies = {
       target_entity_id: targetEntityId,
       param_config: {
         address: params.address,
-        title: params.title,
         x: params.x,
         y: params.y,
         width: params.width,
@@ -90,7 +88,6 @@ export const WorkspaceStrategies = {
     targetEntityId: string | null,
     params: {
       address: string;
-      title?: string;
     },
   ) {
     return {
@@ -98,7 +95,6 @@ export const WorkspaceStrategies = {
       target_entity_id: targetEntityId,
       param_config: {
         address: params.address,
-        title: params.title,
       },
     };
   },

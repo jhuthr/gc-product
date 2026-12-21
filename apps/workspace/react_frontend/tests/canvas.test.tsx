@@ -82,7 +82,7 @@ const WORKSPACE = 'gc://home000001/workspace001';
 let version = 0;
 const windowAt = (id: string, fields: object = {}) => ({
   entity_id: id, entity_type_id: 'workspace.Window', parent_id: WORKSPACE, version: ++version,
-  backend_id: 'home000001', path: '/agents', title: id, x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
+  backend_id: 'home000001', path: `/agents/${id}`, x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
 });
 
 beforeAll(() => {
@@ -106,10 +106,12 @@ function Probe() {
   return null;
 }
 
-async function canvasWithThreeWindows() {
-  kernel.put(windowAt('w1', { x: 0, z: 1 }));
-  kernel.put(windowAt('w2', { x: 500, z: 2 }));
-  kernel.put(windowAt('w3', { x: 1000, z: 3 }));
+/** Three windows side by side, each at a page of its own, or all at `path`. */
+async function canvasWithThreeWindows(path?: string) {
+  const at = path ? { path } : {};
+  kernel.put(windowAt('w1', { x: 0, z: 1, ...at }));
+  kernel.put(windowAt('w2', { x: 500, z: 2, ...at }));
+  kernel.put(windowAt('w3', { x: 1000, z: 3, ...at }));
   render(
     <div style={{ width: 1600, height: 900 }}>
       <ShellProvider>
@@ -134,7 +136,7 @@ describe('one window changing', () => {
   it('renders that window and no other when its page changes', async () => {
     await canvasWithThreeWindows();
 
-    await act(async () => kernel.put(windowAt('w1', { path: '/e/home000001/abcdefghjkmn', title: 'A note', z: 1 })));
+    await act(async () => kernel.put(windowAt('w1', { path: '/e/home000001/abcdefghjkmn', z: 1 })));
 
     expect(rendered()).toEqual({ w1: true, w2: false, w3: false });
   });
@@ -241,7 +243,7 @@ describe('opening an address', () => {
   const opened = () => kernel.sent.filter((p) => p.strategy_name === 'OpenWindow');
 
   it('focuses the window that already shows it, the highest of several, and makes no second one', async () => {
-    await canvasWithThreeWindows();
+    await canvasWithThreeWindows('/agents');
     let id = '';
     await act(async () => { id = await canvas.open('/c/home000001/agents/'); });
     expect(id).toBe('w3');
@@ -287,8 +289,8 @@ describe('going back and forward between windows', () => {
     expect(focusedId()).toBe('w2');
     const back = focusBar().getByTestId('history-back') as HTMLButtonElement;
     expect(back.disabled).toBe(false);
-    expect(back.title).toBe('Back to w1');
-    expect(back.getAttribute('aria-label')).toBe('Back to w1');
+    expect(back.title).toBe('Back to /agents/w1');
+    expect(back.getAttribute('aria-label')).toBe('Back to /agents/w1');
     expect((focusBar().getByTestId('history-forward') as HTMLButtonElement).disabled).toBe(true);
 
     kernel.reads.clear();
@@ -297,9 +299,9 @@ describe('going back and forward between windows', () => {
     expect(focusedId()).toBe('w1');
     // Only the two windows involved render; the history itself renders none.
     expect(rendered()).toEqual({ w1: true, w2: true, w3: false });
-    expect(focusBar().getByTestId('history-forward').title).toBe('Forward to w2');
+    expect(focusBar().getByTestId('history-forward').title).toBe('Forward to /agents/w2');
     // w3, on top when the workspace loaded, is where the history started.
-    expect(focusBar().getByTestId('history-back').title).toBe('Back to w3');
+    expect(focusBar().getByTestId('history-back').title).toBe('Back to /agents/w3');
 
     await press(focusBar().getByTestId('history-forward'));
     expect(focusedId()).toBe('w2');
@@ -316,7 +318,7 @@ describe('going back and forward between windows', () => {
     await done();
     await focus('w3');
     expect((focusBar().getByTestId('history-forward') as HTMLButtonElement).disabled).toBe(true);
-    expect(focusBar().getByTestId('history-back').title).toBe('Back to w1');
+    expect(focusBar().getByTestId('history-back').title).toBe('Back to /agents/w1');
   });
 
   it('skips a window that was closed', async () => {
@@ -328,7 +330,7 @@ describe('going back and forward between windows', () => {
     await act(async () => kernel.put(windowAt('w3', { x: 1000, z: 9 })));
     await focus('w3');
     await act(async () => kernel.put({ ...windowAt('w2'), deleted: true }));
-    expect(focusBar().getByTestId('history-back').title).toBe('Back to w1');
+    expect(focusBar().getByTestId('history-back').title).toBe('Back to /agents/w1');
     await press(focusBar().getByTestId('history-back'));
     expect(focusedId()).toBe('w1');
   });
@@ -338,7 +340,7 @@ describe('going back and forward between windows', () => {
     await act(async () => { fireEvent.click(windowNode('w1').querySelector('[data-testid="window-shield"]')!); });
     await act(async () => { fireEvent.click(windowNode('w2').querySelector('[data-testid="window-shield"]')!); });
     const back = canvasPair().getByTestId('history-back') as HTMLButtonElement;
-    expect(back.title).toBe('Back to w1');
+    expect(back.title).toBe('Back to /agents/w1');
 
     kernel.sent.length = 0;
     kernel.reads.clear();
@@ -347,7 +349,7 @@ describe('going back and forward between windows', () => {
     expect(focusedOn()).toEqual(['w1']);
     expect(windowNode('w1').closest('.react-flow__node')!.classList.contains('selected')).toBe(true);
     expect(rendered()).toEqual({ w1: false, w2: false, w3: false });
-    expect(canvasPair().getByTestId('history-forward').title).toBe('Forward to w2');
+    expect(canvasPair().getByTestId('history-forward').title).toBe('Forward to /agents/w2');
   });
 
   it('goes back on ⌥← on the canvas, and leaves it to the app in focus', async () => {

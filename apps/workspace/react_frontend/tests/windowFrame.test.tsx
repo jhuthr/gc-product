@@ -126,21 +126,18 @@ describe('a window following its framed app', () => {
     expect(navigationsSent()).toEqual(['/d']);
   });
 
-  it('records the title of a page whose address is the one already stored', () => {
-    state.window = { ...state.window, title: '' };
+  it('records the page a window moves to, never the title the page reports (WAY-198)', () => {
     act(() => {
-      state.channel!.handlers.get('gc/notifications/navigated')!({ address: '/a', title: 'gc-test' });
-      vi.advanceTimersByTime(300);
-    });
-    expect(state.runs.map((r) => r.request.param_config)).toEqual([{ address: '/c/home000001/a', title: 'gc-test' }]);
-  });
-
-  it('records nothing when neither the address nor the title changed', () => {
-    act(() => {
-      state.channel!.handlers.get('gc/notifications/navigated')!({ address: '/a', title: 'A' });
+      state.channel!.handlers.get('gc/notifications/navigated')!({ address: '/a', title: 'GraphCore dev shell' });
       vi.advanceTimersByTime(300);
     });
     expect(state.runs).toEqual([]);
+
+    act(() => {
+      state.channel!.handlers.get('gc/notifications/navigated')!({ address: '/b', title: 'GraphCore dev shell' });
+      vi.advanceTimersByTime(300);
+    });
+    expect(state.runs.map((r) => r.request.param_config)).toEqual([{ address: '/c/home000001/b' }]);
   });
 });
 

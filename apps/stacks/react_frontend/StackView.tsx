@@ -1,5 +1,5 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   EntityView, Loading, SkeletonLines, SkeletonList, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery,
   useViewState,
@@ -63,10 +63,47 @@ function watcher(scroller: () => Element | null): Watch | null {
   };
 }
 
+const SHOWS = 'shows';
+const ID_SEGMENTS = /^([0-9a-hjkmnp-tv-z]{10})\/([0-9a-hjkmnp-tv-z]{12})$/;
+
+/** The entity a page's `shows` parameter names (`?shows=<backend id>/<local id>`), or null. */
+export function shownIn(search: URLSearchParams): string | null {
+  const match = ID_SEGMENTS.exec(search.get(SHOWS) ?? '');
+  return match ? `gc://${match[1]}/${match[2]}` : null;
+}
+
+/**
+ * Keeps the selected document in the page's address, as `?shows=`, so a workspace window names it and
+ * the address opens it again. A new address selects what it names; a new selection replaces the address.
+ */
+function useSelectedInAddress(selected: string | null, select: (id: string) => void) {
+  const [search, setSearch] = useSearchParams();
+  const asked = shownIn(search);
+  const seen = useRef<string | null | undefined>(undefined);
+  const choose = useRef(select);
+  choose.current = select;
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = asked;
+    if (asked && asked !== before && asked !== selected) {
+      choose.current(asked);
+      return;
+    }
+    if (asked === selected) return;
+    setSearch((now) => {
+      const next = new URLSearchParams(now);
+      if (selected) next.set(SHOWS, selected.replace(/^gc:\/\//, ''));
+      else next.delete(SHOWS);
+      return next;
+    }, { replace: true });
+  }, [asked, selected, setSearch]);
+}
+
 /** A stack or a folder: its tree on the left, the selected document filling the rest. */
 function Collection({ entityId }: { entityId?: string | null }) {
   const root = useEntity(entityId, { suspend: true }) as StackEntity | FolderEntity | null;
   const [state, update] = useViewState<{ expanded: string[]; selected: string | null }>({ expanded: [], selected: null });
+  useSelectedInAddress(state.selected, (selected) => void update({ selected }));
   const [creating, setCreating] = useState<Creating | null>(null);
   // Narrower than 768px (the view's own width, so a small workspace window counts) one pane shows at a time:
   // the tree until something is chosen, then the reader, with the tree in a drawer.

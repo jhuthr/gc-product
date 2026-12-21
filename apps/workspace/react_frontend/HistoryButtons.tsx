@@ -5,6 +5,7 @@ import { useCanvas } from './controller';
 import { useHistoryTargets, type WindowHistory } from './history';
 import { NextIcon, PrevIcon } from './icons';
 import { useWindowApp, type WindowEntity } from './shared';
+import { useWindowTitle } from './titles';
 
 /**
  * Where the pair sits: the focused window's bar, in its app's hue; the
@@ -29,10 +30,9 @@ const LOOKS: Record<HistoryButtonsPlace, { button: string; icon: number }> = {
   },
 };
 
-/** "Back to STACKS / Roadmap": the app as the window's bar names it, and the window's title, or its path when it has none. */
-export function historyLabel(verb: 'Back' | 'Forward', win: WindowEntity | null | undefined, app: { label: string } | null): string {
-  if (!win) return verb;
-  const name = win.title || win.path;
+/** "Back to STACKS / Roadmap": the app and the window's title, as the window's bar names them. */
+export function historyLabel(verb: 'Back' | 'Forward', name: string | null, app: { label: string } | null): string {
+  if (!name) return verb;
   return `${verb} to ${app ? `${app.label.toUpperCase()} / ` : ''}${name}`;
 }
 
@@ -40,7 +40,8 @@ function HistoryButton({ verb, target, place, onGo }: { verb: 'Back' | 'Forward'
   // Read as a list, not with `useEntity`: the target's window node does not render for this.
   const [win] = useEntities(target ? [target] : []) as Array<WindowEntity | undefined>;
   const app = useWindowApp(win ?? null);
-  const label = historyLabel(verb, target ? win : null, app);
+  const name = useWindowTitle(target ? win : null);
+  const label = historyLabel(verb, name, app);
   const { button, icon } = LOOKS[place];
   const go = (event: MouseEvent) => {
     event.stopPropagation();
