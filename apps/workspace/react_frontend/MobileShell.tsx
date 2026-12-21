@@ -9,6 +9,8 @@ import {
   ASSISTANT_NAME, WINDOW, errorText, hueColorOf, labelOf, shownApps, useFlash, useShell, useWindowApp,
   type WindowEntity, type WorkspaceEntity,
 } from './shared';
+import { HistoryButtons } from './HistoryButtons';
+import { WindowHistory } from './history';
 import { WindowFrame } from './WindowFrame';
 
 /**
@@ -38,14 +40,19 @@ const KEPT_FRAMES = 6;
 
 const byTop = (a: WindowEntity, b: WindowEntity) => b.z - a.z || (a.entity_id < b.entity_id ? -1 : 1);
 
-function useWindows(workspaceId: string): { windows: WindowEntity[]; loading: boolean } {
+function useWindows(workspaceId: string): { windows: WindowEntity[]; loading: boolean; open: string[] | undefined } {
   const { ids, loading } = useEntityQuery({ typeIds: [WINDOW], parentId: workspaceId, all: true });
   const all = useEntities(ids) as WindowEntity[];
   const windows = useMemo(
     () => all.filter((w) => w && !w.deleted && !w.forbidden && w.entity_type_id === WINDOW).sort(byTop),
     [all],
   );
-  return { windows, loading };
+  // Every window that may be open, those still loading too, once the list has loaded.
+  const open = useMemo(
+    () => (loading ? undefined : ids.filter((_, i) => !all[i] || (!all[i].deleted && !all[i].forbidden))),
+    [loading, ids, all],
+  );
+  return { windows, loading, open };
 }
 
 const tap = 'flex size-tap shrink-0 items-center justify-center rounded-control';
@@ -65,13 +72,22 @@ function WindowLabel({ win, onApp = false }: { win: WindowEntity; onApp?: boolea
   );
 }
 
-/** The shown window's bar: its app's hue, the switcher, and Close. */
-function WindowBar({ win, count, onSwitch, onClose }: { win: WindowEntity; count: number; onSwitch: () => void; onClose: () => void }) {
+/** The shown window's bar: its app's hue, Back and Forward, the switcher, and Close. */
+function WindowBar({ win, count, history, onBack, onForward, onSwitch, onClose }: {
+  win: WindowEntity;
+  count: number;
+  history: WindowHistory;
+  onBack: () => void;
+  onForward: () => void;
+  onSwitch: () => void;
+  onClose: () => void;
+}) {
   const app = useWindowApp(win);
   return (
     <header style={{ backgroundColor: hueColorOf(app) }} data-testid="window-titlebar" data-app={app?.appId ?? undefined}
       className="shrink-0 px-safe pt-safe text-on-app">
       <div className="flex h-12 items-center gap-1 px-1">
+        <HistoryButtons history={history} place="phone" onBack={onBack} onForward={onForward} />
         <button type="button" onClick={onSwitch} aria-label={`Windows, ${count} open`} data-testid="open-switcher"
           className={`${tap} gap-0 hover:bg-on-app/15`}>
           <span className="flex h-6 min-w-6 items-center justify-center rounded-[5px] border-[1.5px] border-current px-1 font-mono text-[11px] font-semibold tabular-nums">{count}</span>
@@ -198,8 +214,10 @@ function MobileDock({ workspace, onOpen, onAssistant }: {
  * window opened here is on the canvas on a desktop, and the one shown here is
  * the workspace's focused one.
  */
-export function MobileShell({ workspace, name, settings, assistant, onSettings }: {
+export function MobileShell({ workspace, history: given, name, settings, assistant, onSettings }: {
   workspace: WorkspaceEntity;
+  /** This tab's history of the workspace's windows, shared with the canvas; without one the shell keeps its own. */
+  history?: WindowHistory;
   /** The workspace's name, which renames it when tapped. */
   name: ReactNode;
   /** The settings dialog, when open. */
@@ -210,7 +228,9 @@ export function MobileShell({ workspace, name, settings, assistant, onSettings }
 }) {
   const workspaceId = workspace.entity_id;
   const { run, home } = useShell();
-  const { windows, loading } = useWindows(workspaceId);
+  const { windows, loading, open: openIds } = useWindows(workspaceId);
+  const [own] = useState(() => new WindowHistory());
+  const history = given ?? own;
   const [chosen, setChosen] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -226,12 +246,35 @@ export function MobileShell({ workspace, name, settings, assistant, onSettings }
     setKept((ids) => (ids[0] === shownId ? ids : [shownId, ...ids.filter((id) => id !== shownId)].slice(0, KEPT_FRAMES)));
   }, [shownId]);
 
-  const show = useCallback((id: string) => {
+  /** Shows a window, and makes it the workspace's focused one. */
+  const reveal = useCallback((id: string) => {
     setChosen(id);
     setSwitching(false);
     const top = windows[0];
     if (top && top.entity_id !== id) run(WorkspaceStrategies.focusWindow(id)).catch(() => undefined);
   }, [windows, run]);
+
+  /** The person moved to a window: it shows, and goes into this tab's history. */
+  const show = useCallback((id: string) => {
+    history.add(id);
+    reveal(id);
+  }, [history, reveal]);
+
+  const goBack = useCallback(() => {
+    const id = history.back();
+    if (id) reveal(id);
+  }, [history, reveal]);
+  const goForward = useCallback(() => {
+    const id = history.forward();
+    if (id) reveal(id);
+  }, [history, reveal]);
+
+  // Back and Forward go only to open windows; the history forgets closed ones, and starts at the one shown first.
+  useEffect(() => {
+    const shownNow = new Set(windows.map((w) => w.entity_id));
+    history.setAlive((id) => shownNow.has(id));
+    if (openIds) history.windowsChanged(new Set(openIds), windows[0]?.entity_id ?? null);
+  }, [history, windows, openIds]);
 
   const windowsRef = useRef(windows);
   windowsRef.current = windows;
@@ -248,27 +291,35 @@ export function MobileShell({ workspace, name, settings, assistant, onSettings }
       return existing.entity_id;
     }
     const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address, title }));
+    history.add(opened.window_id);
     setChosen(opened.window_id);
     setSwitching(false);
     return opened.window_id;
-  }, [home, run, show, workspaceId]);
+  }, [home, run, show, workspaceId, history]);
 
   const openFromDock = useCallback((address: string, title: string) => {
     open(address, title).catch((error) => setFlash(errorText(error)));
   }, [open, setFlash]);
 
+  /** A closed window leaves the history at once; closing the shown one shows the window before it there, else the next highest. */
   const close = useCallback((id: string) => {
-    if (id === shownId) setChosen(windows.find((w) => w.entity_id !== id)?.entity_id ?? null);
+    history.forget(id);
+    if (id === shownId) {
+      const before = history.current();
+      const next = before && windows.some((w) => w.entity_id === before) ? before : windows.find((w) => w.entity_id !== id)?.entity_id ?? null;
+      if (next) history.add(next);
+      setChosen(next);
+    }
     setKept((ids) => ids.filter((each) => each !== id));
     run(StrategyRequests.deleteEntity(id)).catch(() => undefined);
-  }, [run, shownId, windows]);
+  }, [run, shownId, windows, history]);
 
   const openSettings = useCallback(() => { setSwitching(false); onSettings(); }, [onSettings]);
 
   return (
     <div className="flex h-full w-full flex-col bg-canvas" data-testid="mobile-shell" data-workspace-mode="mobile">
       {shown ? (
-        <WindowBar win={shown} count={windows.length} onSwitch={() => setSwitching(true)} onClose={() => close(shown.entity_id)} />
+        <WindowBar win={shown} count={windows.length} history={history} onBack={goBack} onForward={goForward} onSwitch={() => setSwitching(true)} onClose={() => close(shown.entity_id)} />
       ) : (
         <header className="shrink-0 border-b border-fg/10 bg-raised px-safe pt-safe">
           <div className="flex h-12 items-center gap-1 px-2">

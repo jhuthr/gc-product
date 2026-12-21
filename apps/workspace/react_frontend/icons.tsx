@@ -19,6 +19,7 @@ export const MirrorIcon = icon(<><rect x="3" y="4.5" width="18" height="15" rx="
 export const CloseIcon = icon(<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />);
 export const UpIcon = icon(<path d="m7 14 5-5 5 5" />);
 export const DownIcon = icon(<path d="m7 10 5 5 5-5" />);
+export const PrevIcon = icon(<path d="m14 7-5 5 5 5" />);
 export const NextIcon = icon(<path d="m10 7 5 5-5 5" />);
 export const PlusIcon = icon(<path d="M12 5.5v13M5.5 12h13" />);
 export const MinusIcon = icon(<path d="M5.5 12h13" />);

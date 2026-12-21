@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Viewport } from '@xyflow/react';
 import {
   EntityView,
@@ -18,6 +18,8 @@ import {
 import { Canvas } from './Canvas';
 import { AssistantPanel } from './AssistantPanel';
 import { Dock } from './Dock';
+import { CanvasHistoryButtons } from './HistoryButtons';
+import { WindowHistory, restore, type History } from './history';
 import { MobileShell, useMobileShell } from './MobileShell';
 import { SettingsIcon } from './icons';
 import { Settings } from './Settings';
@@ -77,7 +79,13 @@ export const HomeView = defineView('home', WorkspaceHome);
 export const WorkspaceHomeView = defineView('workspace.home', WorkspaceHome, { label: 'Workspaces' });
 
 /** The workspace's name; clicked, it becomes a field that renames it on Enter or when it loses focus. */
-function WorkspaceName({ workspace, settings, inline = false }: { workspace: WorkspaceEntity; settings?: React.ReactNode; inline?: boolean }) {
+function WorkspaceName({ workspace, settings, history, inline = false }: {
+  workspace: WorkspaceEntity;
+  settings?: React.ReactNode;
+  /** Back and Forward, first in the box. */
+  history?: React.ReactNode;
+  inline?: boolean;
+}) {
   const run = useRun();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(workspace.name);
@@ -100,6 +108,12 @@ function WorkspaceName({ workspace, settings, inline = false }: { workspace: Wor
   return (
     <div data-workspace={workspace.entity_id} className={inline ? 'relative min-w-0' : 'absolute left-3 top-3 z-10'}>
       <div className={inline ? 'flex h-tap min-w-0 items-center text-sm text-fg' : 'gc-float flex h-9 items-center rounded-[8px] p-1 text-sm text-fg'}>
+        {history && (
+          <>
+            {history}
+            <span aria-hidden className="mx-1 h-4 w-px bg-fg/10" />
+          </>
+        )}
         {editing ? (
           <span className="flex h-7 items-center gap-2 pl-1">
             {monogram}
@@ -140,6 +154,30 @@ function SettingsButton({ open, onClick }: { open: boolean; onClick: () => void 
   );
 }
 
+/**
+ * Keeps the tab's window history across a reload: in this tab's session
+ * storage, for the signed-in person, one history per workspace. It is never
+ * saved on the workspace, so other tabs and devices keep their own.
+ */
+function HistoryKeeper({ workspaceId, history }: { workspaceId: string; history: WindowHistory }) {
+  const [kept, keep] = useViewState<Record<string, History | undefined>>({}, { keep: 'session' });
+  const keptRef = useRef(kept);
+  keptRef.current = kept;
+  // Before the windows first load, so the history they find is the one this tab had.
+  useLayoutEffect(() => {
+    const saved = restore(keptRef.current[workspaceId]);
+    if (saved) history.replace(saved);
+    let written = history.get();
+    return history.subscribe(() => {
+      const now = history.get();
+      if (now === written) return;
+      written = now;
+      void keep({ [workspaceId]: now });
+    });
+  }, [history, workspaceId, keep]);
+  return null;
+}
+
 function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const workspace = useEntity(entityId) as WorkspaceEntity | null;
   const { hosted } = useHost();
@@ -155,6 +193,8 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const [settings, setSettings] = useState(false);
   const toggleSettings = useCallback(() => setSettings((open) => !open), []);
   const mobile = useMobileShell();
+  // One per workspace, shared by the canvas and the phone shell, so turning a tablet keeps it.
+  const history = useMemo(() => new WindowHistory(), [entityId]);
   // Desktop only for now: the phone shell's windows each have their own bar.
   useWorkspaceMirror(entityId ?? null, !hosted && !mobile && workspace?.agent_mirror === true);
 
@@ -164,9 +204,11 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
     return (
       <ShellProvider>
         <TokenSource>
+          <HistoryKeeper workspaceId={entityId} history={history} />
           <MobileShell
             key={entityId}
             workspace={workspace}
+            history={history}
             name={<WorkspaceName workspace={workspace} inline />}
             settings={settings && <Settings workspace={workspace} onClose={toggleSettings} />}
             assistant={<EntityView entityKey="workspace.assistant" context={[entityId]} />}
@@ -181,8 +223,9 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
       <TokenSource>
         <div className="flex h-full w-full">
           <div className="min-w-0 flex-1">
-            <Canvas key={entityId} workspaceId={entityId} viewport={place.viewport} onViewport={onViewport}>
-              <WorkspaceName workspace={workspace} settings={<SettingsButton open={settings} onClick={toggleSettings} />} />
+            <HistoryKeeper workspaceId={entityId} history={history} />
+            <Canvas key={entityId} workspaceId={entityId} history={history} viewport={place.viewport} onViewport={onViewport}>
+              <WorkspaceName workspace={workspace} history={<CanvasHistoryButtons />} settings={<SettingsButton open={settings} onClick={toggleSettings} />} />
               <Dock workspace={workspace} onAssistant={togglePanel} assistantOpen={state.panel} />
               {settings && <Settings workspace={workspace} onClose={toggleSettings} />}
             </Canvas>

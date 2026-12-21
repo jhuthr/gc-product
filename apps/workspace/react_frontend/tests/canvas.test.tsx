@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -74,6 +74,7 @@ vi.mock('@graphcore/react-kernel', () => {
 vi.mock('../WindowFrame', () => ({ WindowFrame: () => null }));
 
 import { Canvas, useCanvas } from '../Canvas';
+import { CanvasHistoryButtons } from '../HistoryButtons';
 import type { CanvasController } from '../controller';
 import { ShellProvider } from '../shared';
 
@@ -112,7 +113,7 @@ async function canvasWithThreeWindows() {
   render(
     <div style={{ width: 1600, height: 900 }}>
       <ShellProvider>
-        <Canvas workspaceId={WORKSPACE} viewport={null} onViewport={() => undefined}><Probe /></Canvas>
+        <Canvas workspaceId={WORKSPACE} viewport={null} onViewport={() => undefined}><Probe /><CanvasHistoryButtons /></Canvas>
       </ShellProvider>
     </div>,
   );
@@ -254,5 +255,117 @@ describe('opening an address', () => {
     await act(async () => { await Promise.all([canvas.open('/tracks'), canvas.open('/c/home000001/tracks')]); });
     expect(opened()).toHaveLength(1);
     expect(opened()[0].param_config.address).toBe('/tracks');
+  });
+});
+
+describe('going back and forward between windows', () => {
+  const windowNode = (id: string) => document.querySelector(`[data-window="${id}"]`)!;
+  const canvasMode = () => screen.getByTestId('canvas').getAttribute('data-mode');
+  const focusedId = () => document.querySelector('[data-focused]')?.getAttribute('data-window') ?? null;
+  const focusBar = () => within(screen.getByTestId('history-window'));
+  const canvasPair = () => within(screen.getByTestId('history-canvas'));
+  const focus = (id: string) => act(async () => { fireEvent.doubleClick(windowNode(id).querySelector('[data-testid="window-shield"]')!); });
+  const done = () => act(async () => { fireEvent.click(screen.getByTestId('leave-focus')); });
+  const press = (button: HTMLElement) => act(async () => { fireEvent.click(button); });
+  const focusedOn = () => kernel.sent.filter((p) => p.strategy_name === 'FocusWindow').map((p) => p.target_entity_id);
+
+  it('starts at the window on top, with nowhere to go either way', async () => {
+    await canvasWithThreeWindows();
+    await focus('w3');
+    const back = focusBar().getByTestId('history-back') as HTMLButtonElement;
+    const ahead = focusBar().getByTestId('history-forward') as HTMLButtonElement;
+    expect([back.disabled, ahead.disabled]).toEqual([true, true]);
+    expect(back.getAttribute('aria-label')).toBe('Back');
+    expect(ahead.title).toBe('Forward');
+  });
+
+  it('focuses the window before on Back and the one after on Forward, in focus, naming each', async () => {
+    await canvasWithThreeWindows();
+    await focus('w1');
+    await done();
+    await focus('w2');
+    expect(focusedId()).toBe('w2');
+    const back = focusBar().getByTestId('history-back') as HTMLButtonElement;
+    expect(back.disabled).toBe(false);
+    expect(back.title).toBe('Back to w1');
+    expect(back.getAttribute('aria-label')).toBe('Back to w1');
+    expect((focusBar().getByTestId('history-forward') as HTMLButtonElement).disabled).toBe(true);
+
+    kernel.reads.clear();
+    await press(back);
+    expect(canvasMode()).toBe('focus');
+    expect(focusedId()).toBe('w1');
+    // Only the two windows involved render; the history itself renders none.
+    expect(rendered()).toEqual({ w1: true, w2: true, w3: false });
+    expect(focusBar().getByTestId('history-forward').title).toBe('Forward to w2');
+    // w3, on top when the workspace loaded, is where the history started.
+    expect(focusBar().getByTestId('history-back').title).toBe('Back to w3');
+
+    await press(focusBar().getByTestId('history-forward'));
+    expect(focusedId()).toBe('w2');
+    expect((focusBar().getByTestId('history-forward') as HTMLButtonElement).disabled).toBe(true);
+    expect(focusedOn()).toEqual(['w1', 'w2', 'w1', 'w2']);
+  });
+
+  it('drops the windows ahead when another is focused after going back', async () => {
+    await canvasWithThreeWindows();
+    await focus('w1');
+    await done();
+    await focus('w2');
+    await press(focusBar().getByTestId('history-back'));
+    await done();
+    await focus('w3');
+    expect((focusBar().getByTestId('history-forward') as HTMLButtonElement).disabled).toBe(true);
+    expect(focusBar().getByTestId('history-back').title).toBe('Back to w1');
+  });
+
+  it('skips a window that was closed', async () => {
+    await canvasWithThreeWindows();
+    await focus('w1');
+    await done();
+    await focus('w2');
+    await done();
+    await act(async () => kernel.put(windowAt('w3', { x: 1000, z: 9 })));
+    await focus('w3');
+    await act(async () => kernel.put({ ...windowAt('w2'), deleted: true }));
+    expect(focusBar().getByTestId('history-back').title).toBe('Back to w1');
+    await press(focusBar().getByTestId('history-back'));
+    expect(focusedId()).toBe('w1');
+  });
+
+  it('on the canvas, puts the window on top and shows it without focusing it', async () => {
+    await canvasWithThreeWindows();
+    await act(async () => { fireEvent.click(windowNode('w1').querySelector('[data-testid="window-shield"]')!); });
+    await act(async () => { fireEvent.click(windowNode('w2').querySelector('[data-testid="window-shield"]')!); });
+    const back = canvasPair().getByTestId('history-back') as HTMLButtonElement;
+    expect(back.title).toBe('Back to w1');
+
+    kernel.sent.length = 0;
+    kernel.reads.clear();
+    await press(back);
+    expect(canvasMode()).toBe('canvas');
+    expect(focusedOn()).toEqual(['w1']);
+    expect(windowNode('w1').closest('.react-flow__node')!.classList.contains('selected')).toBe(true);
+    expect(rendered()).toEqual({ w1: false, w2: false, w3: false });
+    expect(canvasPair().getByTestId('history-forward').title).toBe('Forward to w2');
+  });
+
+  it('goes back on ⌥← on the canvas, and leaves it to the app in focus', async () => {
+    await canvasWithThreeWindows();
+    await act(async () => { fireEvent.click(windowNode('w1').querySelector('[data-testid="window-shield"]')!); });
+    await act(async () => { fireEvent.click(windowNode('w2').querySelector('[data-testid="window-shield"]')!); });
+    kernel.sent.length = 0;
+    const onCanvas = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+    await act(async () => { document.body.dispatchEvent(onCanvas); });
+    expect(onCanvas.defaultPrevented).toBe(true);
+    expect(focusedOn()).toEqual(['w1']);
+    expect(canvasMode()).toBe('canvas');
+
+    await focus('w3');
+    kernel.sent.length = 0;
+    const inFocus = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+    await act(async () => { document.body.dispatchEvent(inFocus); });
+    expect(inFocus.defaultPrevented).toBe(false);
+    expect(focusedId()).toBe('w3');
   });
 });

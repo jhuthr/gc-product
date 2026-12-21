@@ -14,6 +14,7 @@ import { useEntities, useEntityQuery } from '@graphcore/react-kernel';
 import { addressOn } from './addresses';
 import { CanvasState, modeOf, useCanvasState } from './canvasState';
 import { CanvasContext, FOCUS_INSET, MAX_ZOOM, MIN_ZOOM, createController, type CanvasController, type WindowNode } from './controller';
+import { WindowHistory } from './history';
 import { useCanvasKeyboard } from './keyboard';
 import { computeSnap } from './layout';
 import { LiveWindows } from './live';
@@ -51,7 +52,9 @@ function SyncWindows({ canvas }: { canvas: CanvasController }) {
   useEffect(() => {
     const shown = windows.filter((w) => w && !w.deleted && !w.forbidden && w.entity_type_id === WINDOW);
     canvas.live.update(shown);
-    canvas.windowsChanged(shown.map((w) => ({ id: w.entity_id, address: addressOn(w.backend_id, w.path), z: w.z })));
+    // A window still loading may be open; one known to be gone is not.
+    const open = loading ? undefined : ids.filter((id, i) => !windows[i] || (!windows[i].deleted && !windows[i].forbidden));
+    canvas.windowsChanged(shown.map((w) => ({ id: w.entity_id, address: addressOn(w.backend_id, w.path), z: w.z })), open);
     setNodes((nodes) => {
       const byId = new Map(nodes.map((n) => [n.id, n]));
       const seen = versions.current;
@@ -64,7 +67,7 @@ function SyncWindows({ canvas }: { canvas: CanvasController }) {
       [...seen.keys()].forEach((id) => shown.some((w) => w.entity_id === id) || seen.delete(id));
       return next;
     });
-  }, [windows, setNodes, canvas]);
+  }, [windows, ids, loading, setNodes, canvas]);
 
   return loading ? null : <span hidden data-testid="windows-loaded" />;
 }
@@ -108,12 +111,14 @@ function useSnapping(canvas: CanvasController, zoom: () => number) {
 
 export interface CanvasProps {
   workspaceId: string;
+  /** This tab's history of the workspace's windows; a canvas without one keeps its own. */
+  history?: WindowHistory;
   viewport: Viewport | null;
   onViewport: (viewport: Viewport) => void;
   children?: ReactNode;
 }
 
-function Surface({ workspaceId, viewport, onViewport, children }: CanvasProps) {
+function Surface({ workspaceId, history, viewport, onViewport, children }: CanvasProps) {
   const { run, home } = useShell();
   const flow = useReactFlow<WindowNode>();
   const container = useRef<HTMLDivElement>(null);
@@ -129,10 +134,11 @@ function Surface({ workspaceId, viewport, onViewport, children }: CanvasProps) {
     flow,
     state: new CanvasState(),
     live: new LiveWindows(),
+    history: history ?? new WindowHistory(),
     container: () => container.current,
     run: (payload) => runRef.current(payload),
     home: () => homeRef.current,
-  }), [workspaceId, flow]);
+  }), [workspaceId, flow, history]);
   const mode = useCanvasState(canvas.state, modeOf);
   const focused = mode === 'focus';
 

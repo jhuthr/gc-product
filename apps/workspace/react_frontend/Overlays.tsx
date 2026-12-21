@@ -93,6 +93,7 @@ export function ModeIndicator({ state }: { state: CanvasState }) {
       <span aria-hidden className="h-4 w-px bg-fg/10" />
       <span><Key>←↑→↓</Key> move</span>
       <span><Key>+ −</Key> zoom</span>
+      <span><Key>[ ]</Key> back / forward</span>
       <span><Key>↵</Key> / <Key>⌃Space</Key> open</span>
       <span><Key>esc</Key> canvas</span>
     </div>

@@ -36,7 +36,7 @@ describe('the keyboard', () => {
     const canvas = {
       state: { mode },
       toggleNavigate: vi.fn(), move: vi.fn(), openSelected: vi.fn(), leaveNavigate: vi.fn(), zoomBy: vi.fn(),
-      closeSelected: vi.fn(() => true),
+      closeSelected: vi.fn(() => true), goBack: vi.fn(), goForward: vi.fn(),
     };
     renderHook(() => useCanvasKeyboard(canvas as unknown as CanvasController));
     return canvas;
@@ -84,6 +84,55 @@ describe('the keyboard', () => {
       expect(canvas.toggleNavigate).not.toHaveBeenCalled();
       cleanup();
     }
+  });
+
+  it('goes Back and Forward on ⌥← / ⌥→ and ⌘[ / ⌘] on the canvas and in navigate, and the browser never sees them', () => {
+    for (const mode of ['canvas', 'navigate'] as const) {
+      const canvas = canvasIn(mode);
+      const events = [
+        press({ key: 'ArrowLeft', altKey: true }),
+        press({ key: 'ArrowRight', altKey: true }),
+        press({ key: '[', code: 'BracketLeft', metaKey: true }),
+        press({ key: ']', code: 'BracketRight', metaKey: true }),
+      ];
+      expect(events.every((e) => e.defaultPrevented)).toBe(true);
+      expect(canvas.goBack).toHaveBeenCalledTimes(2);
+      expect(canvas.goForward).toHaveBeenCalledTimes(2);
+      expect(canvas.move).not.toHaveBeenCalled();
+      // With another modifier it is some other shortcut.
+      expect(press({ key: 'ArrowLeft', altKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+      expect(press({ key: 'ArrowLeft', altKey: true, ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(canvas.goBack).toHaveBeenCalledTimes(2);
+      cleanup();
+    }
+  });
+
+  it('goes Back and Forward on [ and ] in navigate alone', () => {
+    const navigating = canvasIn('navigate');
+    expect(press({ key: '[', code: 'BracketLeft' }).defaultPrevented).toBe(true);
+    expect(press({ key: ']', code: 'BracketRight' }).defaultPrevented).toBe(true);
+    expect(navigating.goBack).toHaveBeenCalledTimes(1);
+    expect(navigating.goForward).toHaveBeenCalledTimes(1);
+    cleanup();
+    const onCanvas = canvasIn('canvas');
+    expect(press({ key: '[', code: 'BracketLeft' }).defaultPrevented).toBe(false);
+    expect(onCanvas.goBack).not.toHaveBeenCalled();
+  });
+
+  it('leaves the history keys to the focused window’s app, and to a field', () => {
+    const focused = canvasIn('focus');
+    const inFocus = [press({ key: 'ArrowLeft', altKey: true }), press({ key: '[', code: 'BracketLeft', metaKey: true }), press({ key: '[', code: 'BracketLeft' })];
+    expect(inFocus.some((e) => e.defaultPrevented)).toBe(false);
+    expect(focused.goBack).not.toHaveBeenCalled();
+    cleanup();
+
+    const canvas = canvasIn('canvas');
+    const field = document.body.appendChild(document.createElement('input'));
+    const typed = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(typed);
+    field.remove();
+    expect(typed.defaultPrevented).toBe(false);
+    expect(canvas.goBack).not.toHaveBeenCalled();
   });
 
   it('closes the selected windows on Backspace or Delete, outside focus', () => {

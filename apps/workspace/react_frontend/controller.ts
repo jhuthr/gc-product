@@ -9,6 +9,7 @@ import {
   center, findNeighbor, findSlotAround, findSlotNear, intersects, nearestTo, panToShow, visibleRect,
   type Direction, type Point, type Rect, type RectEntry,
 } from './layout';
+import type { WindowHistory } from './history';
 import type { LiveWindows } from './live';
 import type { Run } from './shared';
 
@@ -44,6 +45,8 @@ interface Parts {
   flow: ReactFlowInstance<WindowNode>;
   state: CanvasState;
   live: LiveWindows;
+  /** The windows moved between in this tab, for Back and Forward. */
+  history: WindowHistory;
   container: () => HTMLElement | null;
   run: Run;
   /** This deployment's backend id, once known: an address that names no deployment is on it. */
@@ -61,7 +64,7 @@ export interface PlacedWindow {
  * Everything the canvas can be asked to do. Made once per canvas, so handing
  * it to a window never re-renders the window.
  */
-export function createController({ workspaceId, flow, state, live, container, run, home }: Parts) {
+export function createController({ workspaceId, flow, state, live, history, container, run, home }: Parts) {
   // The camera to return to when focus ends.
   let before: Viewport | null = null;
   // The window navigate was entered from, opened again by ⌃Space when no other is highlighted.
@@ -105,13 +108,19 @@ export function createController({ workspaceId, flow, state, live, container, ru
   };
 
   /** Puts a window on top and makes it the workspace's focused one, unless it already is. */
-  const raise = (id: string) => {
+  const lift = (id: string) => {
     const nodes = flow.getNodes();
     const top = Math.max(0, ...nodes.map((n) => n.zIndex ?? 0));
     const node = nodes.find((n) => n.id === id);
     if (node && ((node.zIndex ?? 0) < top || nodes.filter((n) => (n.zIndex ?? 0) === top).length > 1)) {
       run(WorkspaceStrategies.focusWindow(id)).catch(() => undefined);
     }
+  };
+
+  /** The person moved to a window: it goes on top, and into this tab's history. */
+  const raise = (id: string) => {
+    history.add(id);
+    lift(id);
   };
 
   const centreOn = (id: string) => {
@@ -135,7 +144,8 @@ export function createController({ workspaceId, flow, state, live, container, ru
     else if (tries < 20) setTimeout(() => typeInto(id, tries + 1), 150);
   };
 
-  const enterFocus = (id: string) => {
+  /** Focuses a window. Back and Forward pass `record: false`: going through the history adds nothing to it. */
+  const enterFocus = (id: string, { record = true }: { record?: boolean } = {}) => {
     const rect = rectFor(id);
     if (!rect) return;
     if (!state.get().focusedId) before = flow.getViewport();
@@ -143,7 +153,8 @@ export function createController({ workspaceId, flow, state, live, container, ru
     animate();
     state.set({ focusedId: id, navigating: false });
     select(id);
-    raise(id);
+    if (record) history.add(id);
+    lift(id);
     void flow.setViewport({ x: FOCUS_INSET - rect.x, y: FOCUS_INSET - rect.y, zoom: 1 }, { duration: ANIM_MS });
     setTimeout(() => typeInto(id), ANIM_MS + 30);
   };
@@ -262,7 +273,10 @@ export function createController({ workspaceId, flow, state, live, container, ru
       whenNode(opened.window_id, () => {
         drop();
         if (follows && state.get().focusedId === originId) enterFocus(opened.window_id);
-        else if (!state.get().focusedId) select(opened.window_id);
+        else if (!state.get().focusedId) {
+          select(opened.window_id);
+          history.add(opened.window_id);
+        }
       });
       return opened.window_id;
     } catch (error) {
@@ -272,6 +286,7 @@ export function createController({ workspaceId, flow, state, live, container, ru
   };
 
   const close = (id: string) => {
+    history.forget(id);
     if (state.get().focusedId === id) exitFocus();
     run(StrategyRequests.deleteEntity(id)).catch(() => undefined);
   };
@@ -287,9 +302,48 @@ export function createController({ workspaceId, flow, state, live, container, ru
     run(WorkspaceStrategies.moveWindow(id, to)).catch(() => undefined);
   };
 
-  /** The windows on the canvas changed: a focused window that is gone ends focus. */
-  const windowsChanged = (windows: PlacedWindow[]) => {
+  /**
+   * Shows a window from the history. Focused, it takes the view; on the canvas
+   * it goes on top and the camera pans, never zooms, until it shows: just far
+   * enough when it is near, centred when it is far off. Navigate's highlight
+   * follows it.
+   */
+  const goTo = (id: string) => {
+    if (state.get().focusedId) return enterFocus(id, { record: false });
+    const rect = rectFor(id);
+    if (!rect) return;
+    select(id);
+    lift(id);
+    const view = size();
+    const visible = visibleRect(flow.getViewport(), view);
+    if (state.mode === 'navigate' || !intersects(visible, rect)) centreOn(id);
+    else reveal(rect);
+  };
+
+  const goBack = () => {
+    const id = history.back();
+    if (id) goTo(id);
+  };
+
+  const goForward = () => {
+    const id = history.forward();
+    if (id) goTo(id);
+  };
+
+  /**
+   * The windows on the canvas changed: a focused window that is gone ends
+   * focus. `open` is every window that may still be open, those not yet loaded
+   * too, once the list has loaded: the history forgets the others.
+   */
+  const windowsChanged = (windows: PlacedWindow[], open?: string[]) => {
     placed = windows;
+    // Back and Forward go only to windows the canvas shows. Said here, by the canvas that hears of them:
+    // a controller React makes and drops (as StrictMode does) never answers for the history.
+    history.setAlive((each) => placed.some((w) => w.id === each));
+    if (open) {
+      const top = [...windows].sort((a, b) => b.z - a.z)[0]?.id ?? null;
+      history.windowsChanged(new Set(open), top);
+    }
     const id = state.get().focusedId;
     if (!id || windows.some((w) => w.id === id)) return;
     state.set({ focusedId: null });
@@ -297,7 +351,7 @@ export function createController({ workspaceId, flow, state, live, container, ru
   };
 
   return {
-    workspaceId, state, live, entries, select, raise, enterFocus, exitFocus, leaveNavigate, toggleNavigate, move, zoomBy,
+    workspaceId, state, live, history, goBack, goForward, entries, select, raise, enterFocus, exitFocus, leaveNavigate, toggleNavigate, move, zoomBy,
     open, close, closeSelected, moved, windowsChanged,
     toggleFocus: (id: string) => (state.get().focusedId === id ? exitFocus() : enterFocus(id)),
     openSelected: () => {

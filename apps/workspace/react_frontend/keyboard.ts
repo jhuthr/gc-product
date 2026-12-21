@@ -22,6 +22,24 @@ export const HOST_KEYS = [{ code: LEADER.code, ctrl: true, meta: false, alt: fal
 const isDelete = (event: KeyboardEvent) =>
   (event.key === 'Backspace' || event.key === 'Delete') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat;
 
+/**
+ * Back or Forward through the window history: ⌥← / ⌥→ (Alt on Windows and
+ * Linux), or ⌘[ / ⌘] on a Mac, as a browser's own keys.
+ */
+export function historyKey(event: KeyboardEvent): 'back' | 'forward' | null {
+  if (event.shiftKey || event.ctrlKey) return null;
+  if (event.altKey && !event.metaKey) return event.key === 'ArrowLeft' ? 'back' : event.key === 'ArrowRight' ? 'forward' : null;
+  if (event.metaKey && !event.altKey) return event.code === 'BracketLeft' ? 'back' : event.code === 'BracketRight' ? 'forward' : null;
+  return null;
+}
+
+/** Whether a key pressed at `target` is the workspace page's, not a field's: nothing has focus, or the canvas or its chrome does. */
+function onPage(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.matches('input, textarea, select')) return false;
+  return target === document.body || !!target.closest('.gc-canvas');
+}
+
 /** Whether a key pressed at `target` is the canvas's: nothing has focus, or the canvas itself does, and it is no field. */
 function onCanvas(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -32,9 +50,12 @@ function onCanvas(target: EventTarget | null): boolean {
 /**
  * ⌃Space moves between modes from anywhere on the page; inside a window, the
  * framed app forwards it over the bridge. Outside focus, Backspace or Delete
- * closes the selected windows, and a window's frame is never left holding the
- * keyboard. In navigate the canvas also owns the arrows, Enter, Esc, + and −;
- * in every other mode no other key is touched.
+ * closes the selected windows, ⌥← / ⌥→ (⌘[ / ⌘]) go Back and Forward
+ * between windows, and a window's frame is never left holding the keyboard.
+ * In navigate the canvas also owns the arrows, Enter, Esc, + and −, and [ and ]
+ * for Back and Forward; in every other mode no other key is touched. In focus
+ * the history keys stay the app's: a browser window in the Sandbox uses them
+ * for its own pages, and a Mac's text fields for moving by word.
  */
 export function useCanvasKeyboard(canvas: CanvasController): void {
   useEffect(() => {
@@ -49,7 +70,13 @@ export function useCanvasKeyboard(canvas: CanvasController): void {
         if (canvas.closeSelected()) consume(() => undefined);
         return undefined;
       }
+      const step = historyKey(event);
+      if (step && canvas.state.mode !== 'focus' && onPage(event.target)) {
+        return consume(() => (step === 'back' ? canvas.goBack() : canvas.goForward()));
+      }
       if (canvas.state.mode !== 'navigate' || event.ctrlKey || event.metaKey || event.altKey) return undefined;
+      if (event.key === '[') return consume(canvas.goBack);
+      if (event.key === ']') return consume(canvas.goForward);
       const dir = ARROWS[event.key];
       if (dir) return consume(() => canvas.move(dir));
       if (event.key === 'Enter') return consume(canvas.openSelected);

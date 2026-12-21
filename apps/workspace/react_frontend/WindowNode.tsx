@@ -4,6 +4,7 @@ import { useEntity } from '@graphcore/react-kernel';
 
 import { addressOn } from './addresses';
 import { useCanvasState } from './canvasState';
+import { HistoryButtons } from './HistoryButtons';
 import { CloseIcon, CollapseIcon, ExpandIcon } from './icons';
 import { rectOf, useCanvas, type WindowNode } from './controller';
 import { resizeRect, type Rect, type ResizeDirection } from './layout';
@@ -111,7 +112,13 @@ export const WindowNodeView = memo(function WindowNodeView({ id }: NodeProps<Win
       {!focused && <ResizeHandles id={id} />}
       <div className="gc-window flex h-full w-full flex-col overflow-hidden rounded-window bg-surface">
         <div onPointerDown={raise} onDoubleClick={toggleFocus} data-testid="window-titlebar" data-app={app?.appId ?? undefined} style={{ backgroundColor: hue }}
-          className={`gc-window-titlebar flex h-9 shrink-0 items-center gap-2 pl-2.5 pr-1.5 text-on-app ${focused ? '' : 'cursor-grab active:cursor-grabbing'}`}>
+          className={`gc-window-titlebar flex h-9 shrink-0 items-center gap-2 pr-1.5 text-on-app ${focused ? 'pl-1.5' : 'pl-2.5 cursor-grab active:cursor-grabbing'}`}>
+          {focused && (
+            <>
+              <HistoryButtons history={canvas.history} place="window" onBack={canvas.goBack} onForward={canvas.goForward} />
+              <span aria-hidden className="h-4 w-px shrink-0 bg-on-app/30" />
+            </>
+          )}
           {app && (
             <>
               <span aria-hidden style={{ color: hue }} className="flex size-4 shrink-0 items-center justify-center rounded-[3px] bg-on-app text-[10px] font-extrabold leading-none">

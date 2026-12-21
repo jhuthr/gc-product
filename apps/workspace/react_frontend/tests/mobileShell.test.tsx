@@ -74,6 +74,7 @@ vi.mock('@graphcore/react-kernel', () => {
 // A window's frame is the page it shows: here, its id.
 vi.mock('../WindowFrame', () => ({ WindowFrame: ({ windowId }: { windowId: string }) => <p>frame of {windowId}</p> }));
 
+import { historyLabel } from '../HistoryButtons';
 import { MobileShell, useMobileShell } from '../MobileShell';
 import { ShellProvider, type WorkspaceEntity } from '../shared';
 
@@ -151,6 +152,68 @@ describe('the workspace on a phone', () => {
     expect(screen.getByText('No windows open')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ask Kai' }));
     expect(within(screen.getByRole('dialog', { name: 'Kai' })).getByText('Kai here')).toBeTruthy();
+  });
+});
+
+describe('Back and Forward on a phone', () => {
+  const backButton = () => screen.getByTestId('history-back') as HTMLButtonElement;
+  const forwardButton = () => screen.getByTestId('history-forward') as HTMLButtonElement;
+  const shownFrame = () => [...document.querySelectorAll('[data-testid="window"]')].find((w) => !w.hasAttribute('hidden'))?.getAttribute('data-window');
+  const fromSwitcher = async (title: string) => {
+    fireEvent.click(screen.getByRole('button', { name: /^Windows, \d+ open$/ }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('list', { name: 'Open windows' })).getByText(title)); });
+  };
+
+  it('names a window by its app and title, its path when it has no title, and nothing with no window', () => {
+    const win = (fields: object) => ({ path: '/stacks/abc', title: '', ...fields }) as any;
+    expect(historyLabel('Back', win({ title: 'Roadmap' }), { label: 'Stacks' })).toBe('Back to STACKS / Roadmap');
+    expect(historyLabel('Forward', win({}), { label: 'Stacks' })).toBe('Forward to STACKS / /stacks/abc');
+    expect(historyLabel('Back', win({ title: 'Roadmap' }), null)).toBe('Back to Roadmap');
+    expect(historyLabel('Back', null, null)).toBe('Back');
+  });
+
+  it('starts at the shown window, with nowhere to go', () => {
+    put('w1', { z: 1, title: 'Board' });
+    put('w2', { z: 3, title: 'Launch plan' });
+    show();
+    expect([backButton().disabled, forwardButton().disabled]).toEqual([true, true]);
+    expect(backButton().getAttribute('aria-label')).toBe('Back');
+  });
+
+  it('shows the window before on Back and the one after on Forward, named as the bar names them', async () => {
+    put('w1', { z: 1, title: 'Board', path: '/tracks' });
+    put('w2', { z: 2, title: 'Launch plan', path: '/stacks' });
+    put('w3', { z: 3, title: 'Roadmap', path: '/tracks' });
+    show();
+    await fromSwitcher('Board');
+    await fromSwitcher('Launch plan');
+    expect(shownFrame()).toBe('w2');
+    expect(backButton().title).toBe('Back to TRACKS / Board');
+
+    kernel.sent.length = 0;
+    await act(async () => { fireEvent.click(backButton()); });
+    expect(shownFrame()).toBe('w1');
+    expect(sent('FocusWindow').map(targetOf)).toEqual(['w1']);
+    expect(forwardButton().getAttribute('aria-label')).toBe('Forward to STACKS / Launch plan');
+    expect(backButton().title).toBe('Back to TRACKS / Roadmap');
+
+    await act(async () => { fireEvent.click(forwardButton()); });
+    expect(shownFrame()).toBe('w2');
+    expect(forwardButton().disabled).toBe(true);
+  });
+
+  it('forgets a closed window: closing the shown one shows the one before it, and Back skips it', async () => {
+    put('w1', { z: 1, title: 'Board' });
+    put('w2', { z: 2, title: 'Launch plan' });
+    put('w3', { z: 3, title: 'Roadmap' });
+    show();
+    await fromSwitcher('Board');
+    await fromSwitcher('Launch plan');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close window' })); });
+    await act(async () => kernel.put({ ...kernel.entities.get('w2'), deleted: true, version: ++version }));
+    expect(shownFrame()).toBe('w1');
+    expect(backButton().title).toBe('Back to TRACKS / Roadmap');
+    expect(forwardButton().disabled).toBe(true);
   });
 });
 
