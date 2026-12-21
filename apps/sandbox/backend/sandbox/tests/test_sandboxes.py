@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.test import override_settings
 
-from graphcore.public.errors import Conflict, InvalidRequest
+from graphcore.public.errors import Conflict, InvalidRequest, KernelError
 from graphcore.public.strategies import DeleteEntity
 
 from sandbox import conf, keys, runs
@@ -15,7 +15,8 @@ from sandbox.strategies.sandboxes import GONE
 from sandbox.tests.support import START, SandboxTestCase
 
 OBSERVED = ('observed_status', 'saved_at', 'error')
-DESIRED = ('desired_state', 'started_at', 'image', 'size', 'provider', 'name', 'ports', 'stop_after', 'keep_saved_for')
+DESIRED = ('desired_state', 'started_at', 'image', 'size', 'provider', 'name', 'ports', 'stop_after', 'keep_saved_for',
+           'api_key_agents')
 
 
 def fields(sandbox: Sandbox, names) -> tuple:
@@ -157,13 +158,100 @@ class UpdateTests(SandboxTestCase):
         before = fields(await self.sandbox(sandbox_id), DESIRED)
 
         for wrong in (
-            {'stop_after': 5}, {'keep_saved_for': 31}, {'ports': [7781]}, {'image': 'base'}, {'size': 'large'}, {'provider': 'daytona'},
+            {'stop_after': 5}, {'keep_saved_for': 31}, {'ports': [7781]}, {'api_key_agents': ['nobody']}, {'image': 'base'}, {'size': 'large'}, {'provider': 'daytona'},
             {'desired_state': 'stopped'}, {'observed_status': 'running'}, {'last_active_at': '2027-01-01T00:00:00Z'},
         ):
             with self.assertRaises(InvalidRequest, msg=wrong):
                 await self.run_strategy(ana, UpdateSandbox.request_constructor(sandbox_id, **wrong))
 
         self.assertEqual(fields(await self.sandbox(sandbox_id), DESIRED), before)
+
+
+class ApiKeyChoiceTests(SandboxTestCase):
+    """Which coding agents run on their provider's API key in a sandbox: none, until someone says so."""
+
+    async def choose(self, principal, sandbox_id: str, *agents: str) -> dict:
+        done = await self.run_strategy(principal, UpdateSandbox.request_constructor(sandbox_id, api_key_agents=list(agents)))
+        return done.ret_val
+
+    def allowed(self, sandbox_id: str) -> dict:
+        return self.machines(sandbox_id)[0]['inside'].get('allowed')
+
+    async def test_a_new_sandbox_lets_no_agent_use_a_stored_key(self):
+        ana = await self.creator()
+        await self.set_secret(ana, 'OPENAI_API_KEY', 'sk-x', ['api.openai.com'])
+
+        sandbox_id = await self.create_sandbox(ana)
+
+        self.assertEqual((await self.sandbox(sandbox_id)).api_key_agents, [])
+        self.assertIsNone(self.allowed(sandbox_id))
+
+    async def test_the_choice_is_told_at_create_at_once_and_again_at_every_start(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana, api_key_agents=['codex'])
+        self.assertEqual(self.allowed(sandbox_id), {'codex': ['OPENAI_API_KEY']})
+
+        self.assertEqual(await self.choose(ana, sandbox_id, 'codex', 'claude'), {'reached': True})
+        self.assertEqual((await self.sandbox(sandbox_id)).api_key_agents, ['claude', 'codex'])
+        self.assertEqual(self.allowed(sandbox_id), {'claude': ['ANTHROPIC_API_KEY'], 'codex': ['OPENAI_API_KEY']})
+
+        await self.stop(ana, sandbox_id)
+        self.assertEqual(await self.choose(ana, sandbox_id, 'antigravity'), {})
+        await self.start(ana, sandbox_id)
+        self.assertEqual(self.allowed(sandbox_id), {'antigravity': ['GEMINI_API_KEY']})
+
+    async def test_one_sandbox_s_choice_is_not_another_s(self):
+        ana = await self.creator()
+        one, two = await self.create_sandbox(ana), await self.create_sandbox(ana)
+
+        await self.choose(ana, one, 'codex')
+
+        self.assertEqual(self.allowed(one), {'codex': ['OPENAI_API_KEY']})
+        self.assertIsNone(self.allowed(two))
+        self.assertEqual((await self.sandbox(two)).api_key_agents, [])
+
+    async def test_storing_or_deleting_a_key_leaves_the_choice_as_it_is(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana, api_key_agents=['codex'])
+
+        secret_id = await self.set_secret(ana, 'OPENAI_API_KEY', 'sk-x', ['api.openai.com'])
+        await self.run_strategy(ana, DeleteEntity.request_constructor(secret_id))
+        await self.run_pass()
+
+        self.assertEqual((await self.sandbox(sandbox_id)).api_key_agents, ['codex'])
+        self.assertEqual(self.allowed(sandbox_id), {'codex': ['OPENAI_API_KEY']})
+
+    async def test_an_editor_can_choose_and_a_viewer_cannot(self):
+        ana, carl, vic = await self.creator(), await self.create_user('carl'), await self.create_user('vic')
+        sandbox_id = await self.create_sandbox(ana)
+        await self.grant(ana, sandbox_id, carl, 'editor')
+        await self.grant(ana, sandbox_id, vic, 'viewer')
+
+        with self.assertRaises(KernelError):
+            await self.choose(vic, sandbox_id, 'codex')
+        self.assertIsNone(self.allowed(sandbox_id))
+        await self.choose(carl, sandbox_id, 'codex')
+        self.assertEqual(self.allowed(sandbox_id), {'codex': ['OPENAI_API_KEY']})
+
+    async def test_a_machine_that_could_not_be_told_says_so_and_the_choice_is_kept(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana)
+        self.cloud.before_allow_keys(self.key(sandbox_id))
+
+        self.assertEqual(await self.choose(ana, sandbox_id, 'codex'), {'reached': False})
+        self.assertEqual((await self.sandbox(sandbox_id)).api_key_agents, ['codex'])
+        await self.stop(ana, sandbox_id)
+        await self.start(ana, sandbox_id)
+        self.assertEqual((await self.sandbox(sandbox_id)).observed_status, ObservedStatus.RUNNING)
+        self.assertIsNone(self.allowed(sandbox_id))
+
+    async def test_a_change_that_is_not_one_tells_nobody(self):
+        ana = await self.creator()
+        sandbox_id = await self.create_sandbox(ana, api_key_agents=['codex'])
+
+        self.assertEqual(await self.choose(ana, sandbox_id, 'codex'), {})
+        done = await self.run_strategy(ana, UpdateSandbox.request_constructor(sandbox_id, name='Renamed'))
+        self.assertEqual(done.ret_val, {})
 
 
 class StartStopTests(SandboxTestCase):

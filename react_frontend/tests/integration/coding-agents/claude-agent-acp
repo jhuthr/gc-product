@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for `claude-agent-acp` in the specs' machine: the daemon tests' fake agent (sandbox.agents.spec.ts).
+export FAKE_ACP_STORE=/tmp/fake-acp FAKE_LOGIN_ANSWER=/tmp/fake-login-answer FAKE_LOGIN_CODE=4/right-code
+exec /opt/gc/bin/python /opt/gc/src/gcd/tests/fake_acp_agent.py "$@"

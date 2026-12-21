@@ -69,6 +69,7 @@ export const OPTIONS: Options = {
 
 const entities = new Map<string, any>();
 const granted = new Set<string>();
+const loading = new Set<string>();
 const listeners = new Set<() => void>();
 const answers = new Map<string, (request: Sent) => unknown>();
 let version = 0;
@@ -96,6 +97,12 @@ export const kernel = {
   /** Adds entities, or replaces the ones with the same ids, as a save from the server would. */
   put(...given: { entity_id: string }[]) {
     given.forEach((entity) => entities.set(entity.entity_id, entity));
+    changed();
+  },
+
+  /** Whether lists of this type are still on their first load: they answer nothing until they are not. */
+  load(typeId: string, still: boolean) {
+    if (still) loading.add(typeId); else loading.delete(typeId);
     changed();
   },
 
@@ -180,9 +187,10 @@ function useEntities(ids: string[]) {
 }
 
 function useEntityQuery(query: Query) {
-  const key = useSyncExternalStore(subscribe, () => matching(query).join('\n'));
+  const waits = useSyncExternalStore(subscribe, () => query.typeIds.some((each) => loading.has(each)));
+  const key = useSyncExternalStore(subscribe, () => (waits ? '' : matching(query).join('\n')));
   const ids = useMemo(() => (key ? key.split('\n') : []), [key]);
-  return { ids, hasMore: false, loading: false, refreshing: false, loadMore: () => undefined, refresh: () => undefined };
+  return { ids, hasMore: false, loading: waits, refreshing: false, loadMore: () => undefined, refresh: () => undefined };
 }
 
 function useViewState<S extends Record<string, unknown>>(defaults: S) {
@@ -264,6 +272,7 @@ export function reset() {
   vi.restoreAllMocks();
   entities.clear();
   granted.clear();
+  loading.clear();
   answers.clear();
   listeners.clear();
   version += 1;

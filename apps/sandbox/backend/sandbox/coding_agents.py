@@ -15,6 +15,9 @@ from sandbox.providers.port import Machine, SandboxProvider
 from sandbox.text import fenced, one_line, span
 
 COMMAND = 'gc-agent'
+# Each coding agent and the secret that is its provider's API key (the daemon's table, image/gcd/agents.py). An
+# agent runs on that key only in a sandbox whose `api_key_agents` names it.
+API_KEYS = {'claude': 'ANTHROPIC_API_KEY', 'codex': 'OPENAI_API_KEY', 'antigravity': 'GEMINI_API_KEY'}
 # `gc-agent`'s exit codes.
 BAD_USAGE, UNKNOWN_SESSION, TURN_IN_PROGRESS, NO_SECRET, NOT_INSTALLED = 2, 3, 4, 5, 6
 # The shell's, in an image from before coding agents.

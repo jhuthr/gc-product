@@ -6,12 +6,12 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Sequence
 
 from graphcore.public.background import all_entities
 from graphcore.public.persistence import AllOf, Equal
 
-from sandbox import conf, keys, runs
+from sandbox import coding_agents, conf, keys, runs
 from sandbox.entities.sandbox import ObservedStatus, Sandbox, Secret
 from sandbox.providers import registry
 from sandbox.providers.port import Found, Machine, ProviderError, SandboxProvider, Snapshot
@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 # How long a stop waits for the provider to let go of the snapshot its machine came from.
 IN_USE_TRIES = 6
 IN_USE_PAUSE = 1.0
+# A new machine's first command can go unanswered (Daytona's proxy answers 504).
+ALLOW_TRIES = 2
 # A machine the provider will not renew is stopped and started once this close to its end.
 RESTART_BELOW_SECONDS = 3600
 
@@ -55,12 +57,12 @@ async def execute(provider: SandboxProvider, sandbox: Sandbox, found: Found, ste
             await provider.destroy(step.machine)
             machines.remove(step.machine)
         elif isinstance(step, Restore):
-            machines.insert(0, await _restore(provider, step.snapshot, key, sandbox.owner))
+            machines.insert(0, await _restore(provider, step.snapshot, key, sandbox))
         elif isinstance(step, Save):
             snapshots.insert(0, await _save(provider, step.machine, key, snapshots))
             machines.remove(step.machine)
         elif isinstance(step, Renew):
-            await _renew(provider, step.machine, key, sandbox.owner, machines, snapshots)
+            await _renew(provider, step.machine, key, sandbox, machines, snapshots)
         elif isinstance(step, DeleteSnapshot):
             if await _delete_snapshot(provider, step.snapshot):
                 snapshots.remove(step.snapshot)
@@ -84,13 +86,15 @@ async def _save(provider: SandboxProvider, machine: Machine, key: str, existing:
     return snapshot
 
 
-async def _restore(provider: SandboxProvider, snapshot: Snapshot, key: str, owner_id: Optional[str]) -> Machine:
+async def _restore(provider: SandboxProvider, snapshot: Snapshot, key: str, sandbox: Sandbox) -> Machine:
     machine = await provider.restore(snapshot, key)
-    await sync_secrets(provider, machine, owner_id)
+    await sync_secrets(provider, machine, sandbox.owner)
+    # Told again: the choice may have changed while it was stopped.
+    await allow_keys(provider, machine, sandbox.api_key_agents)
     return machine
 
 
-async def _renew(provider: SandboxProvider, machine: Machine, key: str, owner_id: Optional[str],
+async def _renew(provider: SandboxProvider, machine: Machine, key: str, sandbox: Sandbox,
                  machines: list, snapshots: list) -> None:
     try:
         renewed = await provider.renew(machine)
@@ -104,7 +108,7 @@ async def _renew(provider: SandboxProvider, machine: Machine, key: str, owner_id
         logger.info("%s cannot be renewed (%s); restarting it", key, exc.message)
         saved = await _save(provider, machine, key, snapshots)
         machines.remove(machine)
-        machines.insert(0, await _restore(provider, saved, key, owner_id))
+        machines.insert(0, await _restore(provider, saved, key, sandbox))
         for older in list(snapshots):
             if await _delete_snapshot(provider, older):
                 snapshots.remove(older)
@@ -155,3 +159,20 @@ async def owner_secrets(provider: SandboxProvider, owner_id: str) -> list[str]:
         cursor = page.next_cursor
         if cursor is None:
             return sorted(names)
+
+
+async def allow_keys(provider: SandboxProvider, machine: Machine, agents: Sequence[str]) -> bool:
+    """Tell a running machine which coding agents run on their provider's API key in it, in place of what it was
+    told before. False when it was not told: it keeps what it was told before, and a new machine lets none."""
+    allowed = {agent: [coding_agents.API_KEYS[agent]] for agent in agents if agent in coding_agents.API_KEYS}
+    for attempt in range(ALLOW_TRIES):
+        try:
+            if await runs.allow_keys(provider, machine, allowed):
+                return True
+            logger.info("%s is of an image from before API keys were a choice: its agents run on any it has", machine.key)
+            return False
+        except ProviderError as exc:
+            if not exc.retryable or attempt + 1 == ALLOW_TRIES:
+                logger.warning("Could not tell %s which coding agents run on an API key: %s", machine.key, exc)
+                return False
+    return False

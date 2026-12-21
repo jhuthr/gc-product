@@ -3,8 +3,12 @@ test_agents.py as the Agents daemon starts the real ones: ACP on its stdio, thro
 
 It keeps its sessions in FAKE_ACP_STORE (a directory, one JSON file a session; `-codex` appended for codex), so a session outlives the
 process as a harness's own store does, and a test can put one there as `claude` in a terminal would.
-`--codex` makes it look like codex-acp: other mode ids, and no session until `authenticate`
-with the method for the key in its environment. FAKE_ACP_LOG (a file) gets a JSON line for each call made
+`--codex` makes it look like codex-acp: other mode ids, and no session until it is signed in, by the login in
+CODEX_HOME's auth.json or by `authenticate` with the key in its environment. Its device login shows a code and
+waits for the file FAKE_LOGIN_ANSWER: "ok" keeps a login, anything else is why it failed. `--antigravity` makes
+it look like `agy`: `acp` serves ACP, with no mode that runs everything; `login --no-browser` prints a link and
+takes the code FAKE_LOGIN_CODE; `logout` removes the login. FAKE_LOGIN_LINK replaces either login's link.
+FAKE_ACP_LOG (a file) gets a JSON line for each call made
 of it. FAKE_ACP_NO_RESUME takes `resume` out of its capabilities, so the daemon must `load`.
 
 Like claude-agent-acp it has settings (a model, an effort and its mode, as config
@@ -36,6 +40,7 @@ A prompt is a script, a directive a line; a prompt with none is answered "Echo: 
   #name TEXT           names the session, as Claude Code does after a first message
   #model               says the session's model and effort
   #images              says how many images and of what types it got
+  #agyfail TEXT        says TEXT as Antigravity says that its turn failed, and ends the turn as if it had not
   #exitplan            leaves plan mode on its own, as Claude Code does when a plan is approved
 """
 import asyncio
@@ -48,19 +53,30 @@ import uuid
 import acp
 from acp import RequestError
 from acp.schema import (AgentMessageChunk, AgentPlanUpdate, AgentThoughtChunk, AllowedOutcome,
-                        AvailableCommandsUpdate, CurrentModeUpdate, InitializeResponse, ListSessionsResponse,
+                        AvailableCommandsUpdate, CurrentModeUpdate, ElicitationUrlRequestMode, InitializeResponse, ListSessionsResponse,
                         LoadSessionResponse, NewSessionResponse, PermissionOption, PromptResponse,
                         ResumeSessionResponse, SessionInfoUpdate, SessionOptionsResponse,
                         SetSessionConfigOptionResponse, SetSessionModeResponse, ToolCallProgress, ToolCallStart,
                         ToolCallUpdate, UsageUpdate, UserMessageChunk)
 
 CODEX = "--codex" in sys.argv[1:]
+ANTIGRAVITY = "--antigravity" in sys.argv[1:]
+FLAVOR = "codex" if CODEX else "antigravity" if ANTIGRAVITY else "claude"
 # Each harness has its own store: codex's is the given one with "-codex" after it.
-STORE = (os.environ.get("FAKE_ACP_STORE") or os.path.join(os.getcwd(), "fake-acp-store")) + ("-codex" if CODEX else "")
-MODES = (["read-only", "auto", "full-access"] if CODEX
-         else ["default", "acceptEdits", "plan", "auto", "bypassPermissions"])
-FIRST_MODE = "auto" if CODEX else "default"
-ALLOWS_ALL = "full-access" if CODEX else "bypassPermissions"
+STORE = ((os.environ.get("FAKE_ACP_STORE") or os.path.join(os.getcwd(), "fake-acp-store"))
+         + ("" if FLAVOR == "claude" else f"-{FLAVOR}"))
+MODES = {"codex": ["read-only", "workspace-write", "agent", "agent-full-access"],
+         "antigravity": ["default", "accept-edits", "plan"],
+         "claude": ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]}[FLAVOR]
+FIRST_MODE = "agent" if CODEX else "default"
+ALLOWS_ALL = {"codex": "agent-full-access", "antigravity": None, "claude": "bypassPermissions"}[FLAVOR]
+HOME = os.environ.get("HOME") or "/root"
+LOGIN = (os.path.join(os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex"), "auth.json") if CODEX
+         else os.path.join(HOME, ".gemini", "antigravity-cli", "antigravity-oauth-token-unified"))
+LINK = os.environ.get("FAKE_LOGIN_LINK") or (
+    "https://auth.openai.com/codex/device" if CODEX
+    else "https://accounts.google.com/o/oauth2/auth?client_id=fake&state=" + "s" * 300)
+KEYS = {"api-key": "OPENAI_API_KEY", "gemini-api-key": "GEMINI_API_KEY"}
 UPDATES = {"user_message_chunk": UserMessageChunk, "agent_message_chunk": AgentMessageChunk,
            "agent_thought_chunk": AgentThoughtChunk, "tool_call": ToolCallStart,
            "tool_call_update": ToolCallProgress, "plan": AgentPlanUpdate}
@@ -70,7 +86,7 @@ def note(**what) -> None:
     path = os.environ.get("FAKE_ACP_LOG")
     if path:
         with open(path, "a") as f:
-            f.write(json.dumps({"pid": os.getpid(), "flavor": "codex" if CODEX else "claude", **what}) + "\n")
+            f.write(json.dumps({"pid": os.getpid(), "flavor": FLAVOR, **what}) + "\n")
 
 
 def store_path(session_id: str) -> str:
@@ -120,7 +136,8 @@ def config(settings: dict) -> list:
 class FakeAgent:
     def __init__(self):
         self.conn = None
-        self.signed_in = not CODEX
+        self.signed_in = FLAVOR == "claude" or os.path.exists(LOGIN)
+        self.elicits = False
         self.mode: "dict[str, str]" = {}           # session id -> mode id, for this process's sessions
         self.settings: "dict[str, dict]" = {}      # session id -> its model and effort, in this process
         self.cancelled: "dict[str, asyncio.Event]" = {}
@@ -130,23 +147,46 @@ class FakeAgent:
 
     async def initialize(self, protocol_version, client_capabilities=None, client_info=None, **kwargs):
         note(call="initialize")
-        sessions = {"list": {}, "close": {}, "options": {}}
+        self.elicits = bool(client_capabilities and client_capabilities.elicitation
+                            and client_capabilities.elicitation.url)
+        sessions = {"list": {}, "close": {}}
+        if not ANTIGRAVITY:
+            sessions["options"] = {}
         if not os.environ.get("FAKE_ACP_NO_RESUME"):
             sessions["resume"] = {}
-        auth = ([{"id": "chatgpt", "name": "ChatGPT"}, {"id": "codex-api-key", "name": "CODEX_API_KEY"},
-                 {"id": "openai-api-key", "name": "OPENAI_API_KEY"}] if CODEX else [])
+        auth = {"claude": [], "codex": ["api-key", "chat-gpt"] + ["chat-gpt-device-code"] * self.elicits,
+                "antigravity": ["oauth-personal", "gemini-api-key"]}[FLAVOR]
         return InitializeResponse.model_validate({
-            "protocolVersion": acp.PROTOCOL_VERSION, "authMethods": auth,
+            "protocolVersion": acp.PROTOCOL_VERSION, "authMethods": [{"id": method, "name": method} for method in auth],
             "agentCapabilities": {"loadSession": True, "sessionCapabilities": sessions,
                                   "promptCapabilities": {"image": not os.environ.get("FAKE_ACP_NO_IMAGES")}}})
 
     async def authenticate(self, method_id, **kwargs):
-        note(call="authenticate", method=method_id)
-        wanted = {"openai-api-key": "OPENAI_API_KEY", "codex-api-key": "CODEX_API_KEY"}.get(method_id)
-        if not wanted or not os.environ.get(wanted):
+        note(call="authenticate", method=method_id, codex=os.environ.get("CODEX_PATH"),
+             keys=sorted(name for name in os.environ if name.endswith("_API_KEY")))
+        if method_id == "chat-gpt-device-code" and self.elicits:
+            await self.device_login()
+        elif not os.environ.get(KEYS.get(method_id, "")):
             raise RequestError.auth_required()
         self.signed_in = True
         return None
+
+    async def device_login(self) -> None:
+        answer = await self.conn.create_elicitation(
+            message="Sign in to ChatGPT and enter this code: FAKE-C0DE1",
+            mode=ElicitationUrlRequestMode.model_validate(
+                {"mode": "url", "url": LINK, "elicitationId": "e1", "requestId": 1}))
+        note(call="elicitation", answer=answer.action)
+        while True:
+            try:
+                with open(os.environ["FAKE_LOGIN_ANSWER"]) as f:
+                    said = f.read()
+                break
+            except (KeyError, OSError):
+                await asyncio.sleep(0.02)
+        if said != "ok":
+            raise RequestError.internal_error({"details": said})
+        keep_login()
 
     def answer(self, session_id: str) -> dict:
         settings = {**self.settings[session_id], "mode": self.mode[session_id]}
@@ -381,6 +421,8 @@ class FakeAgent:
                     await say(f"model {settings['model']} effort {settings['effort']}")
                 elif word == "#images":
                     await say(f"images {len(images)} {','.join(images)}")
+                elif word == "#agyfail":
+                    await say(f"\n⚠ agent executor error: {rest}")
                 elif word == "#exitplan":
                     self.mode[session_id] = "default"
                     await self.conn.session_update(session_id=session_id, update=CurrentModeUpdate.model_validate(
@@ -397,10 +439,34 @@ class FakeAgent:
         return PromptResponse.model_validate({"stopReason": stop})
 
 
+def keep_login() -> None:
+    os.makedirs(os.path.dirname(LOGIN), exist_ok=True)
+    with open(LOGIN, "w") as f:
+        json.dump({"tokens": {"id_token": os.environ.get("FAKE_LOGIN_ID_TOKEN", "x")}} if CODEX else {"token": {}}, f)
+
+
+def harness(verb: str) -> int:
+    """The harness's own commands, as `codex` and `agy` in a terminal."""
+    note(call=verb, keys=sorted(name for name in os.environ if name.endswith("_API_KEY")))
+    if verb == "logout":
+        os.unlink(LOGIN)
+        return 0
+    print(f"Open this link to sign in:\n\n\x1b[4m{LINK}\x1b[0m\n")
+    code = input("Paste the authorization code (or full callback URL) and press Enter: ")
+    if code != os.environ.get("FAKE_LOGIN_CODE"):
+        print(f"Error: token exchange failed for {code}: invalid_grant")
+        return 1
+    keep_login()
+    return 0
+
+
 async def main() -> None:
     note(call="start", cwd=os.getcwd(), argv=sys.argv[1:])
     await acp.run_agent(FakeAgent(), use_unstable_protocol=True)
 
 
 if __name__ == "__main__":
+    for verb in ("login", "logout"):
+        if verb in sys.argv[1:]:
+            sys.exit(harness(verb))
     asyncio.run(main())

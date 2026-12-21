@@ -9,20 +9,21 @@ import { defineView, type ViewProps } from '@graphcore/react-kernel';
 import { useSandbox, useSocketLink, useTitle } from '../hooks';
 import { nameOf, phaseOf, windowOrigin, type SandboxEntity } from '../model';
 import {
-  BrainIcon, Button, CheckIcon, ChevronIcon, CopyButton, Dot, FileIcon, FolderIcon, GlobeIcon, IconButton, LABEL, ListIcon, Markdown,
+  BrainIcon, Button, CheckIcon, ChevronIcon, CopyButton, Dot, FileIcon, FolderIcon, GlobeIcon, IconButton, KeyIcon, LABEL, ListIcon, Markdown,
   Menu, Modal, MoveIcon, Notice, PaperclipIcon, PencilIcon, Pill, PlusIcon, SearchIcon, SendIcon, ShieldIcon, SparkIcon, Spin, Stage,
   StopIcon, TerminalIcon, TextInput, TrashIcon, WrenchIcon, XIcon, type MenuItem,
 } from '../ui';
 import {
   EMPTY, STATE_LABEL, STATE_TONE, VIA_LABEL, agentTitle, ago, askedStep, changeCount, closed, commandMatches, contextShare,
   currentPlan, defaultAgent, diffLines, dismissed, elapsed, endLine, fold, folderChoices, folders, hunks, imageKey, inputText, installed, isToggle,
-  itemsOf, money, otherSettings, reconnected, replyText, runLine, say, secretLine, sessionTitle, settingFor, shortPath, stepTitle,
+  itemsOf, money, otherSettings, reconnected, replyText, runLine, say, secretLine, sessionTitle, settingFor, shortPath, signInName, stepTitle,
   stillOffered, toggled, tokens, unfenced, valueName, withChosen, working,
   type AgentDefaults, type AgentsState, type Ask, type CodingAgent, type Command, type Conversation, type Diff, type Image,
   type Mode, type Refusal, type Session, type Setting, type Step, type Turn, type Usage, type Workspace,
 } from './agents';
 import { overlayOf, type Overlay } from './overlay';
 import { WindowShell, unavailable } from './Shell';
+import { AddSecret, SignInPanel, SignInSettings, type SignInActions } from './SignIn';
 
 const FALLBACK = <div className="flex h-full items-center justify-center text-muted"><Spin size={18} /></div>;
 const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
@@ -38,6 +39,9 @@ const MODES: { mode: Mode; label: string; hint: string }[] = [
   { mode: 'auto', label: 'Runs on its own', hint: 'The coding agent does its work without asking. The sandbox is the boundary.' },
   { mode: 'ask', label: 'Asks first', hint: 'The coding agent asks here before it does each kind of thing.' },
 ];
+
+/** The window's messages about signing in: what is refused of them is said in the settings too, when they are open. */
+const SIGNING = ['connect', 'connect_code', 'connect_cancel', 'disconnect'];
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const IMAGES_MAX = 4;
@@ -117,6 +121,11 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
   /** On a narrow window the list and the conversation take turns. */
   const [listed, setListed] = useState(false);
   const [preferences, setPreferences] = useState<Record<string, Chosen>>(readPreferences);
+  /** The sign-in settings, open; at one agent's, when they were opened from its panel. */
+  /** The sign-in settings, when they are open, and the agent whose API key they were opened for. */
+  const [signIn, setSignIn] = useState<{ at: string | null } | null>(null);
+  /** The secret being added, over the settings when they are open. */
+  const [adding, setAdding] = useState<string | null>(null);
   const [newDraft, setNewDraft] = useState<Draft>(() => readDraft(draftKey(sandbox.entity_id, null)));
   const drafts = useRef<Record<string, Draft>>({});
   useEffect(() => { keepDraft(draftKey(sandbox.entity_id, null), newDraft); }, [newDraft]);
@@ -237,6 +246,19 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
     if (send(say.new(ref, { agent, cwd, message: draft.text.trim(), mode, options, images }))) setStarting(ref);
   };
 
+  const signInActions: SignInActions = {
+    connect: (agent) => { setData(dismissed); send(say.connect(agent)); },
+    code: (agent, code) => { setData(dismissed); send(say.connectCode(agent, code)); },
+    cancel: (agent) => { setData(dismissed); send(say.connectCancel(agent)); },
+    disconnect: (agent) => { setData(dismissed); send(say.disconnect(agent)); },
+  };
+  /** Only the owner has settings to change, and only where the machine says how its agents sign in. */
+  const openSignIn = data.owner && offered.some((agent) => agent.auth) ? () => { setData(dismissed); setSignIn({ at: null }); } : null;
+  const signInPanel = (agent: CodingAgent | null | undefined) => (agent?.installed && agent.auth
+    ? <SignInPanel key={agent.name} agent={agent} owner={data.owner} disabled={!live} actions={signInActions}
+        onKey={(name) => { setData(dismissed); setSignIn({ at: name }); }} onSecret={setAdding} />
+    : null);
+
   let main: ReactNode;
   let composerShown = false;
   if (said && !offered.length && !chosen) {
@@ -251,6 +273,7 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
       <NewSession agents={offered} workspace={data.workspace} sessions={data.sessions} defaults={data.defaults}
         preferences={preferences} draft={newDraft} busy={starting !== null} disabled={!live}
         error={data.error?.re === 'new' ? data.error : null} onDraft={setNewDraft} onStart={start}
+        signInPanel={signInPanel} onSignIn={openSignIn}
         onFolders={() => send(say.folders())} onAgent={askDefaults} onChoose={choosePreference}
         onTyping={() => { if (!composingRef.current) setComposing(true); }} onInput={typed} />
     );
@@ -262,6 +285,8 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
         defaults={data.defaults[agent] ?? null} images={data.images} drafts={drafts.current}
         draftKey={draftKey(sandbox.entity_id, chosen)} onInput={typed}
         error={data.error && data.error.re !== 'new' ? data.error : null}
+        signIn={signInPanel(data.agents?.find((each) => each.name === agent))}
+        onKey={openSignIn && (() => { setData(dismissed); setSignIn({ at: agent }); })}
         onDismiss={() => setData(dismissed)}
         onSend={(text, images) => { setData(dismissed); return send(say.send(chosen, text, images)); }}
         onStop={() => send(say.stop(chosen))}
@@ -285,6 +310,11 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
             </Button>
           </div>
           <Sidebar sessions={data.sessions ?? []} agents={data.agents} open={data.open} chosen={composerShown ? null : chosen} onChoose={choose} />
+          {openSignIn && (
+            <div className="mt-auto shrink-0 border-t border-line-soft p-2">
+              <Button kind="ghost" className="w-full justify-start!" onClick={openSignIn}><KeyIcon />Sign-in settings</Button>
+            </div>
+          )}
         </aside>
         <section aria-label={composerShown ? 'New session' : 'Conversation'}
           className={`${listed ? 'hidden' : 'flex'} min-w-0 flex-1 flex-col bg-surface @2xl:flex`}>
@@ -300,6 +330,11 @@ export function AgentsPane({ sandbox, embedded = false }: { sandbox: SandboxEnti
           <div className="min-h-0 flex-1">{main}</div>
         </section>
       </div>
+      {adding && data.owner && <AddSecret name={adding} sandbox={sandbox} onClose={() => setAdding(null)} />}
+      {signIn && !adding && data.owner && (
+        <SignInSettings sandbox={sandbox} agents={offered} at={signIn.at} disabled={!live} actions={signInActions} onSecret={setAdding}
+          error={data.error && SIGNING.includes(data.error.re) ? data.error : null} onClose={() => { setSignIn(null); setData(dismissed); }} />
+      )}
     </WindowShell>
   );
 }
@@ -365,12 +400,16 @@ function Sidebar({ sessions, agents, open, chosen, onChoose }: {
 // --- a new session ---------------------------------------------------------------
 
 function NewSession({ agents, workspace, sessions, defaults, preferences, draft, busy, disabled, error, onDraft, onStart, onFolders,
-  onAgent, onChoose, onTyping, onInput }: {
+  onAgent, onChoose, onTyping, onInput, signInPanel, onSignIn }: {
   agents: CodingAgent[]; workspace: Workspace | null; sessions: Session[] | null; defaults: Record<string, AgentDefaults>;
   preferences: Record<string, Chosen>; draft: Draft; busy: boolean; disabled: boolean; error: Refusal | null;
   onDraft: (draft: Draft) => void; onStart: (agent: string, cwd: string, draft: Draft, options: Chosen, mode: Mode) => void;
   onFolders: () => void; onAgent: (agent: string) => void; onChoose: (agent: string, id: string, value: string | boolean) => void;
   onTyping: () => void; onInput: () => void;
+  /** What stands between a person and a session of this agent, when it is not signed in. */
+  signInPanel: (agent: CodingAgent) => ReactNode;
+  /** Opens the sign-in settings; null for someone who has none to change. */
+  onSignIn: (() => void) | null;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   /** The folder chosen; the workspace until one is. */
@@ -414,10 +453,13 @@ function NewSession({ agents, workspace, sessions, defaults, preferences, draft,
           controls={(
             <>
               <Menu label={`Coding agent: ${agent?.title ?? 'none'}`} title="Coding agent" align="start" trigger={agent?.title ?? 'Coding agent'}
-                items={agents.map((each) => ({
-                  label: each.title, checked: each.name === agent?.name, hint: each.signed_in ? undefined : 'Not signed in',
-                  onSelect: () => setPicked(each.name),
-                }))} />
+                items={[
+                  ...agents.map((each) => ({
+                    label: each.title, checked: each.name === agent?.name, hint: signInName(each) || undefined,
+                    onSelect: () => setPicked(each.name),
+                  })),
+                  ...(onSignIn ? [{ label: 'Sign-in settings', icon: <KeyIcon />, onSelect: onSignIn }] : []),
+                ]} />
               {typing !== null ? (
                 <TextInput aria-label="Folder" autoFocus value={typing} spellCheck={false} autoComplete="off" autoCapitalize="off"
                   placeholder={`${root}/…`} onChange={(event) => setTyping(event.target.value)} onBlur={keepFolder}
@@ -442,7 +484,7 @@ function NewSession({ agents, workspace, sessions, defaults, preferences, draft,
                 : <LegacyModePicker mode={mode} onChange={setMode} />}
             </>
           )} />
-        {agent && !agent.signed_in && (
+        {agent?.auth ? signInPanel(agent) : agent && !agent.signed_in && (
           <Notice tone="warn">{agent.title} isn’t signed in in this sandbox. {secretLine(agent)}</Notice>
         )}
         {error && <Alert>{error.message}</Alert>}
@@ -738,11 +780,15 @@ function Composer({ id, draft, onDraft, onSubmit, onStop, onInput, placeholder, 
 
 // --- one conversation ------------------------------------------------------------
 
-function ConversationPane({ session, sessionId, conversation, agents, live, defaults, images, drafts, draftKey: key, error, onDismiss,
+function ConversationPane({ session, sessionId, conversation, agents, live, defaults, images, drafts, draftKey: key, error, signIn, onKey, onDismiss,
   onSend, onStop, onSet, onMode, onAnswer, onEarlier, onImage, onAgent, onInput }: {
   session: Session | null; sessionId: string; conversation: Conversation | null; agents: CodingAgent[] | null; live: boolean;
   defaults: AgentDefaults | null; images: Record<string, string>; drafts: Record<string, Draft>; draftKey: string;
   error: Refusal | null; onInput: () => void;
+  /** What the agent needs before its next turn, when it is not signed in. */
+  signIn: ReactNode;
+  /** Opens the settings at its API key; null for someone who may not choose it. */
+  onKey: (() => void) | null;
   onDismiss: () => void; onSend: (text: string, images: Image[]) => boolean; onStop: () => void;
   onSet: (id: string, value: string | boolean) => void; onMode: (mode: Mode) => void; onAnswer: (ask: Ask, option: string) => void;
   onEarlier: (before: number) => void; onImage: (turn: number, index: number) => void; onAgent: (agent: string) => void;
@@ -759,6 +805,8 @@ function ConversationPane({ session, sessionId, conversation, agents, live, defa
   const state = conversation?.state ?? session?.state ?? 'idle';
   const agent = session?.agent ?? sessionId.split(':')[0];
   const name = agentTitle(agents, agent);
+  const auth = agents?.find((each) => each.name === agent)?.auth ?? null;
+  const limited = last?.ended === 'error' && auth?.using === 'plan' && !auth.expired && !auth.connecting;
   const cwd = session?.cwd ?? '';
   const options = conversation?.options ?? null;
   const modeSetting = settingFor(options, 'mode');
@@ -844,6 +892,11 @@ function ConversationPane({ session, sessionId, conversation, agents, live, defa
         )}
         {/* A session that cannot be read at all says so in its place; anything else refused is said here. */}
         {error && (error.re !== 'open' || conversation) && <Alert onDismiss={onDismiss}>{error.message}</Alert>}
+        {signIn ?? null}
+        {/* A plan at its limit fails its turns while still signed in: the key is offered, never used by itself. */}
+        {limited && onKey && (
+          <div><Button kind="ghost" onClick={onKey}>Use an API key instead</Button></div>
+        )}
         <div className="shrink-0">
           <Composer id={`message-${sessionId}`} draft={draft} onDraft={setDraft} onSubmit={submit} onStop={onStop} onInput={onInput}
             working={busy} busy={sent !== null} disabled={!live || !conversation} canSend={ready}

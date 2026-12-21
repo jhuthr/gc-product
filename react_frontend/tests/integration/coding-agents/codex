@@ -1,0 +1,3 @@
+#!/bin/sh
+# `codex logout`, of the specs' machine.
+[ "$1" = logout ] && rm -f "$HOME/.codex/auth.json"

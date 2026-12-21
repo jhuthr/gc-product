@@ -125,14 +125,17 @@ its backend starts, and after changing the image locally you build it with
 `python manage.py sandbox_image standard --ensure` (see
 [apps/sandbox/image/README.md](apps/sandbox/image/README.md)).
 
-A sandbox's coding agents (Claude Code, Codex) are in its Agents window, and
+A sandbox's coding agents (Claude Code, Codex, Antigravity) are in its Agents window, and
 an agent hands them work from the sandbox's coding agents place
 (`/sandbox/<backend>/<sandbox>/coding-agents`: `start_session`, `wait`,
 `send`, `read_session`); see
 [docs/SANDBOX_CODING_AGENTS_TDD.md](docs/SANDBOX_CODING_AGENTS_TDD.md).
-Claude Code signs in with the sandbox owner's `CLAUDE_CODE_OAUTH_TOKEN`
-secret (the output of `claude setup-token`, for `api.anthropic.com`), Codex
-with `OPENAI_API_KEY`, so store one first.
+Each runs on the sandbox owner's own plan. Claude Code takes it from the
+`CLAUDE_CODE_OAUTH_TOKEN` secret (the output of `claude setup-token`, for
+`api.anthropic.com`), and the owner connects Codex to ChatGPT and Antigravity
+to Google in the Agents window, once per sandbox. An API key (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `GEMINI_API_KEY`) is used only by an agent whose switch is on
+in the window's Sign-in settings.
 
 The browser specs (`sandbox.*.spec.ts`) need the proxy and the container.
 `sandbox.windows` also runs in Firefox and WebKit; the others in Chromium.

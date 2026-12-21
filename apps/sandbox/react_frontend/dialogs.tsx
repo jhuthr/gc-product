@@ -378,15 +378,20 @@ export function EnvironmentDialog({ offer, editing, onClose, onSaved }: {
 
 // --- a secret --------------------------------------------------------------------
 
-export function SecretDialog({ offer, replacing, onClose }: { offer: Offer; replacing?: SecretEntity; onClose: () => void }) {
+export function SecretDialog({ offer, replacing, name: wanted, provider: at, onClose }: {
+  offer: Offer; replacing?: SecretEntity; onClose: () => void;
+  /** The secret it was opened to add, and the provider of the sandboxes that are to have it. */
+  name?: string; provider?: string | null;
+}) {
   const { run, busy, error } = useStrategy();
   const providers = offer.options?.providers ?? [];
-  const [preset, setPreset] = useState<string>(replacing ? 'custom' : SECRET_PRESETS[0].id);
+  const first = SECRET_PRESETS.find((each) => each.name === wanted) ?? SECRET_PRESETS[0];
+  const [preset, setPreset] = useState<string>(replacing ? 'custom' : first.id);
   const chosen = SECRET_PRESETS.find((each) => each.id === preset);
-  const [name, setName] = useState(replacing?.name ?? SECRET_PRESETS[0].name);
-  const [hostsText, setHostsText] = useState((replacing?.hosts ?? SECRET_PRESETS[0].hosts).join(', '));
+  const [name, setName] = useState(replacing?.name ?? first.name);
+  const [hostsText, setHostsText] = useState((replacing?.hosts ?? first.hosts).join(', '));
   const [value, setValue] = useState('');
-  const [provider, setProvider] = useState<string>(replacing?.provider ?? '');
+  const [provider, setProvider] = useState<string>(replacing?.provider ?? at ?? '');
   const [touched, setTouched] = useState(false);
 
   const pick = (id: string) => {

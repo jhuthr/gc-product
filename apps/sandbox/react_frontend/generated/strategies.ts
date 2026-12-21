@@ -10,6 +10,7 @@ export const SandboxStrategies = {
       size?: 'standard' | 'large';
       ports?: any[];
       stop_after?: number;
+      api_key_agents?: any[];
       keep_saved_for?: number;
       environment?: string;
     },
@@ -23,6 +24,7 @@ export const SandboxStrategies = {
         size: params.size,
         ports: params.ports,
         stop_after: params.stop_after,
+        api_key_agents: params.api_key_agents,
         keep_saved_for: params.keep_saved_for,
         environment: params.environment,
       },
@@ -91,6 +93,7 @@ export const SandboxStrategies = {
       name?: string;
       ports?: any[];
       stop_after?: number;
+      api_key_agents?: any[];
       keep_saved_for?: number;
     },
   ) {
@@ -101,6 +104,7 @@ export const SandboxStrategies = {
         name: params.name,
         ports: params.ports,
         stop_after: params.stop_after,
+        api_key_agents: params.api_key_agents,
         keep_saved_for: params.keep_saved_for,
       },
     };

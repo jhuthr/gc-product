@@ -18,6 +18,8 @@ from sandbox.providers.port import Upstream
 logger = logging.getLogger(__name__)
 
 TARGET_HEADER = 'X-GC-Target'
+# "1" on a window of the sandbox's owner. The machine believes it, so only the proxy may say it.
+OWNER_HEADER = 'X-GC-Owner'
 HOP_BY_HOP = frozenset({
     'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
     'transfer-encoding', 'upgrade',
@@ -73,11 +75,13 @@ def strip_frame_ancestors(policy: str) -> str:
 
 
 def upstream_headers(request: web.Request, upstream: Upstream, target: str, *, cookie_name: str,
-                     public_scheme: str, websocket: bool = False, withhold: frozenset = frozenset()) -> CIMultiDict:
+                     public_scheme: str, websocket: bool = False, withhold: frozenset = frozenset(),
+                     owner: bool = False) -> CIMultiDict:
     """The request's headers as the machine gets them. `withhold` names headers, in lower case, that were
     meant for the proxy and go no further."""
     skip = HOP_BY_HOP | connection_tokens(request.headers) | CLIENT_FORWARDING | withhold | {
-        'host', 'cookie', 'expect', TARGET_HEADER.lower(), *(name.lower() for name in upstream.headers)}
+        'host', 'cookie', 'expect', TARGET_HEADER.lower(), OWNER_HEADER.lower(),
+        *(name.lower() for name in upstream.headers)}
     if websocket:
         skip |= WS_HANDSHAKE
     headers = CIMultiDict((k, v) for k, v in request.headers.items() if k.lower() not in skip)
@@ -86,6 +90,8 @@ def upstream_headers(request: web.Request, upstream: Upstream, target: str, *, c
         headers['Cookie'] = cookie
     headers.update(upstream.headers)
     headers[TARGET_HEADER] = target
+    if owner:
+        headers[OWNER_HEADER] = '1'
     headers['X-Forwarded-Host'] = request.host
     headers['X-Forwarded-Proto'] = public_scheme
     headers['X-Forwarded-For'] = request.remote or ''
@@ -217,16 +223,17 @@ async def close_with(request: web.Request, code: int, reason: str, protocol: Opt
 
 async def proxy_websocket(request: web.Request, session: ClientSession, upstream: Upstream, target: str, *,
                           cookie_name: str, public_scheme: str, protocols: list[str],
-                          answer_protocol: Optional[str] = None, compress: bool = True) -> web.StreamResponse:
+                          answer_protocol: Optional[str] = None, compress: bool = True,
+                          owner: bool = False) -> web.StreamResponse:
     """Bridge the browser's socket to the machine's: messages, pings and pongs both ways, and the close code
     and reason of whichever side closes first. `protocols` are offered to the machine; `answer_protocol` is
     what the browser is told when the machine chose none. `compress` is whether messages to the browser are
-    deflated when it offers to take them so."""
+    deflated when it offers to take them so. `owner` is whether the window is the sandbox's owner's."""
     try:
         machine = await session.ws_connect(
             _url(request, upstream, True),
             headers=upstream_headers(request, upstream, target, cookie_name=cookie_name, public_scheme=public_scheme,
-                                     websocket=True),
+                                     websocket=True, owner=owner),
             protocols=protocols, max_msg_size=0, autoping=False, autoclose=False,
         )
     except ClientConnectorError as exc:

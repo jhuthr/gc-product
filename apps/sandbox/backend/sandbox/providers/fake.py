@@ -46,7 +46,8 @@ def _fresh_agents() -> dict:
 # The image's coding agents, as the daemon's table names them: a title, and the secrets one signs in with.
 CODING_AGENTS = {
     'claude': {'title': 'Claude Code', 'secrets': ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']},
-    'codex': {'title': 'Codex', 'secrets': ['OPENAI_API_KEY']},
+    'codex': {'title': 'Codex', 'secrets': ['OPENAI_API_KEY'], 'login': 'ChatGPT'},
+    'antigravity': {'title': 'Antigravity', 'secrets': ['GEMINI_API_KEY'], 'login': 'Google'},
 }
 
 
@@ -137,8 +138,14 @@ class FakeCloud:
         with self._state() as state:
             self._agents(state, key)['installed'] = None
 
+    def before_allow_keys(self, key: str) -> None:
+        """The machine's image is from before API keys were a choice: its `gc-run` has no `allow-keys`."""
+        with self._state() as state:
+            self._machine(state, key)['inside']['before_allow_keys'] = True
+
     def sign_in_agent(self, key: str, agent: str, signed_in: bool = True) -> None:
-        """Whether a coding agent has a secret in the machine, whatever secrets the machine was given."""
+        """Whether a coding agent is signed in in the machine, whatever secrets the machine was given: as a person
+        who connected it in the Agents window leaves it."""
         with self._state() as state:
             self._agents(state, key)['signed_in'][agent] = signed_in
 
@@ -563,6 +570,13 @@ def _run_in(machine: dict, command: str, scripts: list) -> ExecResult:
             parsed[1] for parsed in (keys.owner_and_name(name) for name in machine['secrets']) if parsed
         )
         return ExecResult(0, json.dumps({'names': inside['aliases']}))
+    if verb == 'allow-keys' and not inside.get('before_allow_keys'):
+        allowed: dict[str, list[str]] = {}
+        for pair in argv[2:]:
+            agent, _, name = pair.partition(':')
+            allowed.setdefault(agent, []).append(name)
+        inside['allowed'] = allowed
+        return ExecResult(0, json.dumps({'allowed': allowed}))
     run_id = option('--id')
     if verb == 'start':
         if run_id in inside['runs']:
@@ -762,19 +776,30 @@ class _AgentExit(Exception):
 
 
 def _signed_in(machine: dict, agents: dict, name: str) -> bool:
-    """Whether the coding agent has a secret in the machine: what a test said, else what the machine was given."""
+    """Whether the coding agent is signed in: what a test said, else its plan's secret, or its provider's API key
+    where the machine was told that it may use it (any key, in an image from before that was a choice)."""
     if name in agents['signed_in']:
         return bool(agents['signed_in'][name])
     from sandbox import keys
+    from sandbox.coding_agents import API_KEYS
 
     attached = {parsed[1] for parsed in (keys.owner_and_name(secret) for secret in machine['secrets']) if parsed}
-    return bool(attached & set(CODING_AGENTS[name]['secrets']))
+    key = API_KEYS[name]
+    inside = machine['inside']
+    allowed = inside.get('before_allow_keys') or key in inside.get('allowed', {}).get(name, [])
+    return bool(attached & (set(CODING_AGENTS[name]['secrets']) - {key})) or (key in attached and allowed)
 
 
 def _require_secret(machine: dict, agents: dict, name: str) -> None:
+    from sandbox.coding_agents import API_KEYS
+
     if not _signed_in(machine, agents, name):
-        table = CODING_AGENTS[name]
-        raise _AgentExit(5, f"{table['title']} needs a {' or '.join(table['secrets'])} secret, and this sandbox has none")
+        table, key = CODING_AGENTS[name], API_KEYS[name]
+        if 'login' in table:
+            raise _AgentExit(5, f"{table['title']} is not connected on this machine. In the Agents window its owner can "
+                                f"connect {table['login']}, or store {key} and let it use that")
+        raise _AgentExit(5, f"{table['title']} is not signed in on this machine. Its owner can store their plan's "
+                            f"{table['secrets'][0]} secret, or in the Agents window store {key} and let it use that")
 
 
 def _agent_command(machine: dict, argv: list[str]) -> ExecResult:

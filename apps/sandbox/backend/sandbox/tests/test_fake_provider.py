@@ -242,7 +242,7 @@ class FakeCodingAgentsTests(FakeCase):
         self.assertEqual(step['lines'], ['npm test', '--- output ---', '1 failed'])
         self.assertEqual([s['session'] for s in listed['sessions']], [session])
         self.assertEqual([(a['name'], a['installed'], a['signed_in']) for a in listed['agents']],
-                         [('claude', True, True), ('codex', True, False)])
+                         [('claude', True, True), ('codex', True, False), ('antigravity', True, False)])
 
     async def test_its_refusals_are_gc_agents_exit_codes(self):
         machine = await self.create()
@@ -253,13 +253,13 @@ class FakeCodingAgentsTests(FakeCase):
         self.assertEqual((await self.agent(machine, agents.send_command(session, 'hi')))[0], 4)
         no_secret = await self.agent(machine, agents.start_command('claude', '/workspace', 'hi'))
         self.assertEqual(no_secret[0], 5)
-        self.assertIn('CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY', no_secret[1])
+        self.assertIn('CLAUDE_CODE_OAUTH_TOKEN', no_secret[1])
         self.assertEqual((await self.agent(machine, agents.start_command('codex', '/workspace', 'hi')))[0], 6)
         self.assertEqual((await self.agent(machine, agents.start_command('gemini', '/workspace', 'hi')))[0], 2)
         self.assertEqual((await self.agent(machine, agents.read_command(session, turn=9)))[0], 2)
 
     async def test_a_secret_attached_to_the_machine_signs_its_coding_agent_in(self):
-        name = keys.provider_secret('gc://8dgz5jc2fy/000000000001', 'ANTHROPIC_API_KEY')
+        name = keys.provider_secret('gc://8dgz5jc2fy/000000000001', 'CLAUDE_CODE_OAUTH_TOKEN')
         await self.provider.put_secret(name, 'the-real-value', ['api.anthropic.com'])
         machine = await self.create()
         await self.provider.attach_secrets(machine, [name])

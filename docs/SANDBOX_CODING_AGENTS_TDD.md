@@ -30,8 +30,9 @@ person who asked reads the answer and decides.
 
 | Term | Meaning |
 | --- | --- |
-| Coding agent | A harness installed in the machine image that the daemon can drive: `claude` (Claude Code), `codex` (Codex). |
-| Adapter | The program that makes a harness speak ACP: `claude-agent-acp` for Claude Code, `codex-acp` for Codex. |
+| Coding agent | A harness installed in the machine image that the daemon can drive: `claude` (Claude Code), `codex` (Codex), `antigravity` (Antigravity). |
+| Plan | What a person already pays a provider for: a Claude, ChatGPT or Google subscription. A coding agent runs on its plan or on an API key, which is billed by use. |
+| Adapter | The program that makes a harness speak ACP: `claude-agent-acp` for Claude Code, `codex-acp` for Codex. Antigravity speaks it itself (`agy acp`). |
 | ACP | The Agent Client Protocol: JSON-RPC between a client and a coding agent, with methods to create, list, resume, prompt and cancel sessions, and streamed updates of what the agent says and does. |
 | Session | One conversation with one coding agent in one folder. Its id is `<agent>:<the agent's own session id>`, such as `claude:7f3a…`. |
 | Turn | One message to the coding agent and everything it did until it stopped. |
@@ -257,6 +258,16 @@ A turn's steps read:
   file and `+n −m` that opens to the diff, and how long each took. The plan
   of a turn going is pinned above the message box. A turn going says how
   long it has worked; one over offers to copy the reply.
+- **Signing in.** An agent nobody has connected says so beside the message
+  box, with "Connect ChatGPT" or "Connect Google" for the sandbox's owner:
+  then the one-time code and a link to the page to enter it on, or the link
+  and a field for the code it gives. Anyone else is told to ask the owner.
+  Sign-in settings, from the agent menu and the sidebar, has a row for each
+  agent: what it runs on, Connect or Disconnect, and the switch "Let Codex
+  use my OpenAI API key", which asks for the key when none is stored. A turn
+  that failed on a plan offers the key and never takes it up by itself. The
+  page opens a link only at the provider's own host, whatever the machine
+  says.
 - **Starting a session** is a message box, as in any coding tool's app: "New
   session", or a sandbox with no sessions yet, shows it with the focus in
   it, and Enter starts the session. Buttons by the box choose the coding
@@ -299,7 +310,7 @@ client, built on the official Python SDK (`agent-client-protocol`).
 
 - **Coding agents** are a table in the daemon: a name, a title, the
   adapter's command and the secrets it signs in with. `claude` runs
-  `claude-agent-acp`; `codex` runs `codex-acp`.
+  `claude-agent-acp`; `codex` runs `codex-acp`; `antigravity` runs `agy acp`.
 - **Sessions.** It creates, resumes and lists sessions through ACP, and
   merges each agent's own list with its journals, so sessions started in a
   terminal are listed.
@@ -389,10 +400,28 @@ The exact specifics of each part above.
 
 **Coding agents** are a table in the daemon:
 
-| Name | Title | Adapter command | Signs in with any of |
-| --- | --- | --- | --- |
-| `claude` | Claude Code | `claude-agent-acp`, with `CLAUDE_CODE_EXECUTABLE` naming the image's `claude` | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
-| `codex` | Codex | `codex-acp` | `OPENAI_API_KEY` |
+| Name | Title | Adapter command | Its plan | Its API key |
+| --- | --- | --- | --- | --- |
+| `claude` | Claude Code | `claude-agent-acp`, with `CLAUDE_CODE_EXECUTABLE` naming the image's `claude` | `CLAUDE_CODE_OAUTH_TOKEN` | `ANTHROPIC_API_KEY` |
+| `codex` | Codex | `codex-acp` | a ChatGPT login made in the machine | `OPENAI_API_KEY` |
+| `antigravity` | Antigravity | `agy acp` | a Google login made in the machine | `GEMINI_API_KEY` |
+
+- **Signing in.** The sandbox's owner connects Codex with ChatGPT's one-time
+  code, and Antigravity with the code Google's page gives, in the Agents
+  window. The login is made by the harness and kept in its own file, so it
+  is this sandbox's alone, survives a stop, and is shared with a terminal.
+  The proxy says which windows are the owner's (`X-GC-Owner`), having
+  compared the viewer with the sandbox's `owner` as it hands the window off.
+- **API keys are asked for, not assumed.** `Sandbox.api_key_agents` names the
+  coding agents that run on their provider's key in that sandbox, none unless
+  someone who can change the sandbox said so (`UpdateSandbox`, or
+  `CreateSandbox`). It is a setting of the sandbox, kept in GraphCore, so
+  nothing in a machine can turn it on for good; a secret knows nothing of
+  agents. The backend gives it to the machine with `gc-run allow-keys` when it
+  changes and at every create and start. The daemon takes an agent's own
+  provider key out of its adapter's environment unless it is allowed, and
+  never falls back to one: a plan at its limit says so. Terminals and runs
+  have every secret as before.
 
 - **Environment.** An adapter is started with the machine's environment and
   then `secrets.env`, as `gc-run start` builds a run's. When `secrets.env`
@@ -517,8 +546,8 @@ policy.define(Sandbox, shareable=True, can_contain=[Run], other_strategies=False
 - `base`: `gcd/agents.py`, `gc-agent`, the `agents` service in `gc-init`,
   the Python SDK in `gcd/requirements.txt`. With no adapter installed the
   daemon lists no coding agents and the window says so.
-- `standard`: `claude-agent-acp` and `codex-acp`, pinned by version as the
-  other tools are. Claude Code and Codex are already there.
+- `standard`: `claude-agent-acp`, `codex-acp` and Antigravity's CLI, pinned
+  by version as the other tools are. Claude Code and Codex are already there.
 - The image's hash covers these files, so the change rolls out as a new
   image; sandboxes on an older image show the Agents window's "not in this
   image" state and their tools refuse with the same message.
@@ -538,7 +567,11 @@ policy.define(Sandbox, shareable=True, can_contain=[Run], other_strategies=False
 - Every strategy here, and the Agents window, needs `Write` on the sandbox.
 - A sandbox with a turn in progress is not stopped by the idle rule.
 - A secret's value is never in the machine: an adapter holds the
-  placeholder, as a run does.
+  placeholder, as a run does. A login made in the machine is the exception:
+  its tokens are on its disk, and whoever has `Write` can use them.
+- A coding agent runs on an API key only while its owner lets that agent.
+- Only the sandbox's owner signs a coding agent in or out, and only their
+  windows are given a login's link and code.
 
 ### F. More worked examples
 
@@ -549,7 +582,9 @@ Agents window and by `list_sessions`, with `via: terminal` on its turns.
 **No secret (C6).** Carol's sandbox has no Claude secret. `start_session`
 is refused: "Claude Code needs a CLAUDE_CODE_OAUTH_TOKEN or
 ANTHROPIC_API_KEY secret…". She stores one with `set_secret`; the next
-`start_session` works without restarting anything.
+`start_session` works without restarting anything. For an API key she also
+turns its switch on for Claude Code. An agent asking for Codex, which nobody
+has connected, is told to ask her to connect it in the Agents window.
 
 **Ask first (C7).** Alice switches a session to `ask` and sends a message.
 The agent's `wait` on it returns `state: needs_input` with "A person must
@@ -577,8 +612,10 @@ approve a step in the Agents window". Alice approves; the turn carries on.
   "A viewer cannot list a sandbox's sessions".
 - **Web** (`react_frontend/tests/agents.test.tsx`): the sidebar's grouping,
   live updates, the message box and Stop, approvals, the window's states.
-- **Live** (`sandbox/live/`): one real turn of Claude Code and one of Codex
-  through the daemon on a provider machine.
+- **Installed** (`image/gcd/tests/test_installed.py`): the real adapters of
+  the standard image offer the sign-in methods and modes the daemon names.
+- **Live** (`sandbox/live/`): real turns of each coding agent on its plan and
+  on its API key, through the daemon on a provider machine.
 - The delegation tests and spec scenarios are removed with it.
 
 ### H. Build order

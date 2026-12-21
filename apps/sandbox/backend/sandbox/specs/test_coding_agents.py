@@ -62,6 +62,18 @@ async def _(s: SandboxDsl):
     assert window['echo'] == 'echo:{"type":"open","session":"claude:1"}'
 
 
+@scenario('C2', "The machine knows the owner's Agents window from an editor's")
+async def _(s: SandboxDsl):
+    alice, bob = await s.creator('Alice'), s.as_('Bob')
+    sandbox = await alice.creates_a_sandbox()
+    await alice.shares(sandbox, bob, 'editor')
+
+    hers = await alice.connects_to_the_agents_window(sandbox, 'hello')
+    his = await bob.connects_to_the_agents_window(sandbox, 'hello', headers={'X-GC-Owner': '1'})
+
+    assert (hers['owner'], his['owner']) == (True, False)
+
+
 @scenario('C2', 'Opening the Agents window on a stopped sandbox starts it')
 async def _(s: SandboxDsl):
     alice = await s.creator('Alice')
@@ -181,7 +193,7 @@ async def _(s: SandboxDsl):
     await carol.stores_a_secret('CLAUDE_CODE_OAUTH_TOKEN', CLAUDE_TOKEN, ['api.anthropic.com'])
     session = await carol.agent_hands_a_task(sandbox, 'Fix the tests')
 
-    assert 'Claude Code needs a CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret' in refusal
+    assert "store their plan's CLAUDE_CODE_OAUTH_TOKEN secret" in refusal
     assert '`set_secret`' in refusal
     assert list(s.sessions_in(sandbox)) == [session]
     assert CLAUDE_TOKEN not in json.dumps(s.machine_of(sandbox))
@@ -246,15 +258,36 @@ async def _(s: SandboxDsl):
     alice = await s.creator('Alice')
     await alice.stores_a_secret('OPENAI_API_KEY', 'sk-spec-never-stored', ['api.openai.com'])
     sandbox = await alice.creates_a_sandbox()
+    await alice.lets_agents_use_api_keys(sandbox, ['codex'])
 
     listed = await alice.agent_works_with_coding_agents(sandbox, 'list_sessions')
     session = await alice.agent_hands_a_task(sandbox, 'Add a README', agent='codex')
     s.the_coding_agent_answers(sandbox, session, 'Added README.md.')
     answer = await alice.agent_waits_for(sandbox, session)
 
-    assert {a['name']: a['signed_in'] for a in listed['agents']} == {'claude': False, 'codex': True}
+    assert {a['name']: a['signed_in'] for a in listed['agents']} == {
+        'claude': False, 'codex': True, 'antigravity': False}
     assert session.startswith('codex:')
     assert (answer['agent'], answer['state']) == ('codex', 'idle')
+
+
+@scenario('C9', 'A coding agent runs on an API key only in a sandbox set to let it')
+async def _(s: SandboxDsl):
+    alice = await s.creator('Alice')
+    sandbox, other = await alice.creates_a_sandbox(), await alice.creates_a_sandbox()
+    await alice.stores_a_secret('OPENAI_API_KEY', 'sk-spec-never-stored', ['api.openai.com'])
+
+    refusal = await alice.agent_is_refused_coding_agents(sandbox, 'start_session', prompt='Add a README', agent='codex')
+    allowed = await alice.lets_agents_use_api_keys(sandbox, ['codex'])
+    session = await alice.agent_hands_a_task(sandbox, 'Add a README', agent='codex')
+    s.the_coding_agent_answers(sandbox, session, 'Added README.md.')
+    await alice.agent_waits_for(sandbox, session)
+    elsewhere = await alice.agent_is_refused_coding_agents(other, 'start_session', prompt='Add a README', agent='codex')
+    await alice.lets_agents_use_api_keys(sandbox, [])
+    after = await alice.agent_is_refused_coding_agents(sandbox, 'send', session=session, message='And a licence')
+
+    assert all('connect ChatGPT' in said for said in (refusal, elsewhere, after))
+    assert allowed['ret_val']['reached'] is True
 
 
 # C10 — Clients.

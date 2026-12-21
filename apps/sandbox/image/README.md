@@ -16,7 +16,7 @@ code that talks to one.
 | `base/gitconfig` | Installed as `/etc/gitconfig`: git signs in to `https://github.com` with `GH_TOKEN` (Git and GitHub, below). |
 | `gcd/` | The daemons (`router`, `activity`, `terminal`, `session`, `browser`, `cdp_forwarder`, `mcp`, `health`, `agents`, `journal`), `gcrun` and `gcagent`. Installed at `/opt/gc/src/gcd`, run by the venv at `/opt/gc`. |
 | `gcd/tests/` | Their tests. They run inside the image: they need its shells, Chromium and paths. |
-| `standard/Dockerfile` | `gc-sandbox-standard`: the base plus Python tooling and uv, `python3.14` beside Debian's `python3`, Node, git, gh, ripgrep, jq, build tools, Claude Code, Codex, their ACP adapters (`claude-agent-acp`, `codex-acp`) and Playwright MCP, with the machine's browser registered for Claude Code and Codex. |
+| `standard/Dockerfile` | `gc-sandbox-standard`: the base plus Python tooling and uv, `python3.14` beside Debian's `python3`, Node, git, gh, ripgrep, jq, build tools, Claude Code, Codex, their ACP adapters (`claude-agent-acp`, `codex-acp`), Antigravity (`agy`) and Playwright MCP, with the machine's browser registered for all three. |
 | `build.sh` | Builds both locally. |
 
 Both Dockerfiles build for `linux/amd64` (production) and `linux/arm64`
@@ -232,9 +232,10 @@ the sandbox's browser window (`sandbox.browser`) ([PROTOCOL.md](PROTOCOL.md), Ag
 who it lets in are the backend's, `sandbox/proxy/`). A person with the
 sandbox's Browser window open sees what the agent does and can take control.
 
-The standard image installs Playwright MCP and registers it for Claude Code
-and Codex as the MCP server `browser`, at `http://localhost:8931/mcp`: in
-`/root/.claude.json` and `/root/.codex/config.toml`. An MCP client connects
+The standard image installs Playwright MCP and registers it for Claude Code,
+Codex and Antigravity as the MCP server `browser`, at
+`http://localhost:8931/mcp`: in `/root/.claude.json`,
+`/root/.codex/config.toml` and `/root/.gemini/config/mcp_config.json`. An MCP client connects
 to every server it knows when it starts, and stays connected, so each run of
 an agent starts the Playwright MCP process (Node, about 110 MB) and keeps it
 for as long as the agent runs. That is all a connection starts: Chromium
@@ -248,21 +249,27 @@ opens straight at its prompt, signed in with the sandbox's
 
 The agents daemon (`gcd/agents.py`, loopback port 7784) drives the coding
 agents the image installs over the Agent Client Protocol: Claude Code through
-`claude-agent-acp`, Codex through `codex-acp`. The Agents window reaches it
+`claude-agent-acp`, Codex through `codex-acp`, Antigravity through its own
+`agy acp`. The Agents window reaches it
 through the router's target `agents`, and the backend through `gc-agent`
 ([PROTOCOL.md](PROTOCOL.md), Agents WebSocket and gc-agent). The base image
-has neither adapter: there `gc-agent list` shows both agents with
+has none of them: there `gc-agent list` shows each agent with
 `installed: false`, and `start` exits 6.
 
-An adapter signs in with the sandbox's secrets, as a run does: Claude Code
-with `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`), Codex with
-`OPENAI_API_KEY`. Conversations stay in each harness's own store, so
+Each runs on its person's plan or on its provider's API key (`gcd/signin.py`).
+The plan is Claude Code's `CLAUDE_CODE_OAUTH_TOKEN` secret, and for Codex and
+Antigravity a login the sandbox's owner makes in the Agents window, kept in
+the harness's own file on the machine's disk. A key (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `GEMINI_API_KEY`) is used only by an agent the sandbox's
+settings let use it. `/usr/local/bin/agy` is a wrapper that has Antigravity keep its login
+in a file, since a machine has no desktop keyring, and not update itself.
+Conversations stay in each harness's own store, so
 `claude --resume` in a terminal continues one the window or an agent
 started, and a session started in a terminal is listed and can be read.
 
 Settings, all optional: `GC_AGENTS_IDLE_S` (`600`), the seconds after which
 an adapter with no turn in progress and no window attached is stopped (`0`:
-never), and `GC_AGENTS_CLAUDE_COMMAND` / `GC_AGENTS_CODEX_COMMAND`, how an
+never), and `GC_AGENTS_<AGENT>_COMMAND` (`GC_AGENTS_CODEX_COMMAND`), how an
 adapter is started, as shell words (the tests start a fake one this way).
 
 ## Git, Python and HTTPS
@@ -315,14 +322,16 @@ pull.
 - `playwright` in `gcd/requirements.txt` drives the Chromium that Debian
   ships (`/usr/bin/chromium`), not a browser of its own: after raising either,
   run the tests marked `chromium`.
-- `NODE_MAJOR`, `UV_VERSION`, `PYTHON_NEW`, `CLAUDE_CODE_VERSION` and
-  `CODEX_VERSION`, in `standard/Dockerfile`.
-- `CLAUDE_AGENT_ACP_VERSION` and `CODEX_ACP_VERSION`, in `standard/Dockerfile`,
-  are exact on purpose: the agents daemon knows their mode ids
-  (`bypassPermissions` and `default`; `full-access` and `auto`) and how
-  codex-acp signs in (`AGENTS` in `gcd/agents.py`). After raising one, run
-  the daemon against it (`initialize` names its capabilities and sign-in
-  methods, `session/new` its modes) and one real turn of each.
+- `NODE_MAJOR`, `UV_VERSION`, `PYTHON_NEW` and `CLAUDE_CODE_VERSION`, in
+  `standard/Dockerfile`.
+- `CLAUDE_AGENT_ACP_VERSION`, `CODEX_ACP_VERSION` and `ANTIGRAVITY_RELEASE`
+  (with its two checksums), in `standard/Dockerfile`, are exact on purpose:
+  the agents daemon knows their mode ids and how each signs in (`AGENTS` in
+  `gcd/signin.py`). `CODEX_VERSION` is of the minor version codex-acp brings,
+  since a terminal's `codex` shares its login and history. After raising one,
+  run `gcd/tests/test_installed.py` in the new image, which compares the real
+  adapters with that table, then one real turn of each and a sign-in of Codex
+  and Antigravity.
 - `agent-client-protocol` in `gcd/requirements.txt` is the ACP SDK the daemon
   is built on; `gcd/tests/test_agents.py` runs it against a fake agent made
   with the same SDK.

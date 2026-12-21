@@ -1,6 +1,6 @@
 """
 The Agents daemon (agents.py, journal.py) and gc-agent (gcagent.py), against a fake coding agent that
-speaks ACP on its stdio (fake_acp_agent.py), as claude-agent-acp and codex-acp do.
+speaks ACP on its stdio (fake_acp_agent.py), as claude-agent-acp, codex-acp and agy do.
 
 One daemon per test, in this process, on a port of its own. gc-agent is called the way the backend calls
 it: as a command, reading the one line of JSON it prints. The window is a WebSocket client.
@@ -26,7 +26,8 @@ INSTALLED = os.path.dirname(os.path.abspath(gcrun.__file__)) == "/opt/gc/src/gcd
 GC_AGENT = ["/usr/local/bin/gc-agent"] if INSTALLED else [sys.executable, "-m", "gcd.gcagent"]
 GC_RUN = ["/usr/local/bin/gc-run"] if INSTALLED else [sys.executable, "-m", "gcd.gcrun"]
 SECRET = "placeholder-that-must-never-be-printed"
-AGENT_SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY")
+AGENT_SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
+                 "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY", "CODEX_HOME")
 
 TURN_RESULT = {"session", "agent", "cwd", "state", "mode", "turn", "via", "reply", "reply_chars", "doing", "did",
                "took", "ended", "error"}
@@ -54,6 +55,11 @@ class Machine:
 
     def secrets(self, **values: str) -> None:
         gcrun._write_atomic(gcrun.secrets_path(), gcrun.render_secrets(values).encode())
+
+    async def allow(self, *pairs: str) -> None:
+        """Which API keys the owner lets each coding agent use, as the backend says it."""
+        code, _, err = await self.command([*GC_RUN, "allow-keys", *pairs])
+        assert code == 0, err
 
     async def command(self, argv: "list[str]") -> "tuple[int, bytes, bytes]":
         proc = await asyncio.create_subprocess_exec(
@@ -106,8 +112,9 @@ class Machine:
             return []
         return [line for line in lines if name is None or line["call"] == name]
 
-    def window(self, **kwargs):
-        return self.http.ws_connect(f"http://127.0.0.1:{self.port}/", **kwargs)
+    def window(self, owner: bool = False, headers: "dict | None" = None, **kwargs):
+        return self.http.ws_connect(f"http://127.0.0.1:{self.port}/",
+                                    headers={**(headers or {}), **({"X-GC-Owner": "1"} if owner else {})}, **kwargs)
 
     def put_terminal_session(self, session_id: str, cwd: str, history: "list[dict]", title: str = "") -> None:
         """A session as `claude` in a terminal leaves it in the harness's store: never seen by the daemon."""
@@ -128,6 +135,13 @@ async def gc(machine, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_ACP_STORE", store)
     monkeypatch.setenv("GC_AGENTS_CLAUDE_COMMAND", f"{sys.executable} {FAKE}")
     monkeypatch.setenv("GC_AGENTS_CODEX_COMMAND", f"{sys.executable} {FAKE} --codex")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    # The harnesses' own commands, before any the image has.
+    (tmp_path / "bin").mkdir()
+    for name, flavor in (("codex", "--codex"), ("agy", "--antigravity")):
+        (tmp_path / "bin" / name).write_text(f'#!/bin/sh\nexec {sys.executable} {FAKE} {flavor} "$@"\n')
+        (tmp_path / "bin" / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     gc = Machine(machine, port, log, store)
     gc.secrets(CLAUDE_CODE_OAUTH_TOKEN=SECRET)
     await gc.start()
@@ -162,12 +176,14 @@ def event(kind: str):
 async def test_an_image_without_adapters_lists_every_agent_not_installed(gc, monkeypatch, tmp_path):
     monkeypatch.delenv("GC_AGENTS_CLAUDE_COMMAND")
     monkeypatch.delenv("GC_AGENTS_CODEX_COMMAND")
-    monkeypatch.setenv("PATH", str(tmp_path))   # no claude-agent-acp, no codex-acp
+    monkeypatch.setenv("PATH", str(tmp_path))   # no claude-agent-acp, no codex-acp, no agy
     listed = await gc.ok("list")
     assert listed == {"agents": [
         {"name": "claude", "title": "Claude Code", "installed": False, "signed_in": True,
          "secrets": ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]},
         {"name": "codex", "title": "Codex", "installed": False, "signed_in": False, "secrets": ["OPENAI_API_KEY"]},
+        {"name": "antigravity", "title": "Antigravity", "installed": False, "signed_in": False,
+         "secrets": ["GEMINI_API_KEY"]},
     ], "sessions": [], "more": 0}
     err = await gc.refused(6, "start", "--", "hello")
     assert "Claude Code is not installed" in err
@@ -176,7 +192,7 @@ async def test_an_image_without_adapters_lists_every_agent_not_installed(gc, mon
 async def test_installed_agents_and_their_secrets(gc):
     listed = await gc.ok("list")
     assert [(a["name"], a["installed"], a["signed_in"]) for a in listed["agents"]] == [
-        ("claude", True, True), ("codex", True, False)]
+        ("claude", True, True), ("codex", True, False), ("antigravity", True, False)]
 
 
 # ─── a turn ─────────────────────────────────────────────────────────────────
@@ -249,8 +265,8 @@ async def test_how_a_turn_ends(gc):
     assert (await gc.turn("#stop max_tokens", session))["ended"] == "max_tokens"
     assert (await gc.turn("#stop refusal", session))["ended"] == "refusal"
     signed_out = await gc.turn("#auth", session)
-    assert signed_out["ended"] == "error" and "not signed in" in signed_out["error"]
-    assert "Authentication required" in signed_out["error"]
+    assert signed_out["ended"] == "error"
+    assert signed_out["error"] == "Claude Code could not sign in with the CLAUDE_CODE_OAUTH_TOKEN secret"
 
 
 async def test_a_crashed_adapter_ends_the_turn_and_the_next_message_continues(gc):
@@ -287,9 +303,9 @@ async def test_the_daemon_not_running_is_exit_1(gc):
 async def test_no_secret_names_the_secrets_and_a_stored_one_works_without_a_restart(gc):
     gc.secrets()
     err = await gc.refused(5, "start", "--", "hello")
-    assert "CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY" in err
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in err and "store ANTHROPIC_API_KEY" in err
     assert (await gc.ok("list"))["agents"][0]["signed_in"] is False
-    gc.secrets(ANTHROPIC_API_KEY=SECRET)
+    gc.secrets(CLAUDE_CODE_OAUTH_TOKEN=SECRET)
     assert (await gc.turn("hello"))["ended"] == "end_turn"
     gc.secrets()
     await gc.refused(5, "send", "--session", (await gc.ok("list"))["sessions"][0]["session"], "--", "again")
@@ -545,7 +561,7 @@ async def test_the_window_gets_agents_sessions_history_and_live_updates(gc):
     session = (await gc.turn("first"))["session"]
     async with gc.window() as ws:
         agents_message = await receive(ws, of("agents"))
-        assert [a["name"] for a in agents_message["agents"]] == ["claude", "codex"]
+        assert [a["name"] for a in agents_message["agents"]] == ["claude", "codex", "antigravity"]
         sessions = await receive(ws, of("sessions"))
         assert sessions["sessions"][0]["session"] == session
         await ws.send_json({"type": "open", "session": session})
@@ -763,11 +779,13 @@ async def test_images_go_with_a_message_and_are_kept(gc, monkeypatch):
 
 async def test_an_agent_with_modes_and_no_mode_setting_gets_one(gc):
     gc.secrets(CLAUDE_CODE_OAUTH_TOKEN=SECRET, OPENAI_API_KEY=SECRET + "-openai")
+    await gc.allow("codex:OPENAI_API_KEY")
     async with gc.window() as ws:
         await ws.send_json({"type": "options", "agent": "codex"})
         options = settings_by_id((await receive(ws, of("options", agent="codex")))["options"])
-        assert list(options) == ["model", "effort", "mode"] and options["mode"]["value"] == "full-access"
-        assert [c["value"] for c in options["mode"]["choices"]] == ["read-only", "auto", "full-access"]
+        assert list(options) == ["model", "effort", "mode"] and options["mode"]["value"] == "agent-full-access"
+        assert [c["value"] for c in options["mode"]["choices"]] == [
+            "read-only", "workspace-write", "agent", "agent-full-access"]
         await ws.send_json({"type": "new", "ref": "a", "agent": "codex", "cwd": os.environ["GC_WORKSPACE"],
                             "message": "#mode", "options": {"mode": "read-only", "model": "fake-small"}})
         session = (await receive(ws, of("started", ref="a")))["session"]
@@ -809,9 +827,11 @@ async def test_the_windows_page_of_history_and_earlier_pages(gc):
 
 async def test_codex_signs_in_with_its_key_and_uses_its_own_modes(gc):
     gc.secrets(CLAUDE_CODE_OAUTH_TOKEN=SECRET, OPENAI_API_KEY=SECRET + "-openai")
+    await gc.allow("codex:OPENAI_API_KEY")
     result = await gc.turn("#mode", None, "--agent", "codex")
-    assert result["session"].startswith("codex:") and result["reply"] == "mode full-access"
-    assert [c["method"] for c in gc.calls("authenticate")] == ["openai-api-key"]
+    assert result["session"].startswith("codex:") and result["reply"] == "mode agent-full-access"
+    (signed,) = gc.calls("authenticate")
+    assert signed["method"] == "api-key" and os.path.basename(signed["codex"]) == "codex-in-memory"
 
 
 # ─── staying on ─────────────────────────────────────────────────────────────

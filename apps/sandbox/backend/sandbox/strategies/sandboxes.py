@@ -11,7 +11,7 @@ from sandbox.providers import registry
 from sandbox.providers.port import MachineSpec, ProviderError
 from sandbox.reconciler import actions
 from sandbox.reconciler.plan import status_of
-from sandbox.strategies._schema import KEEP_SAVED_FOR, NAME, PORTS, STOP_AFTER, image_schema, params, size_schema
+from sandbox.strategies._schema import API_KEY_AGENTS, KEEP_SAVED_FOR, NAME, PORTS, STOP_AFTER, image_schema, params, size_schema
 
 # The setup run's request id: asking for the setup again finds the run it started.
 SETUP_REQUEST = 'setup'
@@ -41,6 +41,8 @@ def _set(sandbox: Sandbox, given: dict) -> None:
         if given['keep_saved_for'] > limit:
             raise InvalidRequest(f"Saved state is kept {limit} days at most here", maximum=limit)
         sandbox.keep_saved_for = given['keep_saved_for']
+    if 'api_key_agents' in given:
+        sandbox.api_key_agents = sorted(set(given['api_key_agents']))
 
 
 def _choice(given: dict) -> tuple[conf.Image, conf.Size, str]:
@@ -110,7 +112,7 @@ class CreateSandbox(Strategy):
             "size": size_schema(
                 "A size from ListOptions, fixed for the sandbox's life; the environment's or the default when omitted",
             ),
-            "ports": PORTS, "stop_after": STOP_AFTER,
+            "ports": PORTS, "stop_after": STOP_AFTER, "api_key_agents": API_KEY_AGENTS,
             "keep_saved_for": {**KEEP_SAVED_FOR, "maximum": conf.max_keep_saved_for()},
             "environment": {
                 "type": "string", "minLength": 1, "maxLength": 96,
@@ -144,6 +146,9 @@ class CreateSandbox(Strategy):
                 secrets = await actions.owner_secrets(provider, self.principal_entity_id)
                 machine = await provider.create(spec, key, secrets=secrets)
                 given_secrets = await actions.sync_secrets(provider, machine, owner_id=None)
+                if sandbox.api_key_agents:
+                    # A new machine lets no agent run on an API key until it is told to.
+                    await actions.allow_keys(provider, machine, sandbox.api_key_agents)
                 setup = environment.setup if environment is not None else ''
                 if setup.strip() and secrets and not given_secrets:
                     # The script runs once and may need them. A new machine's first command can go unanswered
@@ -212,18 +217,39 @@ class CreateSandbox(Strategy):
 
 @register_strategy(Sandbox)
 class UpdateSandbox(Strategy):
-    strategy_description = "Changes a sandbox's name, its preview ports, how long it stays on unused, or how long its saved state is kept"
+    strategy_description = (
+        "Changes a sandbox's name, its preview ports, how long it stays on unused, how long its saved state is kept, "
+        "or which of its coding agents run on an API key. `reached` is false when a running sandbox could not be "
+        "told of a new API key choice: it takes it when it is next started"
+    )
 
     @classmethod
     def get_request_schema(cls) -> dict:
         return params({
-            "name": NAME, "ports": PORTS, "stop_after": STOP_AFTER,
+            "name": NAME, "ports": PORTS, "stop_after": STOP_AFTER, "api_key_agents": API_KEY_AGENTS,
             "keep_saved_for": {**KEEP_SAVED_FOR, "maximum": conf.max_keep_saved_for()},
         })
 
     async def apply(self) -> tuple:
-        _set(self.entity, self.strategy_request.param_config)
-        return self.strategy_request, self.entity
+        sandbox = self.entity
+        before = list(sandbox.api_key_agents)
+        _set(sandbox, self.strategy_request.param_config)
+        if sandbox.api_key_agents != before and sandbox.desired_state == DesiredState.RUNNING:
+            sandbox = await self.save_entity(sandbox)
+            self.strategy_request.ret_val['reached'] = await self._tell(sandbox)
+        return self.strategy_request, sandbox
+
+    @staticmethod
+    async def _tell(sandbox: Sandbox) -> bool:
+        """Tell its machine which coding agents run on an API key, if it has one. A machine started meanwhile is
+        told by its start, which reads the choice once it holds the lock."""
+        provider = registry.provider(sandbox.provider)
+        async with locks.sandbox_lock(sandbox.entity_id):
+            try:
+                machine = (await provider.find(keys.key_of(sandbox.entity_id))).machine
+            except ProviderError:
+                return False
+            return machine is None or await actions.allow_keys(provider, machine, sandbox.api_key_agents)
 
     @classmethod
     def request_constructor(cls, target_entity_id: str, **fields) -> StrategyRequestPayload:

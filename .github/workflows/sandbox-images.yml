@@ -118,6 +118,14 @@ jobs:
           # Best effort: a cache outage never blocks a release.
           cache-to: type=gha,mode=min,scope=sandbox-standard,ignore-error=true
 
+      # The real coding agents, against the sign-in methods and modes the agents daemon names. No key, no turn.
+      - name: Installed coding agents, inside the standard image
+        if: github.event_name == 'push'
+        run: >
+          docker run --rm --entrypoint /opt/gc/bin/python
+          ${{ steps.image.outputs.standard }}@${{ steps.standard.outputs.digest }}
+          -m pytest /opt/gc/src/gcd/tests/test_installed.py
+
       - name: Record digests
         if: github.event_name == 'push'
         env:

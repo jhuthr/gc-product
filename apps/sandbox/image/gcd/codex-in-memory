@@ -1,0 +1,4 @@
+#!/bin/sh
+# The `codex` the Agents daemon's adapter runs on an API key (signin.py): it keeps the key in memory. Codex's
+# default is to write it to ~/.codex/auth.json, over the login of the person's plan.
+exec codex -c 'cli_auth_credentials_store="ephemeral"' "$@"

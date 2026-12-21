@@ -30,9 +30,13 @@ START_TIMEOUT = 120
 _SECRET = re.compile(r'\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b')
 
 HOW_TO_STORE = (
-    "The sandbox's owner stores one with `set_secret` at /sandbox (for Claude Code on a subscription, the "
+    "The sandbox's owner stores a secret with `set_secret` at /sandbox (for Claude Code on a subscription, the "
     "output of `claude setup-token` as CLAUDE_CODE_OAUTH_TOKEN for api.anthropic.com). A running sandbox gets "
     "it at once: nothing needs restarting"
+)
+HOW_TO_CONNECT = (
+    "Ask the sandbox's owner to do that: signing in takes a person, in the sandbox's Agents window. An API key "
+    "is billed to them, so whether to use one is theirs to say. Nothing needs restarting after either"
 )
 
 
@@ -49,7 +53,8 @@ def refusal(refused: agents.Refused, *, session: str = '', agent: str = '') -> K
         return Conflict("A turn is in progress on this session. `wait` for it, or `interrupt` it first")
     if code == agents.NO_SECRET:
         return InvalidRequest(
-            f"{said or 'The coding agent has no secret to sign in with in this sandbox'}. {HOW_TO_STORE}",
+            f"{said or 'The coding agent is not signed in in this sandbox'}. "
+            + (HOW_TO_STORE if not said or 'CLAUDE_CODE_OAUTH_TOKEN' in said else HOW_TO_CONNECT),
             secrets=sorted(set(_SECRET.findall(said))),
         )
     if code == agents.NOT_INSTALLED:

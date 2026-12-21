@@ -218,7 +218,7 @@ async def hand_off(request: web.Request, place: Place) -> web.Response:
         return _json(refused.status, {'code': refused.code, 'error': refused.message}, cors)
     ticket = tokens.mint(
         cfg.key, tokens.TICKET, sandbox=place.local_id, window=place.claim, provider=admitted.provider,
-        seconds=tokens.TICKET_SECONDS)
+        owner=admitted.owner, seconds=tokens.TICKET_SECONDS)
     # The machine was just started or found running: whatever was remembered of it is older than that.
     request.app[MACHINES].forget(admitted.provider, place.local_id)
     return _json(200, {
@@ -373,7 +373,8 @@ async def _maybe(result):
 
 
 async def to_machine(request: web.Request, place: Place, provider_name: str, websocket: bool,
-                     protocols: Optional[list[str]] = None, *, not_there=None) -> web.StreamResponse:
+                     protocols: Optional[list[str]] = None, *, owner: bool = False,
+                     not_there=None) -> web.StreamResponse:
     """Relay the request to the sandbox's machine. `not_there()` is told when the sandbox has no machine,
     or the one it had does not answer."""
     cfg, machines = request.app[CONFIG], request.app[MACHINES]
@@ -401,7 +402,7 @@ async def to_machine(request: web.Request, place: Place, provider_name: str, web
                 answer_protocol=ANSWER_PROTOCOL if ANSWER_PROTOCOL in _offered(request) else None,
                 # A browser window's messages are JPEGs, many a second: deflating them costs time on the way
                 # to the screen and makes them no smaller.
-                compress=place.window != 'browser', **relay)
+                compress=place.window != 'browser', owner=owner, **relay)
         def not_listening() -> web.Response:
             return _html(cfg, 502, pages.page(
                 f'Nothing is listening on port {place.port} yet',
@@ -514,7 +515,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
             return await forward.close_with(
                 request, CLOSE_NO_TICKET, 'ticket', ANSWER_PROTOCOL if ANSWER_PROTOCOL in offered else None)
         passed_on = [p for p in offered if p != ANSWER_PROTOCOL and not p.startswith(TICKET_PROTOCOL)]
-        return await to_machine(request, place, claims['p'], True, passed_on)
+        return await to_machine(request, place, claims['p'], True, passed_on, owner=claims.get('o') == 1)
 
     try:
         claims = _session_of(request, place)

@@ -16,6 +16,8 @@ export interface SandboxEntity extends Entity {
   ports: number[];
   /** Minutes with no use before it stops by itself. */
   stop_after: number;
+  /** The coding agents that run on their provider's API key in it, rather than on a plan: none until someone says. */
+  api_key_agents?: string[];
   /** Days its saved state is kept while it is stopped. */
   keep_saved_for: number;
   desired_state: 'running' | 'stopped';
@@ -557,6 +559,10 @@ export const SECRET_PRESETS: SecretPreset[] = [
   {
     id: 'openai', label: 'OpenAI API key', name: 'OPENAI_API_KEY', hosts: ['api.openai.com'],
     help: 'An API key from the OpenAI platform, for Codex and other tools.',
+  },
+  {
+    id: 'gemini', label: 'Gemini API key', name: 'GEMINI_API_KEY', hosts: ['generativelanguage.googleapis.com'],
+    help: 'An API key from Google AI Studio, for Antigravity and other tools.',
   },
 ];
 

@@ -50,6 +50,8 @@ class Admitted:
     """A sandbox the viewer may open this window of, running."""
     provider: str
     name: str
+    # The viewer owns it. Asked for its coding agents alone, whose sign-ins are the owner's to make.
+    owner: bool = False
 
 
 class Backend:
@@ -83,7 +85,14 @@ class Backend:
                          if window == 'agents' else f'opening its {window}')
                 raise Refused(
                     403, f"You can see this sandbox, but {doing} needs permission to change it.", 'forbidden')
-        return Admitted(provider=str(entity.get('provider') or ''), name=str(entity.get('name') or ''))
+        owner = window == 'agents' and await self._owns(bearer, entity)
+        return Admitted(provider=str(entity.get('provider') or ''), name=str(entity.get('name') or ''), owner=owner)
+
+    async def _owns(self, bearer: str, entity: dict) -> bool:
+        """Whether the viewer is the sandbox's owner: no, when the deployment does not say who they are."""
+        status, body = await self._call('GET', 'auth/me/', bearer, timeout=READ_TIMEOUT)
+        me = body.get('principal_entity_id') if status == 200 and isinstance(body, dict) else None
+        return bool(me) and me == entity.get('owner')
 
     async def see(self, bearer: str, sandbox_id: str) -> dict:
         """The sandbox as the viewer reads it: `Refused` when they cannot see it. Starts nothing."""

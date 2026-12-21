@@ -47,6 +47,10 @@ proxy. The same for `agents`, with `127.0.0.1:7784`: the Agents window is a
 page, and its socket comes with the `Origin` of the window's host, which
 GraphCore's proxy has judged before it let the socket in.
 
+`X-GC-Owner: 1` on a request for `agents` says the window is the sandbox
+owner's (Signing an agent in). GraphCore's proxy sets it, and drops one a
+client sent. The machine trusts it as it trusts `X-GC-Target`.
+
 WebSockets are relayed message by message in both directions, with the
 subprotocol the target chose, pings and pongs, and the close code and reason
 of whichever side closes first. A side that drops without a close frame closes
@@ -397,29 +401,39 @@ no turn in progress and no window attached (`GC_AGENTS_IDLE_S`). A
 conversation lives in the coding agent's own store (`~/.claude` for Claude
 Code), so the harness's own command in a terminal continues the same ones.
 
-| Agent | Title | Adapter | Signs in with any of |
-|---|---|---|---|
-| `claude` | Claude Code | `claude-agent-acp`, with `CLAUDE_CODE_EXECUTABLE` naming the image's `claude` | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
-| `codex` | Codex | `codex-acp`, which is told to `authenticate` with `openai-api-key` (or `codex-api-key`) when that key is in its environment | `OPENAI_API_KEY` |
+| Agent | Title | Adapter | Its plan | Its API key |
+|---|---|---|---|---|
+| `claude` | Claude Code | `claude-agent-acp`, with `CLAUDE_CODE_EXECUTABLE` naming the image's `claude` | the `CLAUDE_CODE_OAUTH_TOKEN` secret | `ANTHROPIC_API_KEY` |
+| `codex` | Codex | `codex-acp`; on a key, told to `authenticate` with `api-key` and run through `gcd/codex-in-memory`, which writes no login | a ChatGPT login, in `~/.codex/auth.json` | `OPENAI_API_KEY` |
+| `antigravity` | Antigravity | `agy acp`; on a key, told to `authenticate` with `gemini-api-key` | a Google login, in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, or in `antigravity-oauth-token` beside it | `GEMINI_API_KEY` |
 
 - **Installed** is the adapter found on `PATH`. An image without one lists
   the agent with `installed: false`.
 - **Environment.** An adapter starts with the daemon's environment, then
   `secrets.env`. When `secrets.env` has changed since it started and no turn
   of its is in progress, it is started again before its next turn: a
-  stored secret reaches the next message. **Signed in** is one of the
-  agent's secrets in that environment.
+  stored secret reaches the next message. So does a change to which keys it
+  may use, and to its login.
+- **Plan or key.** An agent runs on its API key when the key is stored and
+  `agent-keys.json` lets this agent use it (`gc-run allow-keys`), and
+  otherwise on its plan. A key it may not use is taken out of its
+  environment, under every name its harness reads; other providers' keys
+  stay in it. On its key, Claude Code is not given the plan's token. The
+  plan's login stays as it is while a key is used. **Signed in** is having
+  either.
 - **Sessions.** A session's id is `<agent>:<the agent's own id>`. The list
   is each agent's `session/list` merged with the daemon's journals, so a
   session started in a terminal is listed. After an adapter restart a
   session is reattached with `session/resume`, or `session/load` where the
   agent has only that. One turn at a time.
 - **Modes.** `auto` is the agent's mode that allows every tool call
-  (`bypassPermissions` for Claude Code, `full-access` for Codex): a
+  (`bypassPermissions` for Claude Code, `agent-full-access` for Codex): a
   permission the agent asks for anyway is granted by the daemon, with the
-  first `allow_once` option. `ask` is the agent's default mode (`default`,
-  Codex's `auto`); its permission requests go to the windows that have the
-  session open, and the session is `needs_input` until one answers.
+  first `allow_once` option. Antigravity has no such mode, so its `auto` is
+  the daemon's: it grants every request. `ask` is a mode in which the agent
+  asks (`default`; Codex's `workspace-write`); its permission requests go to
+  the windows that have the session open, and the session is `needs_input`
+  until one answers.
 - **Settings.** An agent's ACP session config options (Claude Code: model,
   effort, fast mode, ultracode, mode) are a session's settings, a select's
   groups flattened; an agent with modes and no mode option gets a `mode`
@@ -452,11 +466,31 @@ Code), so the harness's own command in a terminal continues the same ones.
 - The daemon refuses with 403 a request with an `Origin` header or a `Host`
   other than `127.0.0.1:7784` or `localhost:7784`, as port 8931 does.
 
+### Signing an agent in
+
+The sandbox's owner signs Codex and Antigravity in from the window. A window
+without `X-GC-Owner: 1` is refused with `forbidden`, and is told only that a
+login is under way. A login lasts as long as the machine's disk, and whoever
+can use the sandbox can use it.
+
+| `login` | Agent | What happens |
+|---|---|---|
+| `device` | Codex | An adapter of its own is told to `authenticate` with `chat-gpt-device-code`. It gives a link and a one-time code, and waits for the person to finish on that page. |
+| `paste` | Antigravity | `agy login --no-browser` runs on a terminal. It prints a link; the code the person brings back (`connect_code`) is typed in. |
+| null | Claude Code | None: its plan's token is a secret. |
+
+`connecting` is the login under way: `starting`, `waiting` (`device`: `link`
+and `code`), `code` (`paste`: `link`, a code is asked for), `checking`, or
+`failed` with an `error` to show. One per agent: a second `connect` takes its
+place. After 15 minutes it is given up. A link is passed on only when it is
+HTTPS on `auth.openai.com` (Codex) or `accounts.google.com` (Antigravity).
+Links, codes and tokens are never logged or journaled, nor in an error.
+
 Server to client:
 
 | Message | Meaning |
 |---|---|
-| `{"type":"agents","agents":[{"name","title","installed","signed_in","secrets":[…]}]}` | On connect, and when it changes. |
+| `{"type":"agents","owner":<bool>,"agents":[{"name","title","installed","signed_in","secrets":[…],"auth":Auth}]}` | On connect, and when it changes. `owner`: this window is the owner's. |
 | `{"type":"sessions","sessions":[Session…]}` | Every session, newest first. On connect, and on every change. |
 | `{"type":"folders","root":<the workspace>,"folders":[<path>…],"more":<int>}` | The folders directly in the workspace (`/workspace`), hidden ones left out, sorted, at most 200, for a new session's folder. On connect, and as the answer to `folders`. |
 | `{"type":"started","ref":<the new's ref>,"session":<id>}` | The `new` with that `ref` started this session. |
@@ -464,8 +498,11 @@ Server to client:
 | `{"type":"options","agent","options":[Option…]\|null,"commands":[Command…]\|null,"images":<bool>}` | Answer to `options`: what a new session of that agent would have. `null`: the agent did not say. |
 | `{"type":"image","session","turn","index","mime","data"}` | Answer to `image`: one image sent with a turn's message, in base64. |
 | `{"type":"update","session":<id>,"event":Event}` | One event of a session this socket has open. |
-| `{"type":"error","re":<client message type>,"message":<one line>,"code":"conflict"\|"no_secret"\|"not_found"\|"invalid"\|"error"}` | A message could not be done. |
+| `{"type":"error","re":<client message type>,"message":<one line>,"code":"conflict"\|"no_secret"\|"not_found"\|"invalid"\|"forbidden"\|"error"}` | A message could not be done. One about signing in also names its `agent`. |
 
+    Auth    = {"using":"api_key"|"plan"|null,"account":<the plan's name>|null,"expired":<bool>,
+               "login":"device"|"paste"|null,"provider","key":<its key's name>,"key_allowed":<bool>,
+               "connecting":{"state","link","code","error","until":<epoch>}|null}
     Session = {"session","agent","cwd","title","state","mode","turns","updated_at"}
     Turn    = {"turn","via","message","started_at","ended","error","took","images":[{"mime"}],"steps":[Step…]}
     Step    = {"step","kind","title","status","text","input","output","files":[…],
@@ -515,6 +552,10 @@ Client to server:
 | `{"type":"stop","session":<id>}` | Cancel the turn in progress. |
 | `{"type":"answer","session":<id>,"id":<ask id>,"option":<option id>}` | Answer an approval. |
 | `{"type":"mode","session":<id>,"mode":"auto"\|"ask"}` | Set the session's mode. Switching to `auto` grants an approval still waiting. |
+| `{"type":"connect","agent"}` | Sign the agent in (owner). |
+| `{"type":"connect_code","agent","code"}` | The code a `paste` login asks for (owner). |
+| `{"type":"connect_cancel","agent"}` | Give the login up (owner). |
+| `{"type":"disconnect","agent"}` | Sign the agent out of its plan, here and at its provider (owner). `conflict` while it has a turn in progress. |
 | `{"type":"folders"}` | Ask again for the workspace's folders; answered with `folders`. |
 | `{"type":"activity"}` | A person is typing in the window (Activity). Nothing else is done and nothing is answered. |
 
@@ -681,6 +722,15 @@ name, or it is skipped). Names no longer in the environment
 are removed. When two variables give the same `<NAME>`, the one that sorts
 first wins. `names` is sorted.
 
+`gc-run allow-keys [<agent>:<NAME> …]`
+
+    {"allowed":{"<agent>":["<NAME>", …]}}
+
+Rewrites `agent-keys.json`: the API keys each coding agent may run on, in
+place of what it held. With no pair, none. The host platform calls it with
+the sandbox's own setting when the setting changes and when the machine is
+created or started. An image without the command exits 2.
+
 ## Secrets
 
 `/var/lib/gc/secrets.env` (mode 0600) holds lines `export NAME='placeholder'`.
@@ -711,11 +761,16 @@ It reaches processes this way:
 
 A process already running does not see a later change.
 
+Which API keys a coding agent may use governs the Agents window and
+`gc-agent` alone: a shell and a run have every secret, and a `codex` typed
+there uses what its own rules say.
+
 ## Files
 
     /var/lib/gc/
       activity             epoch second of the last activity, one line
       secrets.env          see Secrets
+      agent-keys.json      {"<agent>":["<NAME>", …]}, the API keys each coding agent may run on; no file: none
       runs/<id>/command    the command string
       runs/<id>/meta.json  {"id","command","cwd","hold","env":[names],"started_at",
                             "supervisor_pid","supervisor_start","pid","pid_start"}

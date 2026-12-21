@@ -10,7 +10,33 @@ export type SessionState = 'idle' | 'working' | 'needs_input' | 'failed';
 export type Via = 'tools' | 'window' | 'terminal';
 export type StepStatus = 'running' | 'ok' | 'failed';
 
-export interface CodingAgent { name: string; title: string; installed: boolean; signed_in: boolean; secrets: string[] }
+export interface CodingAgent {
+  name: string; title: string; installed: boolean; signed_in: boolean; secrets: string[];
+  /** What it runs on and how it signs in. Null in an image whose daemon does not say. */
+  auth: AgentAuth | null;
+}
+
+export interface AgentAuth {
+  /** Its provider's API key, the owner's plan with it, or nothing yet. */
+  using: 'api_key' | 'plan' | null;
+  /** The plan as its provider names it: `ChatGPT Plus`. */
+  account: string | null;
+  /** The provider no longer accepts the plan's login. */
+  expired: boolean;
+  /** How a person signs it in here: a code to enter at the provider, or one to bring back. Null: its plan is a secret. */
+  login: 'device' | 'paste' | null;
+  provider: string;
+  /** The secret that is its provider's API key. */
+  key: string;
+  key_allowed: boolean;
+  /** A login on its way. Only the owner's window is told its link, code and error. */
+  connecting: Connecting | null;
+}
+
+export interface Connecting {
+  state: 'starting' | 'waiting' | 'code' | 'checking' | 'failed';
+  link: string | null; code: string | null; error: string | null;
+}
 
 export interface Session {
   session: string;
@@ -105,7 +131,7 @@ export interface Conversation {
 }
 
 /** What the daemon refused, and which of the window's messages it answers. */
-export interface Refusal { re: string; message: string; code: string }
+export interface Refusal { re: string; message: string; code: string; agent?: string }
 
 /** The machine's workspace and the folders directly in it, where repositories are cloned. */
 export interface Workspace { root: string; folders: string[] }
@@ -113,6 +139,8 @@ export interface Workspace { root: string; folders: string[] }
 export interface AgentsState {
   /** Null until the daemon has said. */
   agents: CodingAgent[] | null;
+  /** Whether this window is the sandbox's owner's: only they may sign its agents in and out. */
+  owner: boolean;
   /** Null until the daemon has said, and in an image whose daemon does not say. */
   workspace: Workspace | null;
   sessions: Session[] | null;
@@ -128,7 +156,7 @@ export interface AgentsState {
 }
 
 export const EMPTY: AgentsState = {
-  agents: null, workspace: null, sessions: null, open: {}, started: null, error: null, defaults: {}, images: {},
+  agents: null, owner: false, workspace: null, sessions: null, open: {}, started: null, error: null, defaults: {}, images: {},
 };
 
 /** Where an image sent with a turn's message is kept once fetched. */
@@ -148,11 +176,41 @@ const STATES: readonly string[] = ['idle', 'working', 'needs_input', 'failed'];
 const stateOf = (value: unknown, otherwise: SessionState = 'idle'): SessionState =>
   (STATES.includes(value as string) ? (value as SessionState) : otherwise);
 
+/**
+ * The only sign-in pages a window opens. The machine is asked for them, and whoever works in it could have it name
+ * another: a page like the provider's that is not the provider's.
+ */
+const SIGN_IN_HOSTS: readonly string[] = ['auth.openai.com', 'accounts.google.com'];
+export function signInLink(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && SIGN_IN_HOSTS.includes(url.host) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const CONNECTING: readonly string[] = ['starting', 'waiting', 'code', 'checking', 'failed'];
+function authOf(value: unknown): AgentAuth | null {
+  if (!isObject(value) || typeof value.key !== 'string') return null;
+  const connecting = isObject(value.connecting) && CONNECTING.includes(value.connecting.state as string) ? value.connecting : null;
+  return {
+    using: value.using === 'api_key' || value.using === 'plan' ? value.using : null, account: textOrNull(value.account),
+    expired: value.expired === true, login: value.login === 'device' || value.login === 'paste' ? value.login : null,
+    provider: text(value.provider), key: value.key, key_allowed: value.key_allowed === true,
+    connecting: connecting && {
+      state: connecting.state as Connecting['state'], link: signInLink(connecting.link), code: textOrNull(connecting.code),
+      error: textOrNull(connecting.error),
+    },
+  };
+}
+
 function agentOf(value: unknown): CodingAgent | null {
   if (!isObject(value) || typeof value.name !== 'string') return null;
   return {
     name: value.name, title: text(value.title) || value.name, installed: value.installed === true,
-    signed_in: value.signed_in === true, secrets: list(value.secrets).map(String),
+    signed_in: value.signed_in === true, secrets: list(value.secrets).map(String), auth: authOf(value.auth),
   };
 }
 
@@ -255,7 +313,10 @@ export function fold(state: AgentsState, message: unknown): AgentsState {
   if (!isObject(message)) return state;
   switch (message.type) {
     case 'agents':
-      return { ...state, agents: list(message.agents).map(agentOf).filter((agent): agent is CodingAgent => agent !== null) };
+      return {
+        ...state, owner: message.owner === true,
+        agents: list(message.agents).map(agentOf).filter((agent): agent is CodingAgent => agent !== null),
+      };
     case 'sessions': {
       const sessions = list(message.sessions).map(sessionOf).filter((session): session is Session => session !== null);
       // The list is the daemon's word on each session's state and mode, for the ones open here too.
@@ -298,7 +359,7 @@ export function fold(state: AgentsState, message: unknown): AgentsState {
       return next === conversation ? state : { ...state, open: { ...state.open, [conversation.session]: next } };
     }
     case 'error':
-      return { ...state, error: { re: text(message.re), message: text(message.message) || 'Something went wrong.', code: text(message.code, 'error') } };
+      return { ...state, error: { re: text(message.re), message: text(message.message) || 'Something went wrong.', code: text(message.code, 'error'), ...(typeof message.agent === 'string' ? { agent: message.agent } : {}) } };
     default:
       return state;
   }
@@ -434,6 +495,11 @@ export const say = {
   folders: () => ({ type: 'folders' }),
   /** A person is typing a message not sent yet: use of the sandbox, as a keystroke in its terminal is. */
   activity: () => ({ type: 'activity' }),
+  /** The owner signs an agent in, brings back the code its provider gave them, gives the login up, or signs it out. */
+  connect: (agent: string) => ({ type: 'connect', agent }),
+  connectCode: (agent: string, code: string) => ({ type: 'connect_code', agent, code }),
+  connectCancel: (agent: string) => ({ type: 'connect_cancel', agent }),
+  disconnect: (agent: string) => ({ type: 'disconnect', agent }),
 };
 
 // --- what the window says about it ---------------------------------------------
@@ -488,7 +554,17 @@ export function folderChoices(workspace: Workspace | null, sessions: Session[] |
   return [...new Set([top, ...(workspace?.folders ?? []), ...recent])];
 }
 
-/** Which secret gives a coding agent its sign-in: `Store a CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret to use it.` */
+/** What an agent runs on, in a word or two beside its name: `ChatGPT Plus`, `API key`, `Not connected`. */
+export function signInName(agent: Pick<CodingAgent, 'signed_in' | 'auth'>): string {
+  const { auth } = agent;
+  if (!auth) return agent.signed_in ? '' : 'Not signed in';
+  if (auth.using === 'api_key') return 'API key';
+  if (auth.expired) return 'Sign-in expired';
+  if (auth.using === 'plan') return auth.account || auth.provider;
+  return auth.login ? 'Not connected' : 'Not signed in';
+}
+
+/** Which secret gives a coding agent its sign-in, in an image whose daemon does not say how it signs in: `Store a CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret to use it.` */
 export function secretLine(agent: Pick<CodingAgent, 'secrets'>): string {
   const names = agent.secrets;
   if (!names.length) return 'It has no sign-in in this sandbox.';

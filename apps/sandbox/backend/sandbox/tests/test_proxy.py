@@ -43,8 +43,9 @@ FRAMED = {'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe', 'Accept': 't
 
 
 class Deployment:
-    """The deployment's HTTP API as three people find it: an owner, a viewer of the sandbox and a stranger."""
-    PEOPLE = {'owner-token': 'owner', 'viewer-token': 'viewer', 'stranger-token': 'stranger'}
+    """The deployment's HTTP API as four people find it: an owner, an editor and a viewer of the sandbox, and a
+    stranger."""
+    PEOPLE = {'owner-token': 'owner', 'editor-token': 'editor', 'viewer-token': 'viewer', 'stranger-token': 'stranger'}
 
     def __init__(self):
         self.calls: list[tuple] = []
@@ -55,10 +56,13 @@ class Deployment:
         # The scopes its metadata tells a client to ask for, when it names any.
         self.scopes: list[str] = []
         self.metadata_asked = 0
+        # Whether it says who a token is.
+        self.knows = True
 
     def app(self) -> web.Application:
         app = web.Application()
         app.router.add_get('/graphcore/api/get_entity/{entity:.*}', self.get_entity)
+        app.router.add_get('/graphcore/api/auth/me/', self.me)
         app.router.add_post('/graphcore/api/execute_strategy_req/', self.execute)
         app.router.add_get('/.well-known/oauth-protected-resource/mcp', self.metadata)
         return app
@@ -72,6 +76,13 @@ class Deployment:
     def _who(self, request):
         return self.PEOPLE.get(request.headers.get('Authorization', '').removeprefix('Bearer '))
 
+    async def me(self, request):
+        who = self._who(request)
+        if who is None or not self.knows:
+            return web.json_response({'error': 'Invalid token'}, status=503 if who else 401)
+        self.calls.append((who, 'me', ''))
+        return web.json_response({'principal_entity_id': keys.entity_id(BACKEND_ID, who)})
+
     async def get_entity(self, request):
         who = self._who(request)
         if who is None:
@@ -82,7 +93,7 @@ class Deployment:
         if request.match_info['entity'].rstrip('/') == SECRET_ENTITY:
             return web.json_response({'entity_id': SECRET_ENTITY, 'entity_type_id': 'sandbox.Secret', 'provider': 'fake'})
         return web.json_response({'entity_id': SANDBOX, 'entity_type_id': 'sandbox.Sandbox', 'provider': 'fake',
-                                  'name': 'Web app', 'ports': [3000, 8000], 'desired_state': self.desired})
+                                  'name': 'Web app', 'owner': keys.entity_id(BACKEND_ID, 'owner'), 'ports': [3000, 8000], 'desired_state': self.desired})
 
     async def execute(self, request):
         who = self._who(request)
@@ -239,8 +250,8 @@ class ProxyCase(AsyncTestCase):
         self.assertEqual(answer.status, 302, await answer.text())
         return answer.headers['Set-Cookie'].split(';', 1)[0]
 
-    async def socket(self, label, *, ticket=None, cookie=None, origin=WEB, protocols=(), compress=0):
-        headers = {'Host': f'{label}.{DOMAIN}'}
+    async def socket(self, label, *, ticket=None, cookie=None, origin=WEB, protocols=(), compress=0, headers=None):
+        headers = {'Host': f'{label}.{DOMAIN}', **(headers or {})}
         if origin:
             headers['Origin'] = origin
         if cookie:
@@ -800,6 +811,36 @@ class SocketTests(ProxyCase):
 
         self.assertEqual(seen['headers']['X-GC-Target'], 'agents')
         self.assertEqual(text, 'echo:{"type":"open","session":"claude:1"}')
+
+    async def test_the_machine_is_told_which_agents_window_is_the_owners(self):
+        for token, forged, owner in (('owner-token', None, '1'), ('editor-token', None, None),
+                                     ('editor-token', '1', None), ('owner-token', '0', '1')):
+            with self.subTest(token=token, forged=forged):
+                socket = await self.socket(AGENTS, ticket=await self.ticket(AGENTS, token),
+                                           headers={'x-gc-owner': forged} if forged else None)
+                seen = json.loads(await socket.receive_str())
+                await socket.close()
+                said = {name.lower(): value for name, value in seen['headers'].items()}
+                self.assertEqual(said.get('x-gc-owner'), owner)
+
+    async def test_nobody_is_the_owner_while_the_deployment_does_not_say_who_they_are(self):
+        self.deployment.knows = False
+        socket = await self.socket(AGENTS, ticket=await self.ticket(AGENTS))
+
+        seen = json.loads(await socket.receive_str())
+        await socket.close()
+
+        self.assertNotIn('X-GC-Owner', seen['headers'])
+
+    async def test_no_other_window_says_whose_it_is(self):
+        terminal = await self.socket(TERMINAL, ticket=await self.ticket(TERMINAL), headers={'X-GC-Owner': '1'})
+        seen = json.loads(await terminal.receive_str())
+        await terminal.close()
+        await self.request(APP, '/', cookie=await self.session(APP), headers={'X-GC-Owner': '1'})
+
+        self.assertNotIn('X-GC-Owner', seen['headers'])
+        self.assertNotIn('X-GC-Owner', self.saw()['headers'])
+        self.assertEqual(self.asked('me'), [])
 
     async def test_an_agents_socket_without_a_ticket_or_from_another_site_is_refused(self):
         socket = await self.socket(AGENTS)

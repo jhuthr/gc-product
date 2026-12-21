@@ -409,11 +409,18 @@ function useBackdropDismiss(onClose: () => void) {
   };
 }
 
+/** How wide a sheet is once it is a dialog. */
+const SHEET_WIDTH = 'md:max-w-lg';
+
 /**
  * A modal dialog: Escape or the X closes it, focus stays inside while it is open, and goes back to what
  * opened it when it closes.
  */
-export function Modal({ title, onClose, children, width = 'max-w-lg' }: { title: string; onClose: () => void; children: ReactNode; width?: string }) {
+export function Modal({ title, onClose, children, width = 'max-w-lg', sheet = false }: {
+  title: string; onClose: () => void; children: ReactNode; width?: string;
+  /** On a phone it comes up from the bottom edge, as wide as the page. */
+  sheet?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const backdrop = useBackdropDismiss(onClose);
@@ -443,7 +450,9 @@ export function Modal({ title, onClose, children, width = 'max-w-lg' }: { title:
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}
       {...backdrop}
-      className={`sandbox-app mx-auto mb-auto mt-[max(1rem,min(12vh,6rem),env(safe-area-inset-top))] w-[calc(100%-2rem)] ${width} rounded-window border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30`}>
+      className={`sandbox-app border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/30 ${sheet
+        ? `mx-0 mb-0 mt-auto w-full max-w-none rounded-t-window pb-[env(safe-area-inset-bottom)] md:mx-auto md:mb-auto md:mt-[min(12vh,6rem)] md:w-[calc(100%-2rem)] md:rounded-window md:pb-0 ${SHEET_WIDTH}`
+        : `mx-auto mb-auto mt-[max(1rem,min(12vh,6rem),env(safe-area-inset-top))] w-[calc(100%-2rem)] rounded-window ${width}`}`}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <h2 id={id} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>
         <IconButton label="Close" onClick={onClose}><XIcon /></IconButton>

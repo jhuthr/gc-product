@@ -302,6 +302,12 @@ class ProviderContract:
         await self.provider.attach_secrets(machine, [second])
         self.assertEqual(await runs.sync_secrets(self.provider, machine), ['SECOND'])
 
+    async def test_a_machine_is_told_which_api_keys_its_coding_agents_may_use(self):
+        machine = await self.provider.create(self.spec(), self.new_key())
+
+        self.assertTrue(await runs.allow_keys(self.provider, machine, {'codex': ['OPENAI_API_KEY']}))
+        self.assertTrue(await runs.allow_keys(self.provider, machine, {}))
+
     async def test_a_secret_cannot_be_deleted_while_a_machine_has_it(self):
         secret = self.new_secret()
         await self.provider.put_secret(secret, 'value', ['api.example.com'])

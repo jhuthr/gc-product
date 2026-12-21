@@ -827,6 +827,26 @@ def test_sync_secrets_same_name_twice_first_in_sorted_order_wins(machine):
     assert (machine / "secrets.env").read_text() == "export TOKEN='from-alpha'\n"
 
 
+# ─── allow-keys ─────────────────────────────────────────────────────────────
+
+def test_allow_keys_replaces_what_was_allowed(machine):
+    assert ok("allow-keys", "codex:OPENAI_API_KEY", "claude:ANTHROPIC_API_KEY", "codex:OPENAI_API_KEY") == {
+        "allowed": {"codex": ["OPENAI_API_KEY"], "claude": ["ANTHROPIC_API_KEY"]}}
+    path = machine / "agent-keys.json"
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert gcrun.read_allowed_keys() == {"codex": ["OPENAI_API_KEY"], "claude": ["ANTHROPIC_API_KEY"]}
+    assert ok("allow-keys") == {"allowed": {}}
+    assert gcrun.read_allowed_keys() == {}
+
+
+@pytest.mark.parametrize("pair", ["codex", "codex:", ":OPENAI_API_KEY", "Codex:KEY", "codex:1KEY", "codex:A B"])
+def test_allow_keys_refuses_what_is_not_a_pair_and_changes_nothing(machine, pair):
+    ok("allow-keys", "codex:OPENAI_API_KEY")
+    refused = gc_run("allow-keys", "claude:ANTHROPIC_API_KEY", pair)
+    assert refused.returncode == 1, "2 is how an image without the command answers"
+    assert gcrun.read_allowed_keys() == {"codex": ["OPENAI_API_KEY"]}
+
+
 @pytest.mark.parametrize("value", [
     "plain", "with space", "it's", "''", "'; touch /tmp/pwned; '", "$(touch /tmp/pwned)", "`id`", "$HOME",
     'double "quotes"', "back\\slash", "tab\there", "line\nbreak", "", "ünïcödé", "!history", "#comment", "a=b",

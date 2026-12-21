@@ -1,8 +1,8 @@
 """
 gcd.agents: the coding agents of a machine, on 127.0.0.1:7784.
 
-A coding agent is a harness the image installs (Claude Code, Codex) behind an
-adapter that makes it speak the Agent Client Protocol (ACP) on its stdio. This
+A coding agent is a harness the image installs (Claude Code, Codex, Antigravity)
+behind an adapter that makes it speak the Agent Client Protocol (ACP) on its stdio. This
 daemon is the ACP client, built on the official Python SDK. It starts one
 adapter process per coding agent when one is first needed, keeps it between
 turns, and stops it after IDLE seconds with no turn in progress and no window
@@ -23,9 +23,13 @@ What it keeps of its own is the journal (journal.py): a line per turn and per
 step, from which every bounded read is answered.
 
 A message reaches a coding agent as an ACP prompt: no shell ever reads it. An
-adapter's environment is this daemon's and then secrets.env, as a run's is;
-it holds placeholders, never a secret's value, and no error this daemon
-writes or sends repeats one.
+adapter's environment is this daemon's and then secrets.env, as a run's is,
+without the API keys its owner has not let it use (signin.py); it holds
+placeholders, never a secret's value, and no error this daemon writes or
+sends repeats one.
+
+Signing an agent in or out is the owner's alone. GraphCore's proxy says which
+windows are theirs (OWNER_HEADER, which no client can set through it).
 
 No authentication: the router is trusted, as by the other daemons. A request
 with an Origin header (a page in some browser) or a Host other than this
@@ -45,13 +49,14 @@ import shutil
 import signal
 import time
 import uuid
-from typing import NamedTuple, Optional
+from typing import Optional
 
 from aiohttp import WSMsgType, web
 
-from . import activity, agents_port, journal, workspace_dir
-from .gcrun import read_secrets
+from . import activity, agents_port, journal, signin, workspace_dir
+from .gcrun import read_allowed_keys, read_secrets
 from .journal import Journal, ReadError, Step, Turn
+from .signin import AGENTS, Agent, Login
 
 log = logging.getLogger("gcd.agents")
 
@@ -83,39 +88,15 @@ ENDED = {"end_turn": "end_turn", "cancelled": "cancelled", "refusal": "refusal",
 TOOL_KINDS = frozenset({"read", "edit", "execute", "search", "fetch", "think", "delete", "move", "other"})
 STATUS = {"pending": "running", "in_progress": "running", "completed": "ok", "failed": "failed"}
 AUTH_REQUIRED = -32000
+OWNER_HEADER = "X-GC-Owner"   # "1" on a window of the sandbox's owner: set by GraphCore's proxy alone
 
 
-class Agent(NamedTuple):
-    name: str
-    title: str
-    command: str                  # the adapter, found on PATH
-    secrets: "tuple[str, ...]"    # it signs in with any of these
-    auth: "dict[str, str]"        # secret name -> the ACP auth method to call once initialized
-    modes: "dict[str, tuple[str, ...]]"   # our mode -> the agent's mode ids, the first it has
-
-
-def _claude_environment() -> "dict[str, str]":
-    found = shutil.which("claude")
-    return {"CLAUDE_CODE_EXECUTABLE": found} if found else {}
-
-
-# Adding a coding agent is installing its adapter in the image and naming it here.
-AGENTS = {agent.name: agent for agent in (
-    Agent("claude", "Claude Code", "claude-agent-acp", ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"), {},
-          {"auto": ("bypassPermissions",), "ask": ("default",)}),
-    # Codex's modes are its approval presets: `full-access` runs everything without asking; its own
-    # `auto` (the one it starts in) asks before leaving the folder or the sandbox, and is our `ask`.
-    Agent("codex", "Codex", "codex-acp", ("OPENAI_API_KEY",),
-          {"OPENAI_API_KEY": "openai-api-key", "CODEX_API_KEY": "codex-api-key"},
-          {"auto": ("full-access",), "ask": ("auto", "read-only")}),
-)}
-ENVIRONMENT = {"claude": _claude_environment}
 DEFAULT_AGENT = "claude"
 
 
 class Refusal(Exception):
     """What a caller is told instead of an answer. `code` is one of not_found,
-    conflict, no_secret, not_installed, invalid, error."""
+    conflict, no_secret, not_installed, invalid, forbidden, error."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -131,27 +112,20 @@ def idle_seconds() -> float:
 
 def command(agent: Agent) -> "Optional[list[str]]":
     """How the agent's adapter is started, or None if this image does not have it:
-    GC_AGENTS_<NAME>_COMMAND (shell words), else the adapter on PATH."""
+    GC_AGENTS_<NAME>_COMMAND, else its own, both shell words; the program is found on PATH."""
     given = os.environ.get(f"GC_AGENTS_{agent.name.upper()}_COMMAND")
-    words = shlex.split(given) if given else [agent.command]
+    words = shlex.split(given or agent.command)
     found = shutil.which(words[0]) if words else None
     return [found, *words[1:]] if found else None
 
 
-def machine_environment() -> "dict[str, str]":
-    """What an adapter is started with: this daemon's environment, then secrets.env."""
-    return {**os.environ, **read_secrets()}
-
-
-def signed_in(agent: Agent, environment: "dict[str, str] | None" = None) -> bool:
-    environment = machine_environment() if environment is None else environment
-    return any(environment.get(name) for name in agent.secrets)
+def signed_in(agent: Agent) -> bool:
+    return signin.credentials(agent).using is not None
 
 
 def describe_agents() -> "list[dict]":
-    environment = machine_environment()
     return [{"name": agent.name, "title": agent.title, "installed": command(agent) is not None,
-             "signed_in": signed_in(agent, environment), "secrets": list(agent.secrets)}
+             "signed_in": signed_in(agent), "secrets": list(agent.secrets)}
             for agent in AGENTS.values()]
 
 
@@ -200,8 +174,7 @@ def load_commands(agent: Agent) -> "list[dict] | None":
 
 
 def no_secret(agent: Agent) -> Refusal:
-    names = " or ".join(agent.secrets)
-    return Refusal("no_secret", f"{agent.title} needs a {names} secret, and this machine has none")
+    return Refusal("no_secret", signin.why_not(agent))
 
 
 def one_line(text: object, limit: int = 300) -> str:
@@ -273,6 +246,21 @@ def relative(path: str, cwd: str) -> str:
         if not inside.startswith(".."):
             return inside
     return path
+
+
+def with_auto(agent: Agent, options: "list[dict] | None", auto: bool) -> None:
+    """An agent without a mode of its own that runs everything still has our `auto`, in which this daemon allows
+    each request: it is a choice of its mode setting, and what the setting shows while it holds."""
+    option = mode_setting(options)
+    ours = agent.modes["auto"]
+    if option is None or option["type"] != "select":
+        return
+    if not any(choice["value"] in ours and not choice.get("own") for choice in option["choices"]):
+        if not any(choice.get("own") for choice in option["choices"]):
+            option["choices"].insert(0, {"value": ours[0], "name": "Auto", "group": None, "own": True,
+                                         "description": "Runs everything without asking you"})
+        if auto:
+            option["value"] = ours[0]
 
 
 def allow(options: "list[dict]") -> "str | None":
@@ -523,7 +511,7 @@ class Adapter:
         self.hub, self.agent = hub, agent
         self.conn = None
         self.proc = None
-        self.secrets: "dict[str, str]" = {}
+        self.credentials: "signin.Credentials | None" = None   # what it was started with
         self.attached: "set[str]" = set()     # the agent's session ids this process holds
         self.modes: "list[str]" = []
         self.default_mode: "str | None" = None
@@ -532,6 +520,7 @@ class Adapter:
         self.defaults: "tuple[float, dict] | None" = None   # (when, a new session's settings and commands)
         self.commands: "list[dict] | None" = None    # the slash commands it last named, for a new session's box
         self.early: "dict[str, list[dict]]" = {}     # settings it sent of a session before we knew of it
+        self.stale = False                    # its agent was signed in or out since it started
         self.used = time.monotonic()
         self._stack = contextlib.AsyncExitStack()
 
@@ -546,9 +535,8 @@ class Adapter:
         argv = command(self.agent)
         if argv is None:
             raise Refusal("not_installed", f"{self.agent.title} is not installed in this machine's image")
-        self.secrets = read_secrets()
-        environment = {**os.environ, **self.secrets, **ENVIRONMENT.get(self.agent.name, dict)()}
-        environment.setdefault("HOME", "/root")
+        self.credentials = signin.credentials(self.agent)
+        environment = signin.environment(self.agent, self.credentials)
         try:
             # stderr goes to this daemon's log; nobody reads a pipe, and a full one would stop the adapter.
             self.conn, self.proc = await self._stack.enter_async_context(acp.spawn_agent_process(
@@ -565,10 +553,8 @@ class Adapter:
             self.can_options = sessions.get("options") is not None
             self.takes_images = bool((capabilities.get("promptCapabilities") or {}).get("image"))
             offered = {method.get("id") for method in answer.get("authMethods") or []}
-            for name, method in self.agent.auth.items():
-                if environment.get(name) and method in offered:
-                    await self.conn.authenticate(method_id=method)
-                    break
+            if self.credentials.using == "api_key" and self.agent.key_method in offered:
+                await self.conn.authenticate(method_id=self.agent.key_method)
         except BaseException:
             await self.stop()
             raise
@@ -597,6 +583,8 @@ class Adapter:
         for wanted in self.agent.modes.get(mode, ()):
             if wanted in self.modes:
                 return wanted
+        if mode == "auto" and self.default_mode in self.agent.modes["ask"]:
+            return self.default_mode   # out of a mode such as `plan`, which does nothing whatever is allowed
         return self.default_mode if mode == "ask" else None
 
 
@@ -605,8 +593,9 @@ class Adapter:
 class Window:
     """One attached Agents window. It is fed by its own task, so a slow one holds up nobody."""
 
-    def __init__(self, ws: web.WebSocketResponse):
+    def __init__(self, ws: web.WebSocketResponse, owner: bool = False):
         self.ws = ws
+        self.owner = owner
         self.queue: "asyncio.Queue[str | None]" = asyncio.Queue(WINDOW_BACKLOG)
         self.task = asyncio.ensure_future(self._feed())
 
@@ -636,6 +625,8 @@ class Hub:
         self._listing = asyncio.Lock()
         self._listed = 0.0
         self._agents: "list[dict] | None" = None   # what the windows were last told
+        self.logins: "dict[str, Login]" = {}       # the ones under way, and the last that failed
+        self.expired: "set[str]" = set()           # agents whose plan's login their provider refused
         self._tasks: "set[asyncio.Task]" = set()
         for record in journal.load_all():
             agent = AGENTS.get(record.agent)
@@ -665,13 +656,106 @@ class Hub:
         for window in list(self.windows):
             window.send(message)
 
+    def describe_agents(self, owner: bool) -> "list[dict]":
+        """The agents as a window is told of them: what each runs on, and a login under way."""
+        found = describe_agents()
+        allowed = read_allowed_keys()
+        for row in found:
+            agent = AGENTS[row["name"]]
+            using, login = signin.credentials(agent).using, self.logins.get(agent.name)
+            row["auth"] = {
+                "using": using, "account": signin.account(agent) if using == "plan" else None,
+                "expired": using == "plan" and agent.name in self.expired,
+                "login": agent.login, "provider": agent.account, "key": agent.key,
+                "key_allowed": agent.key in allowed.get(agent.name, ()),
+                "connecting": login.describe(owner) if login is not None else None,
+            }
+        return found
+
     def tell_agents(self, only_if_changed: bool = True) -> None:
-        agents = describe_agents()
+        agents = self.describe_agents(True)
         if only_if_changed and agents == self._agents:
             return
         self._agents = agents
         for window in list(self.windows):
-            window.send({"type": "agents", "agents": agents})
+            window.send(self.agents_message(window))
+
+    def agents_message(self, window: Window) -> dict:
+        return {"type": "agents", "owner": window.owner, "agents": self.describe_agents(window.owner)}
+
+    # ─── signing in ─────────────────────────────────────────────────────────
+
+    def not_accepted(self, agent: Agent) -> str:
+        """The provider refused what the agent signed in with. Nothing else is tried in its place."""
+        using = signin.credentials(agent).using
+        if using == "api_key":
+            return f"{agent.title} could not sign in with the {agent.key} it is allowed to use"
+        if using is None:
+            return signin.why_not(agent)
+        if agent.login is None:
+            return f"{agent.title} could not sign in with the {' or '.join(agent.plan)} secret"
+        self.expired.add(agent.name)
+        self.tell_agents()
+        return f"{agent.title}'s {agent.account} sign-in is no longer accepted: its owner can connect it again"
+
+    def explain(self, agent: Agent, error: str) -> str:
+        """A turn's error; one that says its plan's login was refused is said as that."""
+        return self.not_accepted(agent) if signin.refused(error) and signin.credentials(agent).using == "plan" else error
+
+    def connect(self, agent: Agent) -> None:
+        """Begin a person's login, in place of one under way or failed."""
+        if agent.login is None:
+            raise Refusal("invalid", f"{agent.title} does not sign in here: its plan is the "
+                                     f"{' or '.join(agent.plan)} secret")
+        argv = command(agent)
+        if argv is not None and agent.login == "paste":
+            found = shutil.which(agent.login_command[0])
+            argv = [found, *agent.login_command[1:]] if found else None
+        if argv is None:
+            raise Refusal("not_installed", f"{agent.title} is not installed in this machine's image")
+        self._forget_login(agent)
+        login = self.logins[agent.name] = Login(agent, self.tell_agents)
+        login.task = self.spawn(self._connect(login, argv))
+        self.tell_agents()
+
+    async def _connect(self, login: Login, argv: "list[str]") -> None:
+        agent = login.agent
+        if await signin.run(login, argv, _reason) and self.logins.get(agent.name) is login:
+            del self.logins[agent.name]
+            await self._signed(agent)
+
+    async def _signed(self, agent: Agent) -> None:
+        """The agent signed in or out: its adapter takes that up now, or after the turn in progress."""
+        self.expired.discard(agent.name)
+        async with self._starting[agent.name]:
+            adapter = self.adapters.get(agent.name)
+            if adapter is not None:
+                adapter.stale = True
+                if not self._busy(agent):
+                    await adapter.stop()
+        self.tell_agents()
+
+    def _forget_login(self, agent: Agent) -> None:
+        login = self.logins.pop(agent.name, None)
+        if login is not None and login.task is not None:
+            login.task.cancel()
+
+    def paste_code(self, agent: Agent, code: object) -> None:
+        login = self.logins.get(agent.name)
+        code = code.strip() if isinstance(code, str) else ""
+        if not code or len(code) > signin.CODE_MAX or not code.isprintable():
+            raise Refusal("invalid", "that is not a sign-in code")
+        if login is None or not login.paste(code):
+            raise Refusal("not_found", f"{agent.title} is not waiting for a code: connect it again")
+
+    async def disconnect(self, agent: Agent) -> None:
+        if agent.login is None:
+            raise Refusal("invalid", f"{agent.title}'s plan is a secret: delete the secret to sign it out")
+        if self._busy(agent) and signin.credentials(agent).using == "plan":
+            raise Refusal("conflict", f"{agent.title} is working: wait for its turn to end, or stop it first")
+        self._forget_login(agent)
+        await signin.logout(agent)
+        await self._signed(agent)
 
     def working(self) -> int:
         return sum(1 for session in self.sessions.values() if session.state == "working")
@@ -684,13 +768,14 @@ class Hub:
 
     async def adapter(self, agent: Agent, turn_of: "Session | None" = None, for_turn: bool = False) -> Adapter:
         """The agent's adapter, started if it is not running. Before a turn it is
-        started again when secrets.env has changed since it started and no other
-        turn of its is in progress: a stored secret reaches the next message."""
+        started again when what it signs in with, or another secret, has changed
+        since it started and no other turn of its is in progress: a stored secret
+        or a key its owner no longer allows reaches the next message."""
         async with self._starting[agent.name]:
             adapter = self.adapters.get(agent.name)
-            if adapter is not None and adapter.alive and for_turn and adapter.secrets != read_secrets() \
-                    and not self._busy(agent, turn_of):
-                log.info("%s: secrets.env changed; starting its adapter again", agent.name)
+            if adapter is not None and adapter.alive and for_turn and not self._busy(agent, turn_of) \
+                    and (adapter.stale or adapter.credentials != signin.credentials(agent)):
+                log.info("%s: its secrets or its sign-in changed; starting its adapter again", agent.name)
                 await adapter.stop()
             if adapter is None or not adapter.alive:
                 if adapter is not None:
@@ -742,19 +827,28 @@ class Hub:
     async def _set_mode(self, adapter: Adapter, session: Session) -> bool:
         """Put the session in the mode it should be in; False if the agent refused."""
         wanted = self._wanted_mode(adapter, session)
-        if wanted is None or wanted == session.mode_id:
-            return True
-        try:
-            await adapter.conn.set_session_mode(session_id=session.journal.session_id, mode_id=wanted)
-        except Exception as exc:   # an `auto` session's requests are then allowed here
-            log.warning("%s: mode %s not set: %s", session.id, wanted, type(exc).__name__)
-            return False
-        session.mode_id = wanted
-        option = mode_setting(session.options)
-        if option is not None and option["value"] != wanted:
-            option["value"] = wanted
-            session.emit({"kind": "options", "options": session.options})
+        if wanted is not None and wanted != session.mode_id:
+            before, session.mode_id = session.mode_id, wanted   # before the agent can say it back
+            try:
+                await adapter.conn.set_session_mode(session_id=session.journal.session_id, mode_id=wanted)
+            except Exception as exc:   # an `auto` session's requests are then allowed here
+                log.warning("%s: mode %s not set: %s", session.id, wanted, type(exc).__name__)
+                session.mode_id = before
+                self._show_mode(session)
+                return False
+        self._show_mode(session)
         return True
+
+    def _show_mode(self, session: Session) -> None:
+        """Have the mode setting say what the session does."""
+        option = mode_setting(session.options)
+        if option is None or session.mode_id is None:
+            return
+        before = option["value"]
+        option["value"] = session.mode_id
+        with_auto(session.agent, session.options, session.journal.mode == "auto")
+        if option["value"] != before:
+            session.emit({"kind": "options", "options": session.options})
 
     async def _apply_chosen(self, adapter: Adapter, session: Session) -> None:
         """Set what a person chose that the agent's session does not have (the mode apart):
@@ -795,6 +889,7 @@ class Hub:
         if mode is not None and said:
             session.mode_id = mode["value"]
         session.options = options
+        with_auto(session.agent, options, session.journal.mode == "auto")
         session.emit({"kind": "options", "options": options})
 
     def _setting(self, agent: Agent, session: "Session | None", session_id: str, update: dict) -> None:
@@ -822,18 +917,16 @@ class Hub:
             if old is not None and old.get("via") == "modes" and mode_setting(options) is None:
                 options.append(old)
             session.options = options
-            session.emit({"kind": "options", "options": options})
             mode = mode_setting(options)
-            if mode is not None and mode["value"] != session.mode_id:
+            if mode is not None and not (old is mode) and mode["value"] != session.mode_id:
                 self._follow_mode(session, mode["value"])
+            with_auto(agent, options, record.mode == "auto")
+            session.emit({"kind": "options", "options": options})
         elif kind == "current_mode_update":
             value = update.get("currentModeId")
-            if isinstance(value, str):
-                option = mode_setting(session.options)
-                if option is not None:
-                    option["value"] = value
-                    session.emit({"kind": "options", "options": session.options})
+            if isinstance(value, str) and value != session.mode_id:   # else our own word, said back
                 self._follow_mode(session, value)
+                self._show_mode(session)
         elif kind == "usage_update":
             usage = usage_of(update)
             if usage is not None:
@@ -929,6 +1022,7 @@ class Hub:
         auto = adapter.mode_id("auto")
         if mode is not None and auto in [choice["value"] for choice in mode["choices"]]:
             mode["value"] = auto
+        with_auto(agent, options, auto=True)
         if adapter.commands is None:
             adapter.commands = load_commands(agent)
         return {"options": options, "commands": adapter.commands, "images": adapter.takes_images}
@@ -1278,15 +1372,19 @@ class Hub:
                 ended = ENDED.get(answer.stop_reason)
                 if ended is None:
                     ended, error = "error", f"the coding agent stopped: {one_line(answer.stop_reason, 80)}"
+                said = session.text.live.get("text", "") if session.text is not None else ""
+                failure = session.agent.failure.search(said) if session.agent.failure and ended == "end_turn" else None
+                if failure is not None:   # a failure it says as its last message, and ends the turn as if done
+                    ended, error = "error", self.explain(session.agent, one_line(failure.group(1)))
         except asyncio.CancelledError:
             ended = "cancelled"
         except Refusal as refusal:
             error = str(refusal)
         except RequestError as exc:
             if exc.code == AUTH_REQUIRED:
-                error = f"{session.agent.title} is not signed in: {one_line(exc)}"
+                error = self.not_accepted(session.agent)
             else:
-                error = _reason(exc)
+                error = self.explain(session.agent, _reason(exc))
         except Exception as exc:
             error = _reason(exc)
         if session.stopping and ended == "error":
@@ -1345,8 +1443,7 @@ class Hub:
             answer = await adapter.conn.new_session(cwd=cwd, mcp_servers=[], config_options=initial or None)
         except RequestError as exc:
             if exc.code == AUTH_REQUIRED:
-                raise Refusal("no_secret", f"{agent.title} could not sign in with this machine's "
-                                           f"{' or '.join(agent.secrets)} secret") from None
+                raise Refusal("no_secret", self.not_accepted(agent)) from None
             raise Refusal("error", f"the session was not started: {_reason(exc)}") from None
         except (ConnectionError, OSError) as exc:
             raise Refusal("error", f"the session was not started: {_reason(exc)}") from None
@@ -1532,6 +1629,22 @@ class Hub:
                     self.spawn(self._warm(session))
             elif kind == "folders":
                 window.send(describe_folders())
+            elif kind in SIGNING:
+                if not window.owner:
+                    raise Refusal("forbidden", "only the sandbox's owner signs its coding agents in and out")
+                name = asked.get("agent")
+                agent = AGENTS.get(name) if isinstance(name, str) else None
+                if agent is None:
+                    raise Refusal("invalid", f"unknown coding agent: {one_line(name, 80)}")
+                if kind == "connect":
+                    self.connect(agent)
+                elif kind == "connect_code":
+                    self.paste_code(agent, asked.get("code"))
+                elif kind == "connect_cancel":
+                    self._forget_login(agent)
+                    self.tell_agents()
+                else:
+                    await self.disconnect(agent)
             elif kind == "close":
                 session = self.sessions.get(asked.get("session")) if isinstance(asked.get("session"), str) else None
                 if session is not None:
@@ -1552,19 +1665,22 @@ class Hub:
                     answer.set_result(asked["option"])
         except Refusal as refusal:
             code = "invalid" if refusal.code == "not_installed" else refusal.code
-            window.send({"type": "error", "re": kind, "message": str(refusal), "code": code})
+            window.send({"type": "error", "re": kind, "message": str(refusal), "code": code,
+                         **({"agent": asked["agent"]} if kind in SIGNING and isinstance(asked.get("agent"), str)
+                            else {})})
         except Exception as exc:
             log.exception("window message %s failed", kind)
             window.send({"type": "error", "re": kind, "message": f"internal error ({type(exc).__name__})",
                          "code": "error"})
 
 
-WINDOW_MESSAGES = frozenset({"open", "close", "new", "send", "stop", "answer", "mode", "folders", "set",
-                             "options", "image", "activity"})
-# A person doing something. Opening, closing, the mode, a setting and connecting are not: a window that only
+SIGNING = frozenset({"connect", "connect_code", "connect_cancel", "disconnect"})
+WINDOW_MESSAGES = SIGNING | {"open", "close", "new", "send", "stop", "answer", "mode", "folders", "set",
+                             "options", "image", "activity"}
+# A person doing something. Opening, closing, the mode, a setting and signing out are not: a window that only
 # watches or is set up stamps nothing. `activity` is a person typing a message not sent yet: the window sends it
 # only on input, only while it is visible, at most every 30 s, and it does nothing else.
-STAMPING = frozenset({"new", "send", "stop", "answer", "activity"})
+STAMPING = frozenset({"new", "send", "stop", "answer", "activity", "connect", "connect_code"})
 
 
 def _reason(exc: BaseException) -> str:
@@ -1612,7 +1728,7 @@ async def _settle(adapter: "Adapter", session_id: str) -> None:
 HUB = web.AppKey("hub", Hub)
 PORT = web.AppKey("port", int)
 STATUS_OF = {"not_found": 404, "conflict": 409, "no_secret": 412, "not_installed": 501, "invalid": 400,
-             "error": 500}
+             "forbidden": 403, "error": 500}
 
 
 def _refused(code: str, message: str) -> web.Response:
@@ -1651,11 +1767,11 @@ async def attach(request: web.Request, hub: Hub) -> web.WebSocketResponse:
     """One Agents window, for as long as it is connected."""
     ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=WINDOW_MESSAGE, compress=False)
     await ws.prepare(request)
-    window = Window(ws)
+    window = Window(ws, owner=request.headers.get(OWNER_HEADER) == "1")
     hub.windows.add(window)
     tasks: "set[asyncio.Task]" = set()
     try:
-        window.send({"type": "agents", "agents": describe_agents()})
+        window.send(hub.agents_message(window))
         window.send({"type": "sessions", "sessions": hub.listing()})
         window.send(describe_folders())
         hub.spawn(hub.refresh())   # the agents' own lists follow, as `sessions` again
@@ -1671,7 +1787,7 @@ async def attach(request: web.Request, hub: Hub) -> web.WebSocketResponse:
                 continue
             if kind in STAMPING:
                 activity.touch()
-            if kind in ("open", "new", "stop", "set", "options"):
+            if kind in ("open", "new", "stop", "set", "options", "disconnect"):
                 # These can take a while (a history to load, an adapter to start): the window's
                 # next message is not held up by them.
                 task = asyncio.ensure_future(hub.on_message(window, kind, asked))

@@ -297,12 +297,13 @@ async def test_the_agents_daemon_gets_its_loopback_name_and_no_origin(gc, stamps
 async def test_the_agents_windows_socket_gets_its_loopback_name_and_no_origin(gc):
     seen = {}
     gc.handlers["agents"] = ws_upstream(seen)
-    async with gc.ws("/", "agents", headers={"Host": "agents-abc.sbx.example.dev",
+    async with gc.ws("/", "agents", headers={"Host": "agents-abc.sbx.example.dev", "X-GC-Owner": "1",
                                              "Origin": "https://agents-abc.sbx.example.dev"}) as ws:
         await ws.send_str("x")
         assert (await ws.receive(timeout=3)).data == "echo:x"
     assert seen["headers"]["Host"] == f"127.0.0.1:{gc.ports['agents']}"
     assert "Origin" not in seen["headers"]
+    assert seen["headers"]["X-GC-Owner"] == "1"  # whose window it is, as the proxy says
 
 
 async def test_end_to_end_headers_pass_and_hop_by_hop_headers_do_not(gc, backend):

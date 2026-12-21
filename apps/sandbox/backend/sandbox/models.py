@@ -16,6 +16,7 @@ class SandboxModel(EntityModel):
     provider = models.CharField(max_length=32, null=True, choices=_choices(ProviderName), db_index=True)
     ports = models.JSONField(default=list)
     stop_after = models.IntegerField(default=10)
+    api_key_agents = models.JSONField(default=list)
     keep_saved_for = models.IntegerField(default=14)
     desired_state = models.CharField(
         max_length=16, default=DesiredState.RUNNING.value, choices=_choices(DesiredState), db_index=True,

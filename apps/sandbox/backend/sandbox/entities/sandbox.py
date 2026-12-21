@@ -43,6 +43,9 @@ class Sandbox(Entity):
     ports: list[int] = []
     stop_after: int = 10
     keep_saved_for: int = 14
+    # The coding agents that run on their provider's API key in it (`coding_agents.API_KEYS`), billed to that key,
+    # rather than on a plan: none until someone who can change the sandbox says so.
+    api_key_agents: list[str] = []
     desired_state: DesiredState = DesiredState.RUNNING
     started_at: Optional[datetime] = None
     # Reported.

@@ -13,7 +13,7 @@ from sandbox import coding_agents as agents
 from sandbox.providers import fake
 from sandbox.strategies import (
     InterruptCodingSession, ListCodingSessions, ReadCodingSession, SendToCodingSession, StartCodingSession,
-    WaitForCodingSession,
+    UpdateSandbox, WaitForCodingSession,
 )
 from sandbox.tests.support import SandboxTestCase
 
@@ -131,7 +131,7 @@ class RefusalTests(CodingAgentsCase):
             await self.strategy(StartCodingSession, prompt='Fix the tests')
 
         said = str(refused.exception)
-        self.assertIn('Claude Code needs a CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret', said)
+        self.assertIn("Claude Code is not signed in on this machine. Its owner can store their plan's CLAUDE_CODE_OAUTH_TOKEN", said)
         self.assertIn('`set_secret` at /sandbox', said)
         self.assertIn('nothing needs restarting', said)
 
@@ -146,6 +146,22 @@ class RefusalTests(CodingAgentsCase):
 
         self.assertEqual(result['state'], 'working')
         self.assertEqual([m['id'] for m in self.machines(sandbox_id)], [machine])
+
+    async def test_an_agent_nobody_connected_asks_for_its_owner_and_a_stored_key_alone_changes_nothing(self):
+        ana, sandbox_id = await self.arrange(signed_in=False)
+        for agent, provider, key in (('codex', 'ChatGPT', 'OPENAI_API_KEY'), ('antigravity', 'Google', 'GEMINI_API_KEY')):
+            await self.set_secret(ana, name=key, value='key-x', hosts=('api.example.com',))
+            with self.subTest(agent=agent):
+                with self.assertRaises(InvalidRequest) as refused:
+                    await self.strategy(StartCodingSession, prompt='Fix the tests', agent=agent)
+                said = str(refused.exception)
+                self.assertIn(f'connect {provider}', said)
+                self.assertIn("Ask the sandbox's owner", said)
+                self.assertNotIn('set_secret', said)
+
+                await self.run_strategy(ana, UpdateSandbox.request_constructor(sandbox_id, api_key_agents=[agent]))
+                result = await self.strategy(StartCodingSession, prompt='Fix the tests', agent=agent)
+                self.assertEqual(result['state'], 'working')
 
     async def test_send_without_a_secret_is_refused_the_same_way(self):
         await self.arrange()
@@ -416,7 +432,8 @@ class ListTests(CodingAgentsCase):
         self.assertEqual(result['agents'], [
             {'name': 'claude', 'title': 'Claude Code', 'signed_in': True,
              'secrets': ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']},
-            {'name': 'codex', 'title': 'Codex', 'signed_in': False, 'secrets': ['OPENAI_API_KEY']}])
+            {'name': 'codex', 'title': 'Codex', 'signed_in': False, 'secrets': ['OPENAI_API_KEY']},
+            {'name': 'antigravity', 'title': 'Antigravity', 'signed_in': False, 'secrets': ['GEMINI_API_KEY']}])
         self.assertEqual((result['count'], result['more']), (3, 0))
         lines = result['sessions'].splitlines()
         self.assertEqual(lines[0], '```')

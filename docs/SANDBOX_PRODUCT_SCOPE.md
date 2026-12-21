@@ -18,7 +18,7 @@ Technical design: `SANDBOX_TDD.md`.
 | Stop | Freeze a sandbox. Its owner or an editor can stop it; an idle one stops by itself. |
 | Idle | Nobody has used a sandbox for a while (10 minutes), no coding agent is working in it, and no held run is keeping it on. |
 | Run | One command run in a sandbox. Every run is recorded. |
-| Coding agent | An agent harness working inside a sandbox: it runs commands, starts apps, runs tests and delivers the result. Claude Code first; Codex or others later. |
+| Coding agent | An agent harness working inside a sandbox: it runs commands, starts apps, runs tests and delivers the result. Claude Code, Codex and Antigravity. |
 | Held run | A command marked to keep the sandbox on until it ends, for 30 minutes at most: for a job that must finish, not for a server. Work in a sandbox is a coding agent's, and the sandbox stays on for as long as a coding agent is working. |
 | Window | A view into a sandbox: terminal, browser, code editor, or a preview of a running app. It works on its own page or inside a workspace. |
 | Preview link | A stable link to an app running in a sandbox. |
@@ -121,5 +121,6 @@ timeouts only catch what the signals miss:
    minutes after their last keystroke. Anything longer goes in as an agent
    run, which keeps it running until the command ends.
 6. **Other logins:** a secret works for tools that send a token in a request
-   header. SSH keys, Codex's ChatGPT login and cloud CLIs that keep a login in
-   files are not covered yet.
+   header. For Codex and Antigravity the owner also signs in to ChatGPT or
+   Google in each sandbox's Agents window. SSH keys and cloud CLIs that keep a
+   login in files are not covered yet.

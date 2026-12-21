@@ -1,4 +1,4 @@
-from sandbox import conf
+from sandbox import coding_agents, conf
 
 NAME = {"type": "string", "maxLength": 255, "description": "What people call it"}
 PORTS = {
@@ -9,6 +9,14 @@ PORTS = {
 STOP_AFTER = {
     "type": "integer", "minimum": conf.MIN_STOP_AFTER, "maximum": conf.MAX_STOP_AFTER,
     "description": "Minutes with no use before it stops by itself",
+}
+API_KEY_AGENTS = {
+    "type": "array", "uniqueItems": True, "items": {"type": "string", "enum": sorted(coding_agents.API_KEYS)},
+    "description": (
+        "The coding agents that run on their provider's API key in it, billed to the owner's key, rather than on a "
+        "plan: " + ", ".join(f"{agent} on {key}" for agent, key in sorted(coding_agents.API_KEYS.items()))
+        + ". Only where the person has said so in as many words. None by default"
+    ),
 }
 KEEP_SAVED_FOR = {
     "type": "integer", "minimum": 1,

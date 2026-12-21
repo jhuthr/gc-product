@@ -32,8 +32,8 @@ ABOUT = (
 )
 HOME_WORK = (
     "Each sandbox has two places for working in it. Its coding agents place, `/sandbox/<sandbox id>/coding-agents`, "
-    "is where you hand a coding agent a task and talk to it over as many turns as it takes; it signs in with its "
-    "owner's secret, such as `CLAUDE_CODE_OAUTH_TOKEN`, so store that first. Its commands place, "
+    "is where you hand a coding agent a task and talk to it over as many turns as it takes; Claude Code signs in with "
+    "its owner's `CLAUDE_CODE_OAUTH_TOKEN` secret, so store that first. Its commands place, "
     "`/sandbox/<sandbox id>/commands`, runs a single command yourself, for quick checks only: a status, a log, a file."
 )
 SECRETS_ABOUT = (
@@ -117,9 +117,11 @@ CODING_AGENTS_HOW = (
     "needs permission to change the sandbox, as its terminal does, and starts the sandbox when it is stopped."
 )
 CODING_AGENTS_SECRETS = (
-    "A coding agent signs in with a secret its sandbox's owner stored with `set_secret` at /sandbox: Claude Code "
-    "with `CLAUDE_CODE_OAUTH_TOKEN` (the output of `claude setup-token`) or `ANTHROPIC_API_KEY`, Codex with "
-    "`OPENAI_API_KEY`. Without one, `start_session` says which to store."
+    "A coding agent runs on its sandbox's owner's own plan. For Claude Code the owner stores "
+    "`CLAUDE_CODE_OAUTH_TOKEN` (the output of `claude setup-token`) with `set_secret` at /sandbox. Codex and "
+    "Antigravity they connect to ChatGPT and Google in the sandbox's Agents window: a person has to, once a "
+    "sandbox. An agent uses an API key only where its owner has turned that on for it. `start_session` says what "
+    "is missing."
 )
 
 

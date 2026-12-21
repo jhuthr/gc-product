@@ -9,6 +9,7 @@ it is installed as /usr/local/bin/gc-run.
     gc-run tail --id ID [--bytes N | --lines N]
     gc-run kill --id ID
     gc-run sync-secrets
+    gc-run allow-keys [AGENT:NAME ...]
 
 Every subcommand prints one line of JSON (`tail` prints the log, raw) and
 exits 0; errors go to stderr with a non-zero exit code (2 usage, 3 unknown
@@ -224,6 +225,34 @@ def cmd_sync_secrets(args) -> int:
     # Whole file at once: names that are no longer attached disappear.
     _write_atomic(secrets_path(), render_secrets(secrets).encode(), 0o600)
     _emit({"names": sorted(secrets)})
+    return 0
+
+
+def allowed_keys_path() -> str:
+    return os.path.join(state_dir(), "agent-keys.json")
+
+
+def read_allowed_keys() -> "dict[str, list[str]]":
+    """{coding agent: the API keys its owner lets it run on}. None at all when the file is missing or unreadable."""
+    try:
+        found = json.loads(_read(allowed_keys_path()) or "{}")
+        return {agent: [str(name) for name in names] for agent, names in found.items() if isinstance(names, list)}
+    except (ValueError, AttributeError):
+        return {}
+
+
+def cmd_allow_keys(args) -> int:
+    allowed: "dict[str, list[str]]" = {}
+    for pair in args.pairs:
+        agent, _, name = pair.partition(":")
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", agent) or not ENV_NAME.match(name):
+            # Not exit 2: that is how an image without this command answers, and the backend goes by it.
+            raise Failure("allow-keys takes AGENT:NAME pairs")
+        if name not in allowed.setdefault(agent, []):
+            allowed[agent].append(name)
+    os.makedirs(state_dir(), exist_ok=True)
+    _write_atomic(allowed_keys_path(), json.dumps(allowed, sort_keys=True).encode(), 0o600)
+    _emit({"allowed": allowed})
     return 0
 
 
@@ -633,6 +662,10 @@ def _parser() -> argparse.ArgumentParser:
 
     sync = commands.add_parser("sync-secrets", help="write secrets.env from this process's environment")
     sync.set_defaults(run=cmd_sync_secrets)
+
+    allow = commands.add_parser("allow-keys", help="which API keys each coding agent may run on, in place of before")
+    allow.add_argument("pairs", nargs="*", metavar="AGENT:NAME")
+    allow.set_defaults(run=cmd_allow_keys)
     return parser
 
 

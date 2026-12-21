@@ -7,7 +7,7 @@ import json
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Sequence
 
 from sandbox import conf
 from sandbox.providers.port import Machine, ProviderError, SandboxProvider
@@ -87,8 +87,15 @@ def kill_command(run_id: str) -> str:
     return shlex.join(['gc-run', 'kill', '--id', run_id])
 
 
+def allow_keys_command(allowed: Mapping[str, Sequence[str]]) -> str:
+    pairs = [f'{agent}:{name}' for agent in sorted(allowed) for name in sorted(allowed[agent])]
+    return shlex.join(['gc-run', 'allow-keys', *pairs])
+
+
 STATUS_COMMAND = 'gc-run status'
 SYNC_SECRETS_COMMAND = 'gc-run sync-secrets'
+# `gc-run`'s exit code for a command it does not have: an image from before it.
+UNKNOWN_COMMAND_EXIT = 2
 # Stop prunes Docker's build cache before the snapshot, so it is not saved with the machine.
 PRUNE_COMMAND = 'docker builder prune --all --force >/dev/null 2>&1 || true'
 
@@ -191,6 +198,19 @@ async def sync_secrets(provider: SandboxProvider, machine: Machine) -> list[str]
     those names, as the machine found them."""
     output = await _run(provider, machine, SYNC_SECRETS_COMMAND, what='gc-run sync-secrets')
     return sorted(str(name) for name in _json(output, 'gc-run sync-secrets').get('names') or [])
+
+
+async def allow_keys(provider: SandboxProvider, machine: Machine, allowed: Mapping[str, Sequence[str]]) -> bool:
+    """Tell the machine which API keys each coding agent may run on, in place of what it was told before. False
+    for an image from before the choice, whose agents run on any key there is."""
+    result = await provider.exec(machine, allow_keys_command(allowed), timeout=30)
+    if result.exit_code == UNKNOWN_COMMAND_EXIT:
+        return False
+    if result.exit_code != 0:
+        raise ProviderError(
+            'refused', f"gc-run allow-keys failed in the machine (exit {result.exit_code}): "
+                       f"{result.output.strip()[-400:]}", retryable=False)
+    return True
 
 
 def log_path(run_id: str) -> str:

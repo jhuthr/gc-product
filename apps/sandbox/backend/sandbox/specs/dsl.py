@@ -153,6 +153,12 @@ class Person(Actor):
 
     # Secrets.
 
+    async def lets_agents_use_api_keys(self, sandbox: str, agents: list[str]) -> dict:
+        """Chooses the coding agents that run on their provider's API key in a sandbox."""
+        outcome = await self._try('UpdateSandbox', sandbox, api_key_agents=agents)
+        assert outcome['status'] == 'succeeded', outcome
+        return outcome
+
     async def stores_a_secret(self, name: str, value: str, hosts: list[str]) -> dict:
         """The outcome of storing it, with the id of the stored request."""
         outcome = await self._try('SetSecret', name=name, value=value, hosts=hosts)
@@ -280,13 +286,13 @@ class Person(Actor):
     async def tries_to_start_a_session(self, sandbox: str, prompt: str, **params) -> dict:
         return await self._try('StartCodingSession', sandbox, prompt=prompt, **params)
 
-    async def connects_to_the_agents_window(self, sandbox: str, message: str) -> dict:
+    async def connects_to_the_agents_window(self, sandbox: str, message: str, headers: Optional[dict] = None) -> dict:
         """Opens the Agents window and sends on its socket: the machine that answered, and what came back."""
         proxy = await self.dsl.the_proxy()
         handed = await self.opens(sandbox, 'agents')
         assert handed['status'] == 200, handed
         async with proxy.http.ws_connect(
-            proxy.url, headers={'Host': proxy.host(sandbox, 'agents'), 'Origin': WEB},
+            proxy.url, headers={'Host': proxy.host(sandbox, 'agents'), 'Origin': WEB, **(headers or {})},
             protocols=['gc', f"gc.ticket.{handed['ticket']}"],
         ) as socket:
             asked = json.loads(await socket.receive_str(timeout=SETTLE))
@@ -347,6 +353,7 @@ class _Proxy:
     @staticmethod
     async def _machine(request: web.Request) -> web.StreamResponse:
         asked = {'machine': request.headers.get('X-Fake-Machine'), 'target': request.headers.get('X-GC-Target'),
+                 'owner': request.headers.get('X-GC-Owner') == '1',
                  'path': request.rel_url.raw_path_qs, 'cookie': request.headers.get('Cookie', ''),
                  'authorization': request.headers.get('Authorization', '')}
         if request.headers.get('Upgrade', '').lower() != 'websocket':

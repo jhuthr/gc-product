@@ -53,7 +53,7 @@ the first design is gone.
 | Idle | No activity, no heartbeat and no start for `stop_after` minutes (10 by default), no held run whose hold is in effect and no coding agent's turn in progress. |
 | Run | A `sandbox.Run`: one command run in a sandbox. |
 | Held run | A run marked `hold: true`: a finite job that must not be cut off by the idle stop, such as an environment's setup. It keeps the sandbox on while it runs, for at most `SANDBOX_HOLD_MAX_SECONDS` (30 minutes by default) from its start; then its hold is released (`hold_released_at`) and the command goes on without keeping the sandbox on. Not for servers or other long-running work. Formerly called an agent run. |
-| Coding agent | A harness the machine image installs that the agents daemon drives over ACP: `claude` (Claude Code), `codex` (Codex). |
+| Coding agent | A harness the machine image installs that the agents daemon drives over ACP: `claude` (Claude Code), `codex` (Codex), `antigravity` (Antigravity). |
 | Session | One conversation with one coding agent in one folder of a sandbox, `<agent>:<id>`. It lives in the machine, in the coding agent's own store, and nowhere in GraphCore. Its turns and steps are in `SANDBOX_CODING_AGENTS_TDD.md`. |
 | Window | A terminal, browser, agents, editor or preview view of a sandbox, at its own address. |
 | Preview proxy | The app's public proxy that carries every window and preview link to the machine, for a viewer the app page has handed it. |
@@ -155,7 +155,7 @@ the machine only through the proxy, for a viewer the app has checked.
 
 | Entity | Where it lives | Holds |
 | --- | --- | --- |
-| `Sandbox` | Top-level, or inside any container; shareable | Name, image, size, provider, `ports` for preview links, `stop_after`, `keep_saved_for`, `desired_state`, `started_at`, `last_active_at`, `observed_status`, `saved_at`, `error`, the `environment` it was created from and its `setup_run` |
+| `Sandbox` | Top-level, or inside any container; shareable | Name, image, size, provider, `ports` for preview links, `stop_after`, `keep_saved_for`, `api_key_agents`, `desired_state`, `started_at`, `last_active_at`, `observed_status`, `saved_at`, `error`, the `environment` it was created from and its `setup_run` |
 | `Run` | Inside its sandbox | Command, working directory, `hold`, `request_id`, start, exit code, end |
 | `Secret` | Top-level, personal | Provider, name and hosts; one per name per owner per provider |
 | `Environment` | Top-level, or inside any container; shareable | Name, `setup` script, and the image, size, `ports`, `stop_after` and `keep_saved_for` its sandboxes start with |
@@ -205,14 +205,14 @@ the machine only through the proxy, for a viewer the app has checked.
 | `CreateSandbox` | `sandbox.creator`, and `Read` on the environment if one is named | Creates a running sandbox of an image and a size, with the owner's secrets at its provider. From an environment, takes its image, size and settings and starts its setup script |
 | `CreateEnvironment` | Deployment member | Saves an environment |
 | `UpdateEnvironment` | `Write` | Changes an environment's name, script, image, size or settings |
-| `UpdateSandbox` | `Write` | Changes name, ports, `stop_after`, `keep_saved_for` |
+| `UpdateSandbox` | `Write` | Changes name, ports, `stop_after`, `keep_saved_for`, and which coding agents run on an API key, which it tells a running machine |
 | `Start` | `Read` | Wants it running, and starts the machine at once if it is stopped; returns window and preview links |
 | `Stop` | `Write` | Wants it stopped |
 | `Heartbeat` | `Write` | Stamps `last_active_at`, at most once a minute |
 | `Observe` | `Write` | Makes the provider match the desired state, then records what it has |
 | `RunCommand` | `Write` | Starts a command; waits for it or returns at once |
 | `ReadLog` | `Write` | Reads the end of a run's output from the machine |
-| `SetSecret` | Deployment member | Sends the value to the provider's secret store; records the name and hosts |
+| `SetSecret` | Deployment member | Sends the value to the provider's secret store; records the name and the hosts |
 | `ListOptions` | Deployment member | The images and sizes, the defaults, and the bounds of each setting |
 | `ListCodingSessions`, `StartCodingSession`, `SendToCodingSession`, `WaitForCodingSession`, `InterruptCodingSession`, `ReadCodingSession` | `Write` | A sandbox's coding agents' sessions: list them, start one with a task, send the next message, wait for a turn's reply, stop a turn, read a session a level at a time. Each starts a stopped sandbox (`SANDBOX_CODING_AGENTS_TDD.md`, Strategies) |
 | `DeleteEntity` (kernel) | `Delete` | Deletes the entity, and a sandbox's runs with it, in any state; the reconciler's next pass (within about 30 seconds) deletes what it had at the provider, its machine and its snapshot. Agents see it as `delete` at the sandbox in every state |
@@ -420,9 +420,14 @@ The whole design, its limits and its tests are in
 - **The entities say which secrets a machine gets**, not the provider's list:
   Daytona's list lags a store by seconds and can answer older than it just
   did (Appendix T).
-- **Only header tokens.** Logins kept in files (SSH keys, Codex's ChatGPT
-  login, cloud CLIs) are not covered; they would last only until the sandbox
-  expires.
+- **Only header tokens.** Logins kept in files (SSH keys, cloud CLIs) are
+  not covered; they last only as long as the sandbox. Codex's ChatGPT login
+  and Antigravity's Google login are such files: the owner makes them in the
+  Agents window, in each sandbox (`SANDBOX_CODING_AGENTS_TDD.md`).
+- **A coding agent uses an API key only when told to.** The sandbox's
+  `api_key_agents` names the coding agents that run on their provider's key
+  in it, none at first. The machine is told with `gc-run allow-keys` when the
+  setting changes and at every create and start.
 
 ### Reconciler and cleanup
 
@@ -493,7 +498,7 @@ The whole design, its limits and its tests are in
   offers its Chromium to agents as Playwright MCP: at `localhost:8931` inside
   it, and at `https://mcp-<sandbox id>.<preview domain>/mcp` for an agent
   elsewhere, which sends its person's bearer token and needs `Write`, as a
-  terminal does. Claude Code and Codex in the standard image have it as the
+  terminal does. The coding agents in the standard image have it as the
   MCP server `browser`. What the agent does is seen in the Browser window as it
   happens, with its pointer drawn. The window is the agent's while it works:
   the person's clicks and keys reach nothing until they press "Take control",
@@ -623,6 +628,7 @@ class Sandbox(Entity):
     ports: list[int] = []                          # app ports served as preview links
     stop_after: int = 10                           # minutes, 10 to 1440
     keep_saved_for: int = 14                       # days, 1 to SANDBOX_MAX_KEEP_SAVED_FOR_DAYS
+    api_key_agents: list[str] = []                 # coding agents that run on their provider's API key in it
     desired_state: DesiredState = DesiredState.RUNNING
     started_at: Optional[datetime] = None          # written by CreateSandbox and Start
     last_active_at: Optional[datetime] = None      # written by Heartbeat
@@ -832,10 +838,10 @@ def configure(policy):
 | Strategy | Target | Params | Requires | Returns |
 | --- | --- | --- | --- | --- |
 | `ListOptions` | none | — | `Read` on the deployment | `images` (names), `sizes` (each with `vcpu`, `memory_gib`, `disk_gib`), `default_image`, `default_size`, `providers`, bounds of `stop_after` and `keep_saved_for`, `max_ports` |
-| `CreateSandbox` | Container, or none | `name?`, `image?`, `size?`, `ports?`, `stop_after?`, `keep_saved_for?`, `environment?` | `CreateSandboxes` on the deployment, `Create` on the target if given, and `Read` on the environment if given | `sandbox_id`, `preview_urls`; `setup_run_id` when a setup script was started |
+| `CreateSandbox` | Container, or none | `name?`, `image?`, `size?`, `ports?`, `stop_after?`, `keep_saved_for?`, `api_key_agents?`, `environment?` | `CreateSandboxes` on the deployment, `Create` on the target if given, and `Read` on the environment if given | `sandbox_id`, `preview_urls`; `setup_run_id` when a setup script was started |
 | `CreateEnvironment` | Container, or none | `name?`, `setup?` (at most 32768 characters), `image?`, `size?`, `ports?`, `stop_after?`, `keep_saved_for?` | `Create` on the deployment, or on the target if given | `environment_id` |
 | `UpdateEnvironment` | Environment | the same; `image`, `size`, `stop_after` and `keep_saved_for` take null for the default | `Write` | — |
-| `UpdateSandbox` | Sandbox | `name?`, `ports?`, `stop_after?`, `keep_saved_for?` | `Write` | — |
+| `UpdateSandbox` | Sandbox | `name?`, `ports?`, `stop_after?`, `keep_saved_for?`, `api_key_agents?` (the coding agents that run on their provider's API key in it) | `Write` | `reached`, when `api_key_agents` changed on a running sandbox: false if its machine could not be told, and takes it at its next start |
 | `Start` | Sandbox | — | `Read` | `preview_urls`, `window_urls` |
 | `Stop` | Sandbox | `idle_since?` | `Write` | — |
 | `Heartbeat` | Sandbox | — | `Write` | — |
@@ -931,7 +937,7 @@ def configure(policy):
 | --- | --- | --- |
 | Desired | `desired_state`, `started_at` | `CreateSandbox`, `Start`, `Stop` |
 | Desired | `image`, `size`, `provider`, `environment`, `setup_run` | `CreateSandbox`, fixed after |
-| Desired | `name`, `ports`, `stop_after`, `keep_saved_for` | `CreateSandbox`, `UpdateSandbox` |
+| Desired | `name`, `ports`, `stop_after`, `keep_saved_for`, `api_key_agents` | `CreateSandbox`, `UpdateSandbox` |
 | Reported | `last_active_at` | `Heartbeat` |
 | Observed | `observed_status`, `saved_at`, `error`; a run's `exit_code`, `ended_at` | `Observe` |
 | Recorded once | a run's `hold_released_at` | `ReleaseHold` |
@@ -1788,8 +1794,8 @@ the address for agents outside the sandbox is Appendix J.
   that plays by the rules: a CDP client that changes a page from a script is
   not stopped (Playwright's clicks, keys and navigations are).
 - An MCP client that stays connected keeps the server process for as long
-  as it runs. The standard image registers the server for Claude Code and
-  Codex as `browser` all the same: a client connecting starts only the
+  as it runs. The standard image registers the server for its coding
+  agents as `browser` all the same: a client connecting starts only the
   server process (Node), and Chromium starts at the first tool that needs a
   page (`apps/sandbox/image/README.md`, Agents and the browser).
 - An agent cannot resize the page or close the browser: both are the
