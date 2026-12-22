@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { StrategyRequests, useEntities, useEntityQuery } from '@graphcore/react-kernel';
+import { Host, StrategyRequests, useEntities, useEntityQuery } from '@graphcore/react-kernel';
 
 import { addressOn, canonicalAddress, stateOf } from './addresses';
 import { AppIcon } from './Dock';
@@ -305,6 +305,9 @@ export function MobileShell({ workspace, history: given, name, settings, assista
     return opened.window_id;
   }, [home, run, show, workspaceId, history]);
 
+  // What the assistant opens shows as a window, with the assistant put away to show it.
+  const openFromAssistant = useCallback(async (address: string) => { await open(address); setAsking(false); }, [open]);
+
   const openFromDock = useCallback((address: string) => {
     open(address).catch((error) => setFlash(errorText(error)));
   }, [open, setFlash]);
@@ -371,7 +374,7 @@ export function MobileShell({ workspace, history: given, name, settings, assista
               <CloseIcon size={18} />
             </button>
           </div>
-          <div data-testid="assistant" className="min-h-0 flex-1 overflow-hidden pb-safe">{assistant}</div>
+          <div data-testid="assistant" className="min-h-0 flex-1 overflow-hidden pb-safe"><Host open={openFromAssistant}>{assistant}</Host></div>
         </Sheet>
       )}
       {settings}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Viewport } from '@xyflow/react';
 import {
   EntityView,
+  Host,
   UserMenu,
   defineView,
   entityPath,
@@ -16,6 +17,7 @@ import {
 } from '@graphcore/react-kernel';
 
 import { Canvas } from './Canvas';
+import type { CanvasController } from './controller';
 import { AssistantPanel } from './AssistantPanel';
 import { Dock } from './Dock';
 import { CanvasHistoryButtons } from './HistoryButtons';
@@ -196,6 +198,9 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   const mobile = useMobileShell();
   // One per workspace, shared by the canvas and the phone shell, so turning a tablet keeps it.
   const history = useMemo(() => new WindowHistory(), [entityId]);
+  // The assistant sits beside the canvas, so what it opens becomes a window rather than leaving the workspace.
+  const canvas = useRef<CanvasController | null>(null);
+  const openFromAssistant = useCallback(async (address: string) => { await canvas.current?.open(address); }, []);
   // Desktop only for now: the phone shell's windows each have their own bar.
   useWorkspaceMirror(entityId ?? null, !hosted && !mobile && workspace?.agent_mirror === true);
   useTabTitle(workspace?.name ?? '');
@@ -226,7 +231,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
         <div className="flex h-full w-full">
           <div className="min-w-0 flex-1">
             <HistoryKeeper workspaceId={entityId} history={history} />
-            <Canvas key={entityId} workspaceId={entityId} history={history} viewport={place.viewport} onViewport={onViewport}>
+            <Canvas key={entityId} workspaceId={entityId} history={history} viewport={place.viewport} onViewport={onViewport} controllerRef={canvas}>
               <WorkspaceName workspace={workspace} history={<CanvasHistoryButtons />} settings={<SettingsButton open={settings} onClick={toggleSettings} />} />
               <Dock workspace={workspace} onAssistant={togglePanel} assistantOpen={state.panel} />
               {settings && <Settings workspace={workspace} onClose={toggleSettings} />}
@@ -234,7 +239,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
           </div>
           {state.panel && (
             <AssistantPanel width={place.panelWidth} onWidth={onPanelWidth} onClose={closePanel}>
-              <EntityView entityKey="workspace.assistant" context={[entityId]} />
+              <Host open={openFromAssistant}><EntityView entityKey="workspace.assistant" context={[entityId]} /></Host>
             </AssistantPanel>
           )}
         </div>
@@ -243,7 +248,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   );
 }
 
-export const WorkspaceView = defineView('workspace.workspace', WorkspaceCanvas, { defaultFor: [WORKSPACE] });
+export const WorkspaceView = defineView('workspace.workspace', WorkspaceCanvas, { for: { default: [WORKSPACE] } });
 
 function WindowAlone({ entityId }: { entityId?: string | null }) {
   const win = useEntity(entityId) as WindowEntity | null;
@@ -275,4 +280,4 @@ function WindowAloneShown({ win }: { win: WindowEntity }) {
   );
 }
 
-export const WindowView = defineView('workspace.window', WindowAlone, { defaultFor: ['workspace.Window'] });
+export const WindowView = defineView('workspace.window', WindowAlone, { for: { default: ['workspace.Window'] } });

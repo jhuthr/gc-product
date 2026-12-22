@@ -115,10 +115,12 @@ export interface CanvasProps {
   history?: WindowHistory;
   viewport: Viewport | null;
   onViewport: (viewport: Viewport) => void;
+  /** Set to the canvas's controller, for what opens windows from beside the canvas (the assistant panel). */
+  controllerRef?: { current: CanvasController | null };
   children?: ReactNode;
 }
 
-function Surface({ workspaceId, history, viewport, onViewport, children }: CanvasProps) {
+function Surface({ workspaceId, history, viewport, onViewport, controllerRef, children }: CanvasProps) {
   const { run, home } = useShell();
   const flow = useReactFlow<WindowNode>();
   const container = useRef<HTMLDivElement>(null);
@@ -141,6 +143,11 @@ function Surface({ workspaceId, history, viewport, onViewport, children }: Canva
   }), [workspaceId, flow, history]);
   const mode = useCanvasState(canvas.state, modeOf);
   const focused = mode === 'focus';
+  useEffect(() => {
+    if (!controllerRef) return undefined;
+    controllerRef.current = canvas;
+    return () => { if (controllerRef.current === canvas) controllerRef.current = null; };
+  }, [controllerRef, canvas]);
 
   useCanvasKeyboard(canvas);
   useSnapping(canvas, flow.getZoom);

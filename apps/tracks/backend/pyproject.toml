@@ -7,7 +7,7 @@ name = "graphcore-tracks"
 version = "0.1.0"
 description = "GraphCore app: tracks"
 requires-python = ">=3.13"
-dependencies = ["graphcore-kernel>=0.9.4,<1", "graphcore-apps>=0.9.4,<1", "graphcore-sandbox"]
+dependencies = ["graphcore-kernel>=0.11.0,<1", "graphcore-apps>=0.11.0,<1", "graphcore-sandbox"]
 
 [project.entry-points."graphcore.apps"]
 tracks = "tracks"

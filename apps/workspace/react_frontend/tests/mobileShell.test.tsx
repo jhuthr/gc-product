@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // A fake entity store standing in for the kernel's, as in canvas.test.tsx.
@@ -36,6 +36,8 @@ vi.mock('@graphcore/react-kernel', () => {
       { address: '/stacks', label: 'Stacks', icon: null, backend_id: 'home000001', handle: 'gc', app_id: 'stacks', route: '/stacks' },
     ],
   };
+  // The kernel's Host and useHost, down to what an assistant needs: the nearest open.
+  const Intents = createContext<{ open?: (address: string) => Promise<void> }>({});
   const send = async (payload: any) => {
     kernel.sent.push(payload);
     return { ret_val: { window_id: 'gc://home000001/made' } };
@@ -43,6 +45,8 @@ vi.mock('@graphcore/react-kernel', () => {
   let cache: { version: number; ids: string[] } = { version: -1, ids: [] };
   const lists = new Map<string, { version: number; list: any[] }>();
   return {
+    Host: ({ open, children }: { open: (address: string) => Promise<void>; children: ReactNode }) => <Intents.Provider value={{ open }}>{children}</Intents.Provider>,
+    useHost: () => ({ hosted: false, open: useContext(Intents).open }),
     StrategyRequests: { deleteEntity: (id: string) => ({ strategy_name: 'DeleteEntity', target_entity_id: id, param_config: {} }) },
     useCatalog: () => catalog,
     entityIdFromPath: () => null,
@@ -75,6 +79,7 @@ vi.mock('@graphcore/react-kernel', () => {
 vi.mock('../WindowFrame', () => ({ WindowFrame: ({ windowId }: { windowId: string }) => <p>frame of {windowId}</p> }));
 
 import { historyLabel } from '../HistoryButtons';
+import { useHost } from '@graphcore/react-kernel';
 import { MobileShell, useMobileShell } from '../MobileShell';
 import { ShellProvider, type WorkspaceEntity } from '../shared';
 
@@ -86,10 +91,15 @@ const put = (id: string, fields: object = {}) => kernel.put({
   backend_id: 'home000001', path: '/tracks', x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
 });
 
+function Assistant() {
+  const { open } = useHost();
+  return <><p>Kai here</p><button type="button" onClick={() => void open('/stacks')}>Open the plan</button></>;
+}
+
 function show() {
   return render(
     <ShellProvider>
-      <MobileShell workspace={workspace} name={<span>My workspace</span>} settings={null} assistant={<p>Kai here</p>} onSettings={() => {}} />
+      <MobileShell workspace={workspace} name={<span>My workspace</span>} settings={null} assistant={<Assistant />} onSettings={() => {}} />
     </ShellProvider>,
   );
 }
@@ -152,6 +162,14 @@ describe('the workspace on a phone', () => {
     expect(screen.getByText('No windows open')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ask Kai' }));
     expect(within(screen.getByRole('dialog', { name: 'Kai' })).getByText('Kai here')).toBeTruthy();
+  });
+
+  it('opens what the assistant opens as a window, and puts the assistant away to show it', async () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Kai' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the plan' })); });
+    expect(kernel.sent.map(nameOf)).toEqual(['OpenWindow']);
+    expect(screen.queryByRole('dialog', { name: 'Kai' })).toBeNull();
   });
 });
 

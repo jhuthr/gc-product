@@ -2,8 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GraphCore dev shell</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <title>GraphCore</title>
+    <script>
+      // Light and dark (graphcore docs distro/frontend, Styling), set before the first paint so the
+      // page never flashes light. Delete this script to keep the app light only.
+      (function () {
+        var KEY = 'graphcore.theme';
+        var system = window.matchMedia('(prefers-color-scheme: dark)');
+        function apply() {
+          var choice = null;
+          try { choice = localStorage.getItem(KEY); } catch (e) {}
+          var dark = choice === 'dark' || (choice !== 'light' && system.matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        }
+        apply();
+        system.addEventListener('change', apply);
+        window.addEventListener('storage', function (e) { if (e.key === KEY || e.key === null) apply(); });
+        window.addEventListener('graphcore:theme', apply);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -7,7 +7,7 @@ name = "graphcore-diagrams"
 version = "0.1.0"
 description = "GraphCore app: diagrams"
 requires-python = ">=3.13"
-dependencies = ["graphcore-kernel>=0.5.2,<1", "gc-textedit"]
+dependencies = ["graphcore-kernel>=0.11.0,<1", "gc-textedit"]
 
 [project.entry-points."graphcore.apps"]
 diagrams = "diagrams"

@@ -67,4 +67,4 @@ function NoteAlone({ entityId }: { entityId?: string | null }) {
 }
 
 export const NotesHomeView = defineView('notes.home', NotesHome, { entry: true, label: 'Notes' });
-export const NoteView = defineView('notes.note', NoteAlone, { defaultFor: ['notes.Note'] });
+export const NoteView = defineView('notes.note', NoteAlone, { for: { default: ['notes.Note'] } });

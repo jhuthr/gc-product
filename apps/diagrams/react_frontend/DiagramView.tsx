@@ -121,7 +121,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 }
 
 export const DiagramView = defineView('diagrams.diagram', Diagram, {
-  defaultFor: [DIAGRAM],
+  for: { default: [DIAGRAM] },
   label: 'Diagram',
   fallback: <SkeletonCard lines={6} />,
 });

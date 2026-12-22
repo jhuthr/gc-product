@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DONE, ancestorsOf, stageSentence, withArticle, blocking, boardOf, descendantsOf, doerOf, isLink, keyFrom, labelOf, reviewed, layout, layoutOf, matches, tabId, tabName, openCount, parentTree, progressOf, sameFilter, slugify,
-  stateOf, stateText,
+  stageLabel, stateOf, stateText,
   type Board, type ProjectEntity, type StageDef, type WorkItemEntity, type WorkItemTypeEntity,
 } from '../model';
 import { idFromLink } from '../model';
@@ -246,5 +246,16 @@ describe('how a type lays its items out', () => {
     expect(idFromLink('http://localhost:3042/e/abc123/xyz789')).toBe('gc://abc123/xyz789');
     expect(idFromLink('https://gc.example.com/e/abc123/xyz789/?tab=1')).toBe('gc://abc123/xyz789');
     expect(idFromLink('design doc')).toBeNull();
+  });
+});
+
+describe('stageLabel', () => {
+  const types = [type('code', CODE, 0)];
+  const item = (patch: Partial<WorkItemEntity>) => ({ type: 'code', stage: null, done_at: null, ...patch });
+  it('names the stage from the item’s type, says Done when it is done, and nothing before its first stage', () => {
+    expect(stageLabel(types, item({ stage: 'check' }))).toBe('Check');
+    expect(stageLabel(types, item({ stage: 'approve', done_at: '2026-12-01T00:00:00Z' }))).toBe('Done');
+    expect(stageLabel(types, item({}))).toBeNull();
+    expect(stageLabel([], item({ stage: 'check' }))).toBeNull();
   });
 });

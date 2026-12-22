@@ -14,6 +14,8 @@ import { installedApps } from './generated/installedApps';
 const config = {
   apiUrl: import.meta.env.VITE_API_URL,
   wsUrl: import.meta.env.VITE_WS_URL,
+  // VITE_AGENT_MIRROR=true in .env gives every page a pane showing what an agent reads there.
+  agentMirror: import.meta.env.VITE_AGENT_MIRROR === 'true',
 };
 
 // Views: `baseViews` (the framework's generic views, including

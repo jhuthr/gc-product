@@ -7,7 +7,7 @@ name = "graphcore-notes"
 version = "0.1.0"
 description = "GraphCore app: notes"
 requires-python = ">=3.13"
-dependencies = ["graphcore-kernel>=0.5.0,<1"]
+dependencies = ["graphcore-kernel>=0.11.0,<1"]
 
 [project.entry-points."graphcore.apps"]
 notes = "notes"

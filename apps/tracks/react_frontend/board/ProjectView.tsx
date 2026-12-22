@@ -205,5 +205,5 @@ function WorkItemPage({ entityId }: { entityId?: string | null }) {
   return <AppRoot className="h-full overflow-hidden bg-canvas text-fg"><ProjectBoard key={project.entity_id} project={project} initialItem={item.entity_id} me={principalEntityId ?? null} /></AppRoot>;
 }
 
-export const ProjectView = defineView('tracks.project', ProjectPage, { defaultFor: [PROJECT], label: 'Board', fallback: <BoardSkeleton /> });
-export const WorkItemView = defineView('tracks.work_item', WorkItemPage, { defaultFor: [WORK_ITEM], label: 'Work item', fallback: <BoardSkeleton /> });
+export const ProjectView = defineView('tracks.project', ProjectPage, { for: { default: [PROJECT] }, label: 'Board', fallback: <BoardSkeleton /> });
+export const WorkItemView = defineView('tracks.work_item', WorkItemPage, { for: { default: [WORK_ITEM] }, label: 'Work item', fallback: <BoardSkeleton /> });

@@ -18,7 +18,7 @@
     "type-fest": "4.41.0"
   },
   "peerDependencies": {
-    "@graphcore/react-kernel": ">=0.5.2 <1",
+    "@graphcore/react-kernel": ">=0.11.0 <1",
     "react": "^19.2.5",
     "react-router-dom": ">=7.0.0"
   }

@@ -119,12 +119,12 @@ An agent sees a diagram by opening the render page in its own browser:
 
 ### Embedding in Stacks (R5)
 
-- In a Stacks document, a paragraph whose whole text is one entity id (`gc://<backend>/<local>`) or its address (`/e/<backend>/<local>`) renders as `<EntityView entityId={id} context={[document]} inline />`: the entity's default view, whatever its type, with no view switcher. An id inside a sentence stays text.
-- The document's id as the placement's `context` is how any view knows it is embedded (`usePlacementContext()` is not empty): the diagram view draws a figure with its title as a caption, a Stacks document draws a compact panel of its title and body. Nested placements do not inherit context, so this holds one level at a time.
+- In a Stacks document, a paragraph whose whole text is one entity id (`gc://<backend>/<local>`) or its address (`/e/<backend>/<local>`) renders as `<EntityView entityId={id} view={DocumentEmbed} fallback="default" context={[document]} inline />`: a document as Stacks' `stacks.document_embed` view (its handle is in `apps/stacks/react_frontend/handles.ts`), anything else as its default view, with no view switcher. A bare id inside a sentence is a preview chip (`PreviewCard display="chip"`), which opens the entity's default view on a tap; a named link to an id opens it where the host decides.
+- The document's id as the placement's `context` is how any view knows it is embedded (`usePlacementContext()` is not empty): the diagram view draws a figure with its title as a caption. A Stacks document is asked for by its embed view instead, a compact panel of its title and body; its default view placed elsewhere (an artifact, a linked tab) is the full pane. Nested placements do not inherit context, so this holds one level at a time.
 - An embedded entity takes the document's width: the kernel wraps an inline placement in a box sized to its content, and Stacks holds every wrapper inside an embed to the embed's width.
 - Embedding is generic: a diagram, another document, a stack, or another app's entity embeds the same way. Nothing in Stacks names Diagrams except `can_contain`.
-- A reader who cannot read the entity sees the kernel's placeholder in its place; the document still renders. An id of another connected deployment shows as a link, since `EntityView` places this deployment's entities only.
-- An embedded document does not embed again: inside an embed, ids show as links. A document naming itself shows a link too.
+- A reader who cannot read the entity sees the kernel's placeholder in its place; the document still renders. An id of another connected deployment shows as a preview card (`PreviewCard`): its preview, opened out on a click, since a document places this deployment's entities only.
+- An embedded document does not embed again: inside an embed, an id alone on its line shows as a link (an id in a sentence is still a chip, which only opens on a click). A document naming itself shows a link too.
 - Anchored comments are unaffected: an embed line is ordinary text in the body, so a passage may quote it, and an agent's edits treat it as text.
 - The document's agent view shows the body verbatim, so the agent sees the id line and can open it. Nothing is expanded in the agent's text.
 

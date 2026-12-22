@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   SkeletonLines, StrategyError, UserMenu, defineView, entityPath, useAuth, useChildren, useEditable, useEntities,
@@ -9,7 +8,8 @@ import {
 
 import { MAX_QUOTE, codePointOffset, resolve } from './anchors';
 import { StacksStrategies } from './generated/strategies';
-import { paragraph } from './embed';
+import { REMARK_PLUGINS, link, paragraph, urlTransform } from './embed';
+import { DocumentEmbed } from './handles';
 import { rehypeThreadMarks, withMarks, type Range } from './marks';
 import { spotInTextarea, spotOfRange, topOfRange } from './selection';
 import { bodySpan } from './source';
@@ -32,18 +32,16 @@ interface Pending extends Quote { x: number; y: number; blocked?: string; range?
 const COMPOSING = 'composing';
 
 /**
- * A document as a page of its own. Placed inside something else it has no page bar: inside another document
- * it is the short form whose ids are links, so embeds never nest; inside anything else, such as an artifact
- * that links to it, it is the document as a stack shows it, to read, edit and comment on.
+ * A document as a page of its own. Placed inside something else, such as an artifact that links to it, it has
+ * no page bar: it is the document as a stack shows it, to read, edit and comment on. Another document embeds
+ * it as `DocumentEmbed` instead.
  */
 function DocumentPage({ entityId }: { entityId?: string | null }) {
   const doc = useEntity(entityId, { suspend: true }) as DocumentEntity | null;
   const navigate = useNavigate();
   const [placedIn] = usePlacementContext();
-  const around = useEntity(placedIn);
   const gone = !doc || doc.deleted || doc.forbidden;
-  if (placedIn && (gone || !around || around.entity_type_id === DOCUMENT)) return <EmbeddedDocument doc={gone ? null : doc} />;
-  if (placedIn && !gone) return <div className="stacks-app text-fg"><DocumentPane entityId={doc.entity_id} /></div>;
+  if (placedIn) return gone ? <EmbeddedDocument doc={null} /> : <div className="stacks-app text-fg"><DocumentPane entityId={doc.entity_id} /></div>;
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <div className="flex items-center gap-2 px-2 pt-safe-or-2 sm:px-6 sm:pt-4">
@@ -62,14 +60,14 @@ function DocumentPage({ entityId }: { entityId?: string | null }) {
 
 /** A document embedded in another: its title and body, with ids in it shown as links so embeds never nest. */
 function EmbeddedDocument({ doc }: { doc: DocumentEntity | null }) {
-  const links = useMemo(() => ({ p: paragraph(null) }), []);
+  const links = useMemo(() => ({ p: paragraph(null), a: link(null) }), []);
   if (!doc) return <p className="rounded-control border border-dashed border-line px-3 py-2 text-sm text-muted">This document was deleted, or it isn’t shared with you.</p>;
   return (
     <section className="rounded-window border border-line bg-surface-2/60 px-5 py-4">
       <Link to={entityPath(doc.entity_id)} className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted hover:text-fg">
         <DocIcon />{doc.title || 'Untitled'}
       </Link>
-      <div className="stacks-prose"><Markdown remarkPlugins={[remarkGfm]} components={links}>{doc.body}</Markdown></div>
+      <div className="stacks-prose"><Markdown remarkPlugins={REMARK_PLUGINS} urlTransform={urlTransform} components={links}>{doc.body}</Markdown></div>
     </section>
   );
 }
@@ -308,7 +306,7 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
   }, [threads, doc.body, composing]);
   const { source, ids } = useMemo(() => withMarks(doc.body, ranges), [doc.body, ranges]);
   const plugins = useMemo(() => [rehypeThreadMarks(ids, source)], [ids, source]);
-  const embedParagraph = useMemo(() => paragraph(doc.entity_id), [doc.entity_id]);
+  const embeds = useMemo(() => ({ p: paragraph(doc.entity_id), a: link(doc.entity_id) }), [doc.entity_id]);
 
   // A touch screen selects with a long press and handles, with no mouseup: follow the selection as it settles.
   const settle = useRef(() => {});
@@ -356,9 +354,9 @@ function Reading({ proseRef, doc, threads, active, setActive, composing, onSelec
       className="stacks-prose min-h-48 min-w-0 rounded-window border border-line bg-surface px-4 py-5 shadow-xs sm:px-8 sm:py-7"
     >
       {doc.body.trim() ? (
-        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins}
+        <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={plugins} urlTransform={urlTransform}
           components={{
-            p: embedParagraph,
+            ...embeds,
             mark: ({ node: _node, ...props }) => {
               const here = String((props as Record<string, unknown>)['data-threads'] ?? '').split(' ');
               const lit = here.includes(COMPOSING) || (!!active && here.includes(active));
@@ -670,8 +668,18 @@ function CommentBody({ comment, reply = false }: { comment: CommentEntity; reply
   );
 }
 
+function DocumentInDocument({ entityId }: { entityId?: string | null }) {
+  const doc = useEntity(entityId, { suspend: true }) as DocumentEntity | null;
+  return <EmbeddedDocument doc={!doc || doc.deleted || doc.forbidden ? null : doc} />;
+}
+
 export const DocumentView = defineView('stacks.document', DocumentPage, {
-  defaultFor: [DOCUMENT],
+  for: { default: [DOCUMENT] },
   label: 'Document',
   fallback: <div className="p-8"><SkeletonLines count={12} /></div>,
+});
+
+export const DocumentEmbedView = defineView(DocumentEmbed, DocumentInDocument, {
+  label: 'Embedded document',
+  fallback: <SkeletonLines count={4} />,
 });

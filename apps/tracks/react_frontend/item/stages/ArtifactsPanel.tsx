@@ -68,7 +68,7 @@ function EntityArtifact({ run, head, open }: { run: StageRunEntity; head: (icon:
           <button type="button" onClick={() => openElsewhere(`/e/${run.content.replace('gc://', '')}`)} className={action} title={label}>Open</button>
         </>
       ))}
-      <p className="px-3 py-2.5 text-sm">{readable ? entity.display_name || 'Untitled' : 'Something you cannot open'}</p>
+      <p className="px-3 py-2.5 text-sm"><EntityView entityId={run.content} view="preview" context={[run.parent_id ?? '']} /></p>
       {preview && readable && (
         <div className="h-[28rem] border-t border-line-soft">
           <Loading fallback={<div className="p-4"><div className="tracks-shimmer h-24 rounded-control" /></div>}>

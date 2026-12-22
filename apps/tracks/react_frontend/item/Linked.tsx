@@ -4,7 +4,7 @@
 // sees that something is linked, not what.
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { EntityView, Loading, useEntities, useEntity, useEntityQuery, type Entity } from '@graphcore/react-kernel';
+import { EntityView, Loading, PreviewCard, useEntities, useEntity, useEntityQuery, type Entity } from '@graphcore/react-kernel';
 
 import { TracksStrategies } from '../generated/strategies';
 import { useAct } from '../hooks/act';
@@ -13,7 +13,6 @@ import { useShownEntity } from '../shell/Pane';
 import { FOCUS, IconButton } from '../ui';
 import { Popover } from '../ui/floating';
 import { LinkIcon, SearchIcon, TypeIcon, XIcon } from '../ui/icons';
-import { EntityLink } from '../ui/marks';
 import { useToast } from '../ui/toasts';
 
 const typeName = (entity: Entity) => linkable(entity.entity_type_id ?? null).name;
@@ -184,20 +183,18 @@ function Framed({ type, children }: { type: string | null | undefined; children:
 /** What links to nothing yet, for a reader without a way to change it: the overview's list of what is linked. */
 export function LinkedList({ item, tabs, onOpen }: { item: WorkItemEntity; tabs: Tab[]; onOpen: (key: string) => void }) {
   const links = Object.entries(item.links ?? {});
-  const entities = useEntities(links.map(([, id]) => id));
   if (!links.length) return null;
-  const byId = new Map(entities.filter(usable).map((each) => [each.entity_id, each]));
   return (
     <ul className="flex flex-col gap-0.5">
       {links.map(([key, id]) => {
         const tab = tabs.find((each) => each.kind === 'linked' && each.key === key);
-        const entity = byId.get(id);
         return (
           <li key={key} className="flex min-w-0 items-center gap-2 text-sm">
-            <span className="shrink-0 text-muted"><TypeIcon type={entity?.entity_type_id ?? tab?.accepts} /></span>
             {tab ? (
-              <button type="button" onClick={() => onOpen(key)} className={`min-w-0 truncate rounded-control text-left hover:underline ${FOCUS}`}>{entity?.display_name || tabName(tab)}</button>
-            ) : entity ? <EntityLink id={id} className="min-w-0 truncate">{entity.display_name || 'Untitled'}</EntityLink> : <span className="min-w-0 truncate text-muted">Something you cannot open</span>}
+              <button type="button" onClick={() => onOpen(key)} className={`flex min-h-tap min-w-0 items-center rounded-control text-left hover:underline md:min-h-8 ${FOCUS}`}>
+                <EntityView entityId={id} view="preview" context={[item.entity_id]} />
+              </button>
+            ) : <PreviewCard entityId={id} display="chip" context={[item.entity_id]} />}
             <span className="shrink-0 font-mono text-[11px] text-muted">{key}</span>
           </li>
         );

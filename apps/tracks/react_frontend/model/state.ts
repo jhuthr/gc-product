@@ -1,7 +1,7 @@
 // Where an item is and whose move it is, read from its stage and its run, and how that is said in words.
 
 import { artifactOf, blockersOf, labelOf, soonest, typeOf, type Board, type TypeLike } from './board';
-import { type StageDef, type StateGroup, type WorkItemEntity } from './entities';
+import { type StageDef, type StateGroup, type WorkItemEntity, type WorkItemTypeEntity } from './entities';
 import { capitalName, momentText, orSomeone } from './format';
 
 const stageIndex = (type: TypeLike, stage: string | null): number => type.stages.findIndex((each) => each.id === stage);
@@ -102,4 +102,10 @@ export function stageSentence(board: Board, item: Pick<WorkItemEntity, 'agent' |
   if (stage.doer === 'agent' && !item.agent) return `${stage.name}: ${now ? 'waiting for an agent' : 'needs an agent'} (no agent assigned)${tail}`;
   const doer = doerOf(item, stage);
   return `${who(doer)} ${now ? (doer === board.me ? 'are doing' : 'is doing') : 'will do'} ${stage.name}${tail}`;
+}
+
+/** Where an item is, in a word or two, from its project's types alone: Done, its stage's name, or null before its first stage. */
+export function stageLabel(types: Pick<WorkItemTypeEntity, 'slug' | 'stages'>[], item: Pick<WorkItemEntity, 'type' | 'stage' | 'done_at'>): string | null {
+  if (item.done_at) return 'Done';
+  return types.find((type) => type.slug === item.type)?.stages.find((stage) => stage.id === item.stage)?.name ?? null;
 }

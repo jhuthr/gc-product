@@ -219,6 +219,6 @@ function Note({ children, action }: { children: React.ReactNode; action?: React.
 
 export const RunView = defineView('sandbox.run', RunPage, {
   label: 'Run',
-  defaultFor: ['sandbox.Run'],
+  for: { default: ['sandbox.Run'] },
   fallback: <div className="mx-auto flex max-w-5xl flex-col gap-4 p-8"><SkeletonCard lines={1} /><SkeletonCard lines={6} /></div>,
 });

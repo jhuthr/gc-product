@@ -1,7 +1,7 @@
 // Small marks the views draw on items and people: a type's badge, a face, a time, a stage track, progress.
 
 import { type ReactNode } from 'react';
-import { OpenLink, entityPath, useEntity } from '@graphcore/react-kernel';
+import { useEntity } from '@graphcore/react-kernel';
 
 import { ago, exactTime, initials, tintOf, usable, type StageDef, type State, type TypeColor, type TypeLike } from '../model';
 import { TypeGlyph } from './icons';
@@ -83,14 +83,4 @@ export function Avatar({ id, size = 'md' }: { id: string | null | undefined; siz
 export function When({ at }: { at: string | null | undefined }) {
   if (!at) return null;
   return <time dateTime={at} title={exactTime(at)} className="whitespace-nowrap">{ago(at)}</time>;
-}
-
-/** A link that whoever hosts the view opens: a window in a workspace, the page on its own. */
-export function EntityLink({ id, children, className = '', title }: { id: string; children: ReactNode; className?: string; title?: string }) {
-  return (
-    <OpenLink to={entityPath(id)} title={title}
-      className={`rounded-control outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${className}`}>
-      {children}
-    </OpenLink>
-  );
 }

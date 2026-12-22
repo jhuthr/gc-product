@@ -1063,8 +1063,9 @@ that entity's address.
     item there.
   - **Artifacts** are shown by kind: a written document as a page clipped to
     a few lines with **Read all**; a link as a link; other text as written;
-    something from another app with its name, **Preview** (its own view,
-    inline) and **Open** (in a window of its own). Under review, everything
+    something from another app as its preview (the kernel's `preview` view:
+    a work item shows its number, title and stage), **Preview** (its own
+    default view, inline) and **Open** (in a window of its own). Under review, everything
     is open from the start.
   - Then the sections the type's layout lists (description, the items under
     it, comments). The details (horizon, owner, agent, labels, waits for,

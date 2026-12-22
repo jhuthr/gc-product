@@ -15,7 +15,7 @@
     "@xyflow/react": "^12.12.1"
   },
   "peerDependencies": {
-    "@graphcore/react-kernel": ">=0.8.0 <1",
+    "@graphcore/react-kernel": ">=0.11.0 <1",
     "react": "^19.2.5"
   }
 }

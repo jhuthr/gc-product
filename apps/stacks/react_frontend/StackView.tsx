@@ -524,5 +524,5 @@ const fallback = (
   </div>
 );
 
-export const StackView = defineView('stacks.stack', Collection, { defaultFor: [STACK], label: 'Stack', fallback });
-export const FolderView = defineView('stacks.folder', Collection, { defaultFor: [FOLDER], label: 'Folder', fallback });
+export const StackView = defineView('stacks.stack', Collection, { for: { default: [STACK] }, label: 'Stack', fallback });
+export const FolderView = defineView('stacks.folder', Collection, { for: { default: [FOLDER] }, label: 'Folder', fallback });

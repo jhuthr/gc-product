@@ -867,6 +867,6 @@ function Runs({ sandbox, runs, phase, now }: { sandbox: SandboxEntity; runs: Run
 
 export const SandboxView = defineView('sandbox.sandbox', SandboxPage, {
   label: 'Sandbox',
-  defaultFor: ['sandbox.Sandbox'],
+  for: { default: ['sandbox.Sandbox'] },
   fallback: <div className="mx-auto flex max-w-4xl flex-col gap-4 p-8"><SkeletonCard lines={2} /><SkeletonCard lines={3} /></div>,
 });
