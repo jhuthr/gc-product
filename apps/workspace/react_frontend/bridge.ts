@@ -12,6 +12,10 @@ export const SETTINGS_NOTIFICATION = 'gc/notifications/settings';
 export interface HostSettings {
   agent_mirror: boolean;
   chat: { parts: { context: boolean } };
+  /** `none`: the window's title bar is the page's chrome, so the framed app leaves out its own. */
+  chrome: 'none' | 'own';
+  /** Where the app's own Home leads under `chrome: 'own'`; a path on the app's deployment. */
+  home?: { address: string; label?: string } | null;
 }
 
 const METHOD_NOT_FOUND = -32601;

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   SkeletonLines, StrategyError, UserMenu, defineView, entityPath, useAuth, useChildren, useEditable, useEntities,
-  useEntity, useEntityQuery, usePlacementContext, useViewState, useWebSocketConsumer,
+  useEntity, useEntityQuery, useHost, usePlacementContext, useViewState, useWebSocketConsumer,
 } from '@graphcore/react-kernel';
 
 import { MAX_QUOTE, codePointOffset, resolve } from './anchors';
@@ -38,14 +38,14 @@ const COMPOSING = 'composing';
  */
 function DocumentPage({ entityId }: { entityId?: string | null }) {
   const doc = useEntity(entityId, { suspend: true }) as DocumentEntity | null;
-  const navigate = useNavigate();
+  const { open } = useHost();
   const [placedIn] = usePlacementContext();
   const gone = !doc || doc.deleted || doc.forbidden;
   if (placedIn) return gone ? <EmbeddedDocument doc={null} /> : <div className="stacks-app text-fg"><DocumentPane entityId={doc.entity_id} /></div>;
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <div className="flex items-center gap-2 px-2 pt-safe-or-2 sm:px-6 sm:pt-4">
-        <IconButton label="Back" onClick={() => navigate(doc?.parent_id ? entityPath(doc.parent_id) : '/stacks')}><BackIcon /></IconButton>
+        <IconButton label="Back" onClick={() => void open(doc?.parent_id ? entityPath(doc.parent_id) : '/stacks')}><BackIcon /></IconButton>
         {!gone && <Path entityId={doc.parent_id ?? null} />}
         <span className="flex-1" />
         {/* The account is on the stacks' list; on a phone the path keeps the room. */}

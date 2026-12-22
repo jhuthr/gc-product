@@ -94,6 +94,7 @@ Phase 1a, gc with its built-in apps:
 - Windows as iframes, with an extensible bridge carrying sign-in, "open a window" and "report the current page". gc's own apps are framed the same way as remote ones, so there is one window model.
 - An agent with a starting address, for example already looking at `/notes`. It is not limited to that path.
 - Agent views for the workspace app, as for any app: a workspace lists its windows by address.
+- Bare mode: a window's app leaves out the chrome the window already shows (its badge, heading and account menu) and keeps its own navigation, so there is no shell inside a shell. The same app opened on its own gets the kernel's bar with a way home. Apps learn which from the kernel's host context, never from the workspace.
 
 Phase 1b, the first separate deployment:
 
@@ -120,7 +121,6 @@ Phase 1 implements only tier 1, but these are fixed from the start so tiers 2 to
 - **Tiers 3 and 4.** Custom connections a user adds by URL, three-legged OAuth, and per-user token storage and refresh.
 - Widgets through MCP Apps, in both directions: third-party widgets in gc conversations, and framework views in other AI clients.
 - Shared, collaborative workspaces.
-- Bare mode: a framed app rendering without its own top bar and navigation, so there is no shell inside a shell.
 - gc's agents screen listing a connected deployment's agents alongside the user's own, grouped by deployment.
 - A per-user switch for offline access, and the issuer's consent page for an identity domain that requires consent.
 

@@ -6,7 +6,7 @@
 //
 // and puts the world back after each test with `afterEach(reset)`.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useMemo, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ReactElement } from 'react';
+import { useMemo, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { vi } from 'vitest';
 
 import type { EnvironmentEntity, RunEntity, SandboxEntity, Options, SecretEntity } from '../model';
@@ -230,6 +230,9 @@ export const kernelModule: Record<string, unknown> = {
   useIsDeploymentAdmin: () => kernel.admin,
   defineView: (_name: string, Component: unknown) => Component,
   OpenLink,
+  // A host that sends no presentation draws the chrome, as the kernel's does.
+  useHostContext: () => ({ hosted: kernel.host.hosted, chrome: kernel.host.hosted ? 'host' : 'own', home: null }),
+  OwnChrome: ({ children }: { children?: ReactNode }) => (kernel.host.hosted ? null : <>{children}</>),
   UserMenu: () => null,
   SkeletonList: () => null,
   SkeletonCard: () => null,

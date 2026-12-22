@@ -2,7 +2,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  OpenLink, SkeletonList, UserMenu, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities, useEntityQuery,
+  OpenLink, OwnChrome, SkeletonList, UserMenu, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities, useEntityQuery,
   useHost, webPath,
 } from '@graphcore/react-kernel';
 
@@ -94,13 +94,15 @@ function Home() {
     <div className="sandbox-app flex h-full flex-col overflow-y-auto bg-surface text-fg">
       <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-window bg-accent text-on-accent"><SandboxIcon size={18} /></span>
-          {/* Wide enough to read: on a narrow page the buttons go under it and do not squeeze it. */}
-          <div className="flex min-w-0 flex-[1_1_14rem] flex-col">
-            <h1 className="text-xl font-bold tracking-tight">Sandboxes</h1>
-            <p className="text-sm text-muted">Linux machines of your own, for you and your agents to work in.</p>
-          </div>
-          <div className="flex items-center gap-3">
+          <OwnChrome>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-window bg-accent text-on-accent"><SandboxIcon size={18} /></span>
+            {/* Wide enough to read: on a narrow page the buttons go under it and do not squeeze it. */}
+            <div className="flex min-w-0 flex-[1_1_14rem] flex-col">
+              <h1 className="text-xl font-bold tracking-tight">Sandboxes</h1>
+              <p className="text-sm text-muted">Linux machines of your own, for you and your agents to work in.</p>
+            </div>
+          </OwnChrome>
+          <div className="ml-auto flex items-center gap-3">
             <Button kind="primary" className="h-9" onClick={() => create()}><PlusIcon />New sandbox</Button>
             <UserMenu />
           </div>

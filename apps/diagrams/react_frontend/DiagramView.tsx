@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
-  AccessPanel, SkeletonCard, UserMenu, defineView, entityPath, useEntity, usePlacementContext, useStrategy,
+  AccessPanel, SkeletonCard, UserMenu, defineView, entityPath, useEntity, useHost, usePlacementContext, useStrategy,
   useWebSocketConsumer, type Entity,
 } from '@graphcore/react-kernel';
 
@@ -40,7 +40,7 @@ function Figure({ diagram }: { diagram: DiagramEntity }) {
 }
 
 function DiagramPage({ diagram }: { diagram: DiagramEntity }) {
-  const navigate = useNavigate();
+  const { open } = useHost();
   const [title, setTitle] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const { run, error } = useStrategy();
@@ -53,7 +53,7 @@ function DiagramPage({ diagram }: { diagram: DiagramEntity }) {
   return (
     <div className="diagrams-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <div className="flex items-center gap-1 px-2 pt-safe-or-2 sm:gap-2 sm:px-6 sm:pt-4">
-        <IconButton label="Back" onClick={() => navigate(diagram.parent_id ? entityPath(diagram.parent_id) : '/diagrams')}>
+        <IconButton label="Back" onClick={() => void open(diagram.parent_id ? entityPath(diagram.parent_id) : '/diagrams')}>
           <path d="M10 3 5 8l5 5" />
         </IconButton>
         {title === null ? (

@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const WORKSPACE = 'gc://home000001/workspace001';
 
 const state = vi.hoisted(() => ({
-  workspace: null as any, mobile: false, panel: false, enabled: [] as boolean[], address: null as string | null,
+  workspace: null as any, mobile: false, panel: false, enabled: [] as boolean[], address: null as string | null, hosted: false,
+  runs: [] as any[], options: {} as Record<string, any>,
 }));
 
 const setMirror = (on: boolean) => { state.enabled.push(on); };
@@ -17,13 +18,14 @@ function kernelMock() {
     EntityView: ({ entityKey }: { entityKey: string }) => <p>{entityKey}</p>,
     Host: ({ children }: any) => children,
     UserMenu: () => null,
-    defineView: (_name: string, component: any) => component,
+    defineView: (name: string, component: any, options: any = {}) => { state.options[name] = options; return component; },
+    StrategyRequests: { setViewState: (viewId: string | null, params: object) => ({ strategy_name: 'SetViewState', target_entity_id: viewId, param_config: params }) },
     entityPath: (id: string) => `/e/${id.replace('gc://', '')}`,
     equal: () => null,
     useAuth: () => ({ principalEntityId: 'gc://home000001/me0000000001' }),
     useEntity: (id: string | null) => (id === WORKSPACE ? state.workspace : null),
     useEntityQuery: () => ({ ids: [], loading: false }),
-    useHost: () => ({ hosted: false }),
+    useHost: () => ({ hosted: state.hosted }),
     useViewState: (initial: any) => ['panel' in initial && state.panel ? { ...initial, panel: true } : initial, () => {}],
   };
 }
@@ -41,7 +43,7 @@ vi.mock('../WindowFrame', () => ({ WindowFrame: () => null }));
 vi.mock('../shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../shared')>()),
   ShellProvider: ({ children }: any) => children,
-  useRun: () => async () => ({}),
+  useRun: () => async (payload: any) => { state.runs.push(payload); return {}; },
 }));
 
 async function renderWorkspace() {
@@ -61,7 +63,7 @@ const lastEnabled = () => state.enabled.at(-1);
 describe('the workspace’s own agent mirror', () => {
   afterEach(() => {
     cleanup();
-    Object.assign(state, { mobile: false, panel: false, enabled: [], address: null });
+    Object.assign(state, { mobile: false, panel: false, enabled: [], address: null, hosted: false, runs: [] });
   });
 
   it('turns the app’s mirror on from the workspace’s switch, at the workspace’s own address', async () => {
@@ -100,7 +102,7 @@ describe('the workspace’s own agent mirror', () => {
 describe('Kai’s chat', () => {
   afterEach(() => {
     cleanup();
-    Object.assign(state, { mobile: false, panel: false, enabled: [], address: null });
+    Object.assign(state, { mobile: false, panel: false, enabled: [], address: null, hosted: false, runs: [] });
   });
 
   it('hides the context line in the side panel and on a phone', async () => {
@@ -113,5 +115,39 @@ describe('Kai’s chat', () => {
       expect(config.textContent).toBe('workspace.assistant');
       cleanup();
     }
+  });
+});
+
+describe('the workspace / shows', () => {
+  afterEach(() => {
+    cleanup();
+    Object.assign(state, { mobile: false, panel: false, enabled: [], address: null, hosted: false, runs: [] });
+  });
+
+  it('becomes the workspace opened last, kept where the view at / keeps its state', async () => {
+    state.workspace = workspace();
+    await renderWorkspace();
+    expect(state.runs).toEqual([{
+      strategy_name: 'SetViewState', target_entity_id: null,
+      param_config: { position: { client: 'web', address: '/', placement: [] }, state: { last: WORKSPACE } },
+    }]);
+  });
+
+  it('is left as it was by a workspace that is not shown', async () => {
+    state.hosted = true;
+    state.workspace = workspace();
+    await renderWorkspace();
+    expect(state.runs).toEqual([]);
+  });
+});
+
+describe('the workspace’s pages', () => {
+  it('draw the whole page themselves, so the kernel’s shell stays out of their way', async () => {
+    state.workspace = workspace();
+    await renderWorkspace();
+    for (const name of ['home', 'workspace.home', 'workspace.workspace', 'workspace.window']) {
+      expect(state.options[name]).toMatchObject({ shell: false });
+    }
+    cleanup();
   });
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  OpenLink, SkeletonList, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities, useEntityQuery,
+  OpenLink, OwnChrome, SkeletonList, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities, useEntityQuery,
   useHost, useViewState,
 } from '@graphcore/react-kernel';
 
@@ -40,7 +40,7 @@ function Home() {
 
   return (
     <AppRoot className="flex h-full flex-col bg-canvas text-fg">
-      <PageHeader title={<h1 className="truncate text-base font-bold tracking-tight">Tracks</h1>}>
+      <PageHeader title={<OwnChrome><h1 className="truncate text-base font-bold tracking-tight">Tracks</h1></OwnChrome>}>
         <Button kind="primary" onClick={() => setCreating(true)}><PlusIcon />New project</Button>
       </PageHeader>
       <main className="min-h-0 flex-1 overflow-y-auto">

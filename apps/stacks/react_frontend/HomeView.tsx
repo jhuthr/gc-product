@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  SkeletonList, UserMenu, allOf, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities,
+  OwnChrome, SkeletonList, UserMenu, allOf, defineView, entityPath, equal, preloadEntityQuery, useAuth, useEntities,
   useEntityQuery, useViewState,
 } from '@graphcore/react-kernel';
 
@@ -31,13 +31,15 @@ function Home() {
   return (
     <div className="stacks-app flex h-full flex-col overflow-y-auto bg-canvas text-fg">
       <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-safe-or-8 pt-safe-or-5 sm:px-6 sm:py-8">
-        {/* On a phone the description runs under the whole row, so the title and the account keep their room. */}
-        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0">
-          <span className="flex size-9 items-center justify-center rounded-window bg-accent text-on-accent sm:row-span-2"><StackIcon /></span>
-          <h1 className="text-xl font-bold tracking-tight">Stacks</h1>
-          <div className="min-w-0 sm:col-start-3 sm:row-span-2 sm:row-start-1"><UserMenu /></div>
-          <p className="col-span-3 text-sm text-muted sm:col-span-1 sm:col-start-2">Documents in folders, shared with your team and discussed in comments.</p>
-        </header>
+        <OwnChrome>
+          {/* On a phone the description runs under the whole row, so the title and the account keep their room. */}
+          <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:gap-y-0">
+            <span className="flex size-9 items-center justify-center rounded-window bg-accent text-on-accent sm:row-span-2"><StackIcon /></span>
+            <h1 className="text-xl font-bold tracking-tight">Stacks</h1>
+            <div className="min-w-0 sm:col-start-3 sm:row-span-2 sm:row-start-1"><UserMenu /></div>
+            <p className="col-span-3 text-sm text-muted sm:col-span-1 sm:col-start-2">Documents in folders, shared with your team and discussed in comments.</p>
+          </header>
+        </OwnChrome>
         <NewStack />
         <div role="tablist" aria-label="Stacks" className="flex gap-1 border-b border-line">
           {(['mine', 'shared'] as Section[]).map((section) => {

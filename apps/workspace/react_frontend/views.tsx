@@ -4,6 +4,7 @@ import { ChatConfigProvider } from '@graphcore/react';
 import {
   EntityView,
   Host,
+  StrategyRequests,
   UserMenu,
   defineView,
   entityPath,
@@ -79,8 +80,21 @@ function WorkspaceHome() {
   return <EntityView entityId={shown} />;
 }
 
-export const HomeView = defineView('home', WorkspaceHome);
-export const WorkspaceHomeView = defineView('workspace.home', WorkspaceHome, { label: 'Workspaces' });
+// The workspace draws the whole page itself: the kernel's shell stays out of its way.
+export const HomeView = defineView('home', WorkspaceHome, { shell: false });
+export const WorkspaceHomeView = defineView('workspace.home', WorkspaceHome, { label: 'Workspaces', shell: false });
+
+/** Where `WorkspaceHome` at `/` keeps its view state: the page's own view. */
+const HOME_POSITION = { client: 'web', address: '/', placement: [] };
+
+/** Makes the workspace being opened the one `/` shows next. */
+function useRecordLast(entityId: string | null, enabled: boolean) {
+  const run = useRun();
+  useEffect(() => {
+    if (!enabled || !entityId) return;
+    run(StrategyRequests.setViewState(null, { position: HOME_POSITION, state: { last: entityId } })).catch(() => undefined);
+  }, [run, entityId, enabled]);
+}
 
 /** The workspace's name; clicked, it becomes a field that renames it on Enter or when it loses focus. */
 function WorkspaceName({ workspace, settings, history, inline = false }: {
@@ -205,6 +219,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
   // Desktop only for now: the phone shell's windows each have their own bar.
   useWorkspaceMirror(entityId ?? null, !hosted && !mobile && workspace?.agent_mirror === true);
   useTabTitle(workspace?.name ?? '');
+  useRecordLast(entityId ?? null, !hosted && !!workspace);
 
   if (hosted) return <Notice>A workspace is not shown inside a window.</Notice>;
   if (!entityId || !workspace) return <Notice>Loading the workspace…</Notice>;
@@ -257,7 +272,7 @@ function Assistant({ workspaceId }: { workspaceId: string }) {
   );
 }
 
-export const WorkspaceView = defineView('workspace.workspace', WorkspaceCanvas, { for: { default: [WORKSPACE] } });
+export const WorkspaceView = defineView('workspace.workspace', WorkspaceCanvas, { for: { default: [WORKSPACE] }, shell: false });
 
 function WindowAlone({ entityId }: { entityId?: string | null }) {
   const win = useEntity(entityId) as WindowEntity | null;
@@ -289,4 +304,4 @@ function WindowAloneShown({ win }: { win: WindowEntity }) {
   );
 }
 
-export const WindowView = defineView('workspace.window', WindowAlone, { for: { default: ['workspace.Window'] } });
+export const WindowView = defineView('workspace.window', WindowAlone, { for: { default: ['workspace.Window'] }, shell: false });

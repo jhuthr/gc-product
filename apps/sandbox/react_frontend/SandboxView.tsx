@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  OpenLink, SkeletonCard, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery, useHost, type ViewProps,
+  OpenLink, OwnChrome, SkeletonCard, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery, useHost, type ViewProps,
 } from '@graphcore/react-kernel';
 
 import { DeleteDialog, SHARING_A_SANDBOX, SettingsDialog, ShareDialog } from './dialogs';
@@ -294,7 +294,7 @@ function Desktop({ sandbox }: { sandbox: SandboxEntity }) {
   );
 }
 
-/** Across the top: the way back, the sandbox and how it is, the window in front, the time and the viewer. */
+/** Across the top: the way back, the sandbox and how it is, the window in front, the time and the viewer; under a host, not the time. */
 function MenuBar({ sandbox, phase, front }: { sandbox: SandboxEntity; phase: Phase; front: DockItem | null }) {
   const now = useNow(15_000);
   return (
@@ -313,9 +313,11 @@ function MenuBar({ sandbox, phase, front }: { sandbox: SandboxEntity; phase: Pha
         <Dot tone={PHASE_TONE[phase]} working={phase === 'starting' || phase === 'stopping'} />
         {PHASE_LABEL[phase]}
       </span>
-      <time dateTime={new Date(now).toISOString()} className="hidden shrink-0 px-1.5 font-mono text-[11px] tabular-nums text-muted sm:inline">
-        {new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-      </time>
+      <OwnChrome>
+        <time dateTime={new Date(now).toISOString()} className="hidden shrink-0 px-1.5 font-mono text-[11px] tabular-nums text-muted sm:inline">
+          {new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+        </time>
+      </OwnChrome>
       {/* The account is on the sandboxes' list; on a phone the sandbox's name keeps the room. */}
       <span className="hidden sm:contents"><UserMenu /></span>
       </div>

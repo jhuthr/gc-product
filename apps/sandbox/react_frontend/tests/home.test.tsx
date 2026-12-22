@@ -63,6 +63,22 @@ describe('my sandboxes', () => {
   });
 });
 
+describe('under a host', () => {
+  it('leaves out the app’s name and badge, which the host shows, and keeps New sandbox and the tabs', async () => {
+    kernel.host.hosted = true;
+    await show(<HomeView />);
+    expect(screen.queryByRole('heading', { name: 'Sandboxes' })).toBeNull();
+    expect(screen.queryByText('Linux machines of your own, for you and your agents to work in.')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'New sandbox' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('tab').length).toBeGreaterThan(0);
+  });
+
+  it('on its own page, names the app', async () => {
+    await show(<HomeView />);
+    expect(screen.getByRole('heading', { name: 'Sandboxes' })).toBeTruthy();
+  });
+});
+
 describe('the tabs', () => {
   it('count what is under each', async () => {
     kernel.put(

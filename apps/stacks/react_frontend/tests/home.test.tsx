@@ -56,6 +56,21 @@ async function copyFrom(menu: string, item: string) {
   return items;
 }
 
+describe('under a host that draws the chrome', () => {
+  it('leaves out the app’s badge, name and description, and keeps the tabs and New stack', async () => {
+    const { Host } = await import('@graphcore/react-kernel');
+    render(<MemoryRouter><Host chrome="none"><HomeView /></Host></MemoryRouter>);
+    expect(screen.queryByRole('heading', { name: 'Stacks' })).toBeNull();
+    expect(screen.queryByText('Documents in folders, shared with your team and discussed in comments.')).toBeNull();
+    expect(screen.getByRole('tablist', { name: 'Stacks' })).toBeTruthy();
+  });
+
+  it('on its own page, names the app', () => {
+    show();
+    expect(screen.getByRole('heading', { name: 'Stacks' })).toBeTruthy();
+  });
+});
+
 describe('the stacks list menu', () => {
   it('copies a stack’s full entity id and says so beside the menu', async () => {
     show();

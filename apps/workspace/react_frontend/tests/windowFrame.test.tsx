@@ -163,9 +163,15 @@ describe('a window passing on the workspace’s settings', () => {
     expect(answer).toMatchObject({ protocol: 1, token: 't', settings: { agent_mirror: false, chat: CHAT } });
   });
 
+  it('tells the app the window’s title bar is its chrome, so the app leaves its own out', async () => {
+    const answer = await mount(['gc/navigate', 'gc/notifications/settings']);
+    expect(answer.settings).toEqual({ agent_mirror: false, chat: CHAT, chrome: 'none' });
+    expect(answer.settings.home).toBeUndefined();
+  });
+
   it('answers the handshake with the mirror on when the workspace has it on', async () => {
     const answer = await mount(['gc/notifications/settings'], { entity_id: WORKSPACE, agent_mirror: true });
-    expect(answer.settings).toEqual({ agent_mirror: true, chat: CHAT });
+    expect(answer.settings).toEqual({ agent_mirror: true, chat: CHAT, chrome: 'none' });
   });
 
   it('tells an app that listed the notification each time the setting changes', async () => {
@@ -174,7 +180,7 @@ describe('a window passing on the workspace’s settings', () => {
     act(() => setAgentMirror(true));
     act(() => setAgentMirror(false));
 
-    expect(workspaceNotifications()).toEqual([{ agent_mirror: true, chat: CHAT }, { agent_mirror: false, chat: CHAT }]);
+    expect(workspaceNotifications()).toEqual([{ agent_mirror: true, chat: CHAT, chrome: 'none' }, { agent_mirror: false, chat: CHAT, chrome: 'none' }]);
   });
 
   it('sends an app that does not read the settings nothing, and still hosts it', async () => {

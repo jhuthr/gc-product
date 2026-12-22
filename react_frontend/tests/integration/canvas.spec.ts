@@ -15,11 +15,11 @@ async function openAgents(page: Page): Promise<string> {
   return (await windowIds(page)).find((id) => !before.includes(id))!;
 }
 
-/** An app's own page in a window, signed in from the workspace: no sign-in page, and no user menu, inside. */
+/** An app's own page in a window, signed in from the workspace: no sign-in page, and no user menu or app heading, inside. */
 async function expectAgentsSignedIn(page: Page, id: string) {
   const frame = frameOf(page, id);
-  await expect(frame.getByRole('heading', { name: 'Agents' }).first()).toBeVisible();
   await expect(frame.getByRole('button', { name: 'New agent' }).first()).toBeVisible();
+  await expect(frame.getByRole('heading', { name: 'Agents', level: 1 })).toHaveCount(0);
   await expect(frame.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
   await expect(frame.getByRole('button', { name: EMAIL })).toHaveCount(0);
 }

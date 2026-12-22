@@ -16,6 +16,8 @@ const config = {
   apiUrl: import.meta.env.VITE_API_URL ?? window.location.origin,
   wsUrl: import.meta.env.VITE_WS_URL ?? window.location.host,
   // No `agentMirror`: a window shows the agent mirror when its workspace's setting is on.
+  // `/` is the person's workspace, so the shell's way home says so.
+  homeLabel: 'Workspace',
 };
 
 // Views: `baseViews` (the framework's generic views, including

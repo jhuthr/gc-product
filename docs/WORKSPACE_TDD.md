@@ -414,13 +414,13 @@ so every app on the framework speaks it without app code.
 
 | Method | Direction | Kind | Meaning |
 | ------ | --------- | ---- | ------- |
-| `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, keys, token, expires_at, settings}`; `keys` are the key presses the host takes, each `{code, ctrl, meta, alt, shift}`; `settings` the host settings, `{agent_mirror}`. |
+| `gc/initialize` | framed app → host | request | `{protocol, commands}`. The result is `{protocol, commands, keys, token, expires_at, settings}`; `keys` are the key presses the host takes, each `{code, ctrl, meta, alt, shift}`; `settings` the host settings, `{agent_mirror, chat, chrome, home}`. |
 | `gc/token` | framed app → host | request | A current token: `{token, expires_at}`. |
 | `gc/open` | framed app → host | request | `{address}`, a route of the framed app or an entity address. The host runs `OpenWindow`; the result is `{window_id}`. |
 | `gc/notifications/navigated` | framed app → host | notification | `{address, title, app}`: the page the window is now on. The host records `address` only; `title` is not a window's title (Window titles). |
 | `gc/notifications/key` | framed app → host | notification | One of the host's `keys` was pressed in the app, as listed. The app does not see it. gc takes ⌃Space only. |
 | `gc/navigate` | host → framed app | request | `{address}`: go to this page. |
-| `gc/notifications/settings` | host → framed app | notification | The host settings again, whole, after one changed. |
+| `gc/notifications/settings` | host → framed app | notification | The host settings again after one changed. A field left out stays as it was; `null` clears it. |
 
 - **Handshake.** A framed app (`window.parent !== window`) sends
   `gc/initialize` before it renders anything. `protocol` is an integer,
@@ -453,10 +453,12 @@ so every app on the framework speaks it without app code.
 - **Current page.** The kernel's router sends `navigated` on every
   location change. The host debounces it and runs `NavigateWindow`.
 - **Host settings.** Settings of the whole workspace that every window
-  follows: so far `agent_mirror`. They ride the handshake's result and,
-  when one changes, `gc/notifications/settings`, sent only to an app that
-  listed it. Adding them kept `protocol` at 1: a kernel older than them
-  ignores the field and is never sent the notification. A setting the host
+  follows: `agent_mirror`, `chat` (how Kai's chat looks), and the
+  presentation fields `chrome` and `home` (The app's own shell, below).
+  They ride the handshake's result and, when one changes,
+  `gc/notifications/settings`, sent only to an app that listed it.
+  Adding them kept `protocol` at 1: a kernel older than them ignores the
+  field and is never sent the notification. A setting the host
   sends overrides the app's own configuration; one it leaves out is the
   app's to decide.
 - **Sending a window somewhere.** When a window's stored `path` differs
@@ -477,12 +479,33 @@ alone, the page navigates. So an app written for gc behaves sensibly alone.
 
 ### The app's own shell
 
-Each app draws its own header in its views, with the kernel's `UserMenu`;
-the kernel draws no bar above an app's pages. A hosted app does not own its
-session (Sign-in, above), so its `UserMenu` renders nothing: a window shows
-the app's own header under the window's title bar, and the user and
-sign-out are gc's: in the settings panel, behind the gear beside the
-workspace's name.
+A page knows whether it is hosted from the kernel (`useHostContext()`,
+`graphcore docs distro/frontend`, Hosted or on its own), never from the
+workspace: no app imports, names or links to the workspace app, and
+`apps/workspace/react_frontend/tests/independence.test.ts` fails when one
+does. The kernel owns the contract; the workspace is one host of it.
+
+- **In a window.** Every window's settings carry `chrome: 'none'`, sent
+  with the handshake and again with `agent_mirror`. A window's title bar
+  already names the app and gc's settings panel holds the user and
+  sign-out, so the page leaves out what would repeat them: the app's badge,
+  its big heading and description, and its account menu (`<OwnChrome>`). It
+  keeps what moves around the app: up-links, tabs, filters, actions,
+  breadcrumbs and sidebars. An up-link opens through the host
+  (`OpenLink`, `useHost().open`), so in a window it focuses or opens the
+  window for that page. gc sends no `home`: a window needs no way home.
+- **`chrome` is presentation.** It never decides what someone may see or do.
+- **On its own.** An app page in a tab of its own gets the kernel's shell:
+  a 40px bar (44px targets on phones) with Home and an Apps menu over the
+  catalog. Home goes to `/`, which is the person's workspace, so gc labels
+  it Workspace (`homeLabel` in `react_frontend/src/App.tsx`), and opening a
+  workspace's canvas records it as `last` in the view state of `/`, so Home
+  lands on the workspace last open. The workspace's own views opt out of
+  the shell (`defineView(..., { shell: false })`): they draw the whole page.
+- **Titles.** The kernel gives a page shown on its own a title (its
+  catalog label, an entity page the entity's name) and re-sends `navigated`
+  when `document.title` changes, for hosts that show it. The workspace does
+  not: a window's title is derived (Window titles).
 
 ### Routes and addresses
 

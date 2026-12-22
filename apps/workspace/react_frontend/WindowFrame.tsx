@@ -9,6 +9,9 @@ import { ASSISTANT_CHAT, useShell, type WindowEntity, type WorkspaceEntity } fro
 import { useWindowTitle } from './titles';
 import { expiryOf, useTokens, type Token } from './tokens';
 
+/** What every window's app is told: the window's title bar is its chrome. */
+const settingsOf = (agentMirror: boolean): HostSettings => ({ agent_mirror: agentMirror, chat: ASSISTANT_CHAT, chrome: 'none' });
+
 /** How long a window's page must settle before the window records it. */
 const NAVIGATED_DEBOUNCE_MS = 300;
 
@@ -52,8 +55,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const recording = useRef(0);
   const channel = useRef<FrameChannel | null>(null);
   const framedCommands = useRef<string[]>([]);
-  const settings = useRef<HostSettings>({ agent_mirror: agentMirror, chat: ASSISTANT_CHAT });
-  settings.current = { agent_mirror: agentMirror, chat: ASSISTANT_CHAT };
+  const settings = useRef<HostSettings>(settingsOf(agentMirror));
+  settings.current = settingsOf(agentMirror);
 
   useEffect(() => {
     if (!catalog || !backendId) return undefined;
@@ -144,7 +147,7 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
 
   useEffect(() => {
     if (!framedCommands.current.includes(SETTINGS_NOTIFICATION)) return;
-    channel.current?.notify(SETTINGS_NOTIFICATION, { agent_mirror: agentMirror, chat: ASSISTANT_CHAT } satisfies HostSettings);
+    channel.current?.notify(SETTINGS_NOTIFICATION, settings.current);
   }, [agentMirror]);
 
   const previous = useRef(path);

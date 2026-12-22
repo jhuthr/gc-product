@@ -1,19 +1,20 @@
 // The header every Tracks page has: where it is, and the reader's account.
 
 import { type ReactNode } from 'react';
-import { OpenLink, useAuth, useHost, webPath } from '@graphcore/react-kernel';
+import { OpenLink, OwnChrome, useAuth, useHost, webPath } from '@graphcore/react-kernel';
 
 import { usePersonName } from '../hooks/board';
 import { Menu } from '../ui/floating';
 import { BackIcon, SignOutIcon, TracksIcon } from '../ui/icons';
 import { Avatar } from '../ui/marks';
 
-/** Who is signed in, and signing out. */
+/** Who is signed in, and signing out. A hosted page's session is its host's, as with the kernel's UserMenu. */
 function AccountMenu() {
   const { isAuthenticated, username, principalEntityId, logout } = useAuth();
+  const { hosted } = useHost();
   const known = usePersonName(principalEntityId);
   const name = known === 'Someone' || known === 'No one' ? username || 'Signed in' : known;
-  if (!isAuthenticated) return null;
+  if (hosted || !isAuthenticated) return null;
   return (
     <Menu label={`Account: ${name}`} icon={<Avatar id={principalEntityId} />} buttonClassName="rounded-full"
       heading={<><p className="truncate font-medium text-fg" title={name}>{name}</p><p className="text-xs text-muted">Signed in</p></>}
@@ -31,7 +32,7 @@ export function useOpenElsewhere(): { label: string; openElsewhere: (address: st
 
 /**
  * The one bar at the top of every Tracks page: where you are, the page's sections when it has them (`tabs`),
- * the page's own actions and the user.
+ * the page's own actions and the user. Under a host the app's badge and the account give way to the host's.
  */
 export function PageHeader({ back, title, tabs, children }: {
   back?: { to: string; label: string } | null; title: ReactNode; tabs?: ReactNode; children?: ReactNode;
@@ -44,14 +45,14 @@ export function PageHeader({ back, title, tabs, children }: {
           <BackIcon />
         </OpenLink>
       ) : (
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent"><TracksIcon /></span>
+        <OwnChrome><span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent"><TracksIcon /></span></OwnChrome>
       )}
       <div className={`flex min-w-0 items-center gap-2 ${tabs ? 'flex-1 md:max-w-[40%] md:flex-initial md:shrink' : 'flex-1'}`}>{title}</div>
       {/* On a phone the tabs take a row of their own under the title and its actions. */}
       {tabs && <><span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line max-md:hidden" /><div className="flex min-w-0 max-md:order-last max-md:w-full">{tabs}</div><span className="flex-1 max-md:hidden" /></>}
       {children}
       {/* Inside a project the account menu gives way on phones and tablets, where the tabs need the room; it stays on the home page. */}
-      <div className={back ? 'max-lg:hidden' : ''}><AccountMenu /></div>
+      <OwnChrome><div className={back ? 'max-lg:hidden' : ''}><AccountMenu /></div></OwnChrome>
     </header>
   );
 }

@@ -148,6 +148,24 @@ describe('the dock', () => {
 
     expect(screen.getByRole('link', { name: 'All sandboxes' }).getAttribute('href')).toBe('/sandbox');
   });
+
+  it('under a host, keeps the way back and the sandbox’s name and leaves out the clock', async () => {
+    kernel.host.hosted = true;
+    kernel.put(sandbox());
+    await page();
+
+    const bar = screen.getByRole('banner', { name: 'Menu bar' });
+    expect(within(bar).getByRole('link', { name: 'All sandboxes' })).toBeTruthy();
+    expect(within(bar).getByText('scratch')).toBeTruthy();
+    expect(bar.querySelector('time')).toBeNull();
+  });
+
+  it('on its own page, shows the clock', async () => {
+    kernel.put(sandbox());
+    await page();
+
+    expect(screen.getByRole('banner', { name: 'Menu bar' }).querySelector('time')).toBeTruthy();
+  });
 });
 
 describe('the windows', () => {

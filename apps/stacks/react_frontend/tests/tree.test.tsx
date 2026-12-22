@@ -10,6 +10,7 @@ const kernel = vi.hoisted(() => ({
   view: { expanded: [] as string[], selected: null as string | null },
   listeners: new Set<() => void>(),
   reads: new Map<string, number>(),
+  opened: [] as string[],
   subscribe: null as unknown as (listener: () => void) => () => void,
 }));
 kernel.subscribe = (listener) => {
@@ -26,7 +27,7 @@ vi.mock('@graphcore/react-kernel', async (importOriginal) => {
     defineView: (_name: string, Component: any) => Component,
     UserMenu: () => null,
     EntityView: () => null,
-    useHost: () => ({ hosted: false, open: () => undefined }),
+    useHost: () => ({ hosted: false, open: async (address: string) => { kernel.opened.push(address); } }),
     useStrategy: () => ({ run: async () => ({}), busy: false, error: null }),
     useEntity: (id: string | null | undefined) => {
       if (id) kernel.reads.set(id, (kernel.reads.get(id) ?? 0) + 1);
@@ -91,6 +92,7 @@ describe('the stack tree', () => {
   beforeEach(() => {
     kernel.entities.clear();
     kernel.reads.clear();
+    kernel.opened = [];
     kernel.view = { expanded: [], selected: null };
     kernel.entities.set(STACK_ID, { entity_id: STACK_ID, entity_type_id: 'stacks.Stack', name: 'Notes' });
     add('gc://b1/d2', 'stacks.Document', 'Beta');
@@ -106,6 +108,12 @@ describe('the stack tree', () => {
   });
 
   const show = () => render(<MemoryRouter><StackView entityId={STACK_ID} /></MemoryRouter>);
+
+  it('goes back to all stacks through whoever hosts the page, so a host decides where', () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all stacks' }));
+    expect(kernel.opened).toEqual(['/stacks']);
+  });
 
   it('lists folders, then documents, then diagrams, each by name', () => {
     show();

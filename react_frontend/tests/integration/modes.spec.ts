@@ -87,7 +87,7 @@ test('⌃Space moves between windows with the keyboard', async ({ page }) => {
   await expect(windowOf(page, right)).toHaveAttribute('data-focused', '');
 
   // Typed inside the focused window's app, ⌃Space zooms out around the window, the arrows work at once, and a second ⌃Space goes back in.
-  await frameOf(page, right).getByRole('heading', { name: 'Agents' }).first().click();
+  await frameOf(page, right).getByRole('navigation', { name: 'Agents' }).click({ position: { x: 4, y: 4 } });
   await page.keyboard.press('Control+Space');
   await expect(canvas(page)).toHaveAttribute('data-mode', 'navigate');
   await expect(nodeOf(page, right)).toHaveClass(/selected/);
@@ -173,7 +173,7 @@ test('new windows open where there is room, and one opened by an app opens besid
   // An app asks for a window: it lands right of the window that asked, tops level.
   await resetWorkspaces(page);
   const origin = await openAt(page, 0, 0);
-  await expect(frameOf(page, origin).getByRole('heading', { name: 'Agents' }).first()).toBeVisible();
+  await expect(frameOf(page, origin).getByRole('navigation', { name: 'Agents' })).toBeVisible();
   await page.frame({ url: (url) => url.pathname === '/agents' })!.evaluate(() => {
     window.parent.postMessage({ jsonrpc: '2.0', id: 'open-1', method: 'gc/open', params: { address: '/stacks' } }, '*');
   });

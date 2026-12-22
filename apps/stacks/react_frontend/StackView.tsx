@@ -1,8 +1,8 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   EntityView, Loading, SkeletonLines, SkeletonList, UserMenu, defineView, entityPath, useEntities, useEntity, useEntityQuery,
-  useViewState,
+  useHost, useViewState,
 } from '@graphcore/react-kernel';
 
 import { CopyStatus, copyIdItem, useCopy } from './copy';
@@ -205,7 +205,7 @@ function Collection({ entityId }: { entityId?: string | null }) {
 
 function SidebarHeading({ root, onDismiss, onCollapse }: { root: StackEntity | FolderEntity; onDismiss?: () => void; onCollapse?: () => void }) {
   const isStack = root.entity_type_id === STACK;
-  const navigate = useNavigate();
+  const { open } = useHost();
   const { create } = useTreeActions();
   const [name, setName] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -222,7 +222,7 @@ function SidebarHeading({ root, onDismiss, onCollapse }: { root: StackEntity | F
     <div className="flex flex-col gap-1 border-b border-line px-2 py-2.5">
       <div className="flex items-center gap-1">
         <IconButton label={isStack ? 'Back to all stacks' : 'Up one level'}
-          onClick={() => navigate(isStack || !root.parent_id ? '/stacks' : entityPath(root.parent_id))}>
+          onClick={() => void open(isStack || !root.parent_id ? '/stacks' : entityPath(root.parent_id))}>
           <BackIcon />
         </IconButton>
         {name === null ? (
