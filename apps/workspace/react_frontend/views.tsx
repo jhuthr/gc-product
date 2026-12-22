@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Viewport } from '@xyflow/react';
+import { ChatConfigProvider } from '@graphcore/react';
 import {
   EntityView,
   Host,
@@ -26,7 +27,7 @@ import { MobileShell, useMobileShell } from './MobileShell';
 import { SettingsIcon } from './icons';
 import { Settings } from './Settings';
 import { WorkspaceStrategies } from './generated/strategies';
-import { ShellProvider, WORKSPACE, errorText, useRun, type WindowEntity, type WorkspaceEntity } from './shared';
+import { ASSISTANT_CHAT, ShellProvider, WORKSPACE, errorText, useRun, type WindowEntity, type WorkspaceEntity } from './shared';
 import { useTabTitle, useWindowTitle } from './titles';
 import { TokenSource } from './tokens';
 import { WindowFrame } from './WindowFrame';
@@ -218,7 +219,7 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
             history={history}
             name={<WorkspaceName workspace={workspace} inline />}
             settings={settings && <Settings workspace={workspace} onClose={toggleSettings} />}
-            assistant={<EntityView entityKey="workspace.assistant" context={[entityId]} />}
+            assistant={<Assistant workspaceId={entityId} />}
             onSettings={toggleSettings}
           />
         </TokenSource>
@@ -239,12 +240,20 @@ function WorkspaceCanvas({ entityId }: { entityId?: string | null }) {
           </div>
           {state.panel && (
             <AssistantPanel width={place.panelWidth} onWidth={onPanelWidth} onClose={closePanel}>
-              <Host open={openFromAssistant}><EntityView entityKey="workspace.assistant" context={[entityId]} /></Host>
+              <Host open={openFromAssistant}><Assistant workspaceId={entityId} /></Host>
             </AssistantPanel>
           )}
         </div>
       </TokenSource>
     </ShellProvider>
+  );
+}
+
+function Assistant({ workspaceId }: { workspaceId: string }) {
+  return (
+    <ChatConfigProvider value={ASSISTANT_CHAT}>
+      <EntityView entityKey="workspace.assistant" context={[workspaceId]} />
+    </ChatConfigProvider>
   );
 }
 

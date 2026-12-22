@@ -5,7 +5,7 @@ import { addressOn, webUrlOf } from './addresses';
 import { FrameChannel, HOST_COMMANDS, PROTOCOL, SETTINGS_NOTIFICATION, type HostSettings } from './bridge';
 import { HOST_KEYS } from './keyboard';
 import { WorkspaceStrategies } from './generated/strategies';
-import { useShell, type WindowEntity, type WorkspaceEntity } from './shared';
+import { ASSISTANT_CHAT, useShell, type WindowEntity, type WorkspaceEntity } from './shared';
 import { useWindowTitle } from './titles';
 import { expiryOf, useTokens, type Token } from './tokens';
 
@@ -52,8 +52,8 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
   const recording = useRef(0);
   const channel = useRef<FrameChannel | null>(null);
   const framedCommands = useRef<string[]>([]);
-  const settings = useRef<HostSettings>({ agent_mirror: agentMirror });
-  settings.current = { agent_mirror: agentMirror };
+  const settings = useRef<HostSettings>({ agent_mirror: agentMirror, chat: ASSISTANT_CHAT });
+  settings.current = { agent_mirror: agentMirror, chat: ASSISTANT_CHAT };
 
   useEffect(() => {
     if (!catalog || !backendId) return undefined;
@@ -144,7 +144,7 @@ export const WindowFrame = memo(function WindowFrame({ windowId, workspaceId, op
 
   useEffect(() => {
     if (!framedCommands.current.includes(SETTINGS_NOTIFICATION)) return;
-    channel.current?.notify(SETTINGS_NOTIFICATION, { agent_mirror: agentMirror } satisfies HostSettings);
+    channel.current?.notify(SETTINGS_NOTIFICATION, { agent_mirror: agentMirror, chat: ASSISTANT_CHAT } satisfies HostSettings);
   }, [agentMirror]);
 
   const previous = useRef(path);

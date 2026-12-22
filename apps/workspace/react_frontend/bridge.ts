@@ -11,6 +11,7 @@ export const SETTINGS_NOTIFICATION = 'gc/notifications/settings';
 /** The workspace's settings every window follows; `settings` in the answer to `gc/initialize`. */
 export interface HostSettings {
   agent_mirror: boolean;
+  chat: { parts: { context: boolean } };
 }
 
 const METHOD_NOT_FOUND = -32601;

@@ -5,6 +5,8 @@ export const WORKSPACE = 'workspace.Workspace';
 export const WINDOW = 'workspace.Window';
 /** The workspace assistant's name, as people say it. */
 export const ASSISTANT_NAME = 'Kai';
+/** How Kai's chat looks, in the panel and in Agents windows: the workspace already says what is open. */
+export const ASSISTANT_CHAT = { parts: { context: false } } as const;
 
 export type WorkspaceEntity = Entity & {
   name: string;

@@ -71,7 +71,7 @@ vi.mock('../shared', () => {
       state.runs.push({ request, settle: () => resolve({}) });
     }),
   };
-  return { useShell: () => shell };
+  return { ASSISTANT_CHAT: { parts: { context: false } }, useShell: () => shell };
 });
 
 vi.mock('../tokens', () => {
@@ -142,6 +142,7 @@ describe('a window following its framed app', () => {
 });
 
 describe('a window passing on the workspace’s settings', () => {
+  const CHAT = { parts: { context: false } };
   const mount = async (commands: string[] | undefined, workspace: any = { entity_id: WORKSPACE }) => {
     state.window = { entity_id: WINDOW, backend_id: 'home000001', path: '/a', title: 'A' };
     state.workspace = workspace;
@@ -159,12 +160,12 @@ describe('a window passing on the workspace’s settings', () => {
 
   it('answers the handshake with the mirror off for a workspace stored before the setting existed', async () => {
     const answer = await mount(['gc/navigate', 'gc/notifications/settings']);
-    expect(answer).toMatchObject({ protocol: 1, token: 't', settings: { agent_mirror: false } });
+    expect(answer).toMatchObject({ protocol: 1, token: 't', settings: { agent_mirror: false, chat: CHAT } });
   });
 
   it('answers the handshake with the mirror on when the workspace has it on', async () => {
     const answer = await mount(['gc/notifications/settings'], { entity_id: WORKSPACE, agent_mirror: true });
-    expect(answer.settings).toEqual({ agent_mirror: true });
+    expect(answer.settings).toEqual({ agent_mirror: true, chat: CHAT });
   });
 
   it('tells an app that listed the notification each time the setting changes', async () => {
@@ -173,7 +174,7 @@ describe('a window passing on the workspace’s settings', () => {
     act(() => setAgentMirror(true));
     act(() => setAgentMirror(false));
 
-    expect(workspaceNotifications()).toEqual([{ agent_mirror: true }, { agent_mirror: false }]);
+    expect(workspaceNotifications()).toEqual([{ agent_mirror: true, chat: CHAT }, { agent_mirror: false, chat: CHAT }]);
   });
 
   it('sends an app that does not read the settings nothing, and still hosts it', async () => {
