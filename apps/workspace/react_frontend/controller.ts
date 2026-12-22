@@ -76,6 +76,10 @@ export function createController({ workspaceId, flow, state, live, history, cont
   // Windows being opened, by address, so a second ask for one joins the first.
   const opening = new Map<string, Promise<string>>();
 
+  let localFocus: string | null = null;
+  let openingCount = 0;
+  let serverFocusTarget: string | null = null;
+
   const entries = (): RectEntry[] => flow.getNodes().map((n) => ({ id: n.id, rect: rectOf(n) }));
   const rectFor = (id: string) => entries().find((e) => e.id === id)?.rect;
   const selectedIds = () => flow.getNodes().filter((n) => n.selected).map((n) => n.id);
@@ -113,7 +117,10 @@ export function createController({ workspaceId, flow, state, live, history, cont
     const top = Math.max(0, ...nodes.map((n) => n.zIndex ?? 0));
     const node = nodes.find((n) => n.id === id);
     if (node && ((node.zIndex ?? 0) < top || nodes.filter((n) => (n.zIndex ?? 0) === top).length > 1)) {
-      run(WorkspaceStrategies.focusWindow(id)).catch(() => undefined);
+      localFocus = id;
+      run(WorkspaceStrategies.focusWindow(id)).catch(() => {
+        if (localFocus === id) localFocus = null;
+      });
     }
   };
 
@@ -268,8 +275,10 @@ export function createController({ workspaceId, flow, state, live, history, cont
     state.set({ ghosts: [...state.get().ghosts, { key, rect, label: title ?? '' }] });
     setTimeout(drop, NODE_WAIT_MS);
     if (!state.get().focusedId) reveal(rect, origin);
+    openingCount++;
     try {
       const opened = await run<{ window_id: string }>(WorkspaceStrategies.openWindow(workspaceId, { address, ...rect }));
+      localFocus = opened.window_id;
       whenNode(opened.window_id, () => {
         drop();
         if (follows && state.get().focusedId === originId) enterFocus(opened.window_id);
@@ -282,6 +291,8 @@ export function createController({ workspaceId, flow, state, live, history, cont
     } catch (error) {
       drop();
       throw error;
+    } finally {
+      openingCount--;
     }
   };
 
@@ -330,6 +341,30 @@ export function createController({ workspaceId, flow, state, live, history, cont
     if (id) goTo(id);
   };
 
+  const focusedFromServer = (id: string) => {
+    if (localFocus === id) {
+      localFocus = null;
+      return;
+    }
+    localFocus = null;
+    if (openingCount > 0) return;
+    serverFocusTarget = id;
+    whenNode(id, () => {
+      if (serverFocusTarget !== id) return;
+      const rect = rectFor(id);
+      if (!rect) return;
+      if (state.get().focusedId) {
+        if (state.get().focusedId !== id) enterFocus(id);
+      } else {
+        if (state.mode === 'navigate') leaveNavigate();
+        select(id);
+        const visible = visibleRect(flow.getViewport(), size());
+        if (!intersects(visible, rect)) centreOn(id);
+        else reveal(rect);
+      }
+    });
+  };
+
   /**
    * The windows on the canvas changed: a focused window that is gone ends
    * focus. `open` is every window that may still be open, those not yet loaded
@@ -352,7 +387,7 @@ export function createController({ workspaceId, flow, state, live, history, cont
 
   return {
     workspaceId, state, live, history, goBack, goForward, entries, select, raise, enterFocus, exitFocus, leaveNavigate, toggleNavigate, move, zoomBy,
-    open, close, closeSelected, moved, windowsChanged,
+    open, close, closeSelected, moved, windowsChanged, focusedFromServer,
     toggleFocus: (id: string) => (state.get().focusedId === id ? exitFocus() : enterFocus(id)),
     openSelected: () => {
       const id = selectedId();

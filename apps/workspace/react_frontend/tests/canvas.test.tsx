@@ -85,6 +85,10 @@ const windowAt = (id: string, fields: object = {}) => ({
   backend_id: 'home000001', path: `/agents/${id}`, x: 0, y: 0, width: 400, height: 300, z: 1, ...fields,
 });
 
+const workspaceAt = (focused_window_id: string | null) => ({
+  entity_id: WORKSPACE, entity_type_id: 'workspace.Workspace', version: ++version, focused_window_id
+});
+
 beforeAll(() => {
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as any;
   globalThis.DOMMatrixReadOnly ??= class { m22 = 1; constructor() {} } as any;
@@ -109,6 +113,7 @@ function Probe() {
 /** Three windows side by side, each at a page of its own, or all at `path`. */
 async function canvasWithThreeWindows(path?: string) {
   const at = path ? { path } : {};
+  kernel.put(workspaceAt(null));
   kernel.put(windowAt('w1', { x: 0, z: 1, ...at }));
   kernel.put(windowAt('w2', { x: 500, z: 2, ...at }));
   kernel.put(windowAt('w3', { x: 1000, z: 3, ...at }));
@@ -369,5 +374,102 @@ describe('going back and forward between windows', () => {
     await act(async () => { document.body.dispatchEvent(inFocus); });
     expect(inFocus.defaultPrevented).toBe(false);
     expect(focusedId()).toBe('w3');
+  });
+});
+  const windowNode = (id: string) => document.querySelector(`[data-window="${id}"]`)!;
+  const canvasMode = () => screen.getByTestId("canvas").getAttribute("data-mode");
+  const focusedId = () => document.querySelector("[data-focused]")?.getAttribute("data-window") ?? null;
+  const focus = (id: string) => act(async () => { fireEvent.doubleClick(windowNode(id).querySelector("[data-testid=\"window-shield\"]")!); });
+  const focusedOn = () => kernel.sent.filter((p) => p.strategy_name === "FocusWindow").map((p) => p.target_entity_id);
+
+describe('server focus updates', () => {
+  it('in focus mode, shifts focus to an existing or newly created window', async () => {
+    await canvasWithThreeWindows();
+    await focus('w1');
+    expect(focusedId()).toBe('w1');
+
+    await act(async () => { kernel.put(workspaceAt('w2')); });
+    expect(focusedId()).toBe('w2');
+    expect(canvasMode()).toBe('focus');
+
+    await act(async () => {
+      kernel.put(workspaceAt('w4'));
+      kernel.put(windowAt('w4', { x: 100, y: 100, z: 3 }));
+    });
+    // Wait for whenNode
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    expect(focusedId()).toBe('w4');
+    expect(canvasMode()).toBe('focus');
+  });
+
+  it('in canvas mode, selects a new off-screen window without entering focus mode', async () => {
+    await canvasWithThreeWindows();
+    expect(canvasMode()).toBe('canvas');
+
+    await act(async () => {
+      kernel.put(workspaceAt('w4'));
+      kernel.put(windowAt('w4', { x: 2000, y: 2000, z: 3 }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+
+    expect(windowNode('w4').closest('.react-flow__node')!.classList.contains('selected')).toBe(true);
+    expect(canvasMode()).toBe('canvas');
+  });
+
+  it('ignores a server focus update that echoes a local click', async () => {
+    await canvasWithThreeWindows();
+    expect(canvasMode()).toBe('canvas');
+
+    await act(async () => { fireEvent.click(windowNode('w1').querySelector('[data-testid="window-shield"]')!); });
+    expect(focusedOn()).toEqual(['w1']);
+
+    await act(async () => { kernel.put(workspaceAt('w1')); });
+    expect(canvasMode()).toBe('canvas');
+  });
+});
+
+describe('server focus updates', () => {
+  it('in focus mode, shifts focus to an existing or newly created window', async () => {
+    await canvasWithThreeWindows();
+    await focus('w1');
+    expect(focusedId()).toBe('w1');
+
+    await act(async () => { kernel.put(workspaceAt('w2')); });
+    expect(focusedId()).toBe('w2');
+    expect(canvasMode()).toBe('focus');
+
+    await act(async () => {
+      kernel.put(workspaceAt('w4'));
+      kernel.put(windowAt('w4', { x: 100, y: 100, z: 3 }));
+    });
+    // Wait for whenNode
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    expect(focusedId()).toBe('w4');
+    expect(canvasMode()).toBe('focus');
+  });
+
+  it('in canvas mode, selects a new off-screen window without entering focus mode', async () => {
+    await canvasWithThreeWindows();
+    expect(canvasMode()).toBe('canvas');
+
+    await act(async () => {
+      kernel.put(workspaceAt('w4'));
+      kernel.put(windowAt('w4', { x: 2000, y: 2000, z: 3 }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+
+    expect(windowNode('w4').closest('.react-flow__node')!.classList.contains('selected')).toBe(true);
+    expect(canvasMode()).toBe('canvas');
+  });
+
+  it('ignores a server focus update that echoes a local click', async () => {
+    await canvasWithThreeWindows();
+    expect(canvasMode()).toBe('canvas');
+
+    await act(async () => { fireEvent.click(windowNode('w1').querySelector('[data-testid="window-shield"]')!); });
+    expect(focusedOn()).toEqual(['w1']);
+
+    await act(async () => { kernel.put(workspaceAt('w1')); });
+    expect(canvasMode()).toBe('canvas');
   });
 });

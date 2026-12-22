@@ -173,6 +173,32 @@ describe('the workspace on a phone', () => {
   });
 });
 
+
+  it('switches to a window focused by the server after picking from the switcher', async () => {
+    put('w1', { z: 1, path: '/tracks/roadmap' });
+    put('w2', { z: 3, path: '/tracks/board' });
+    const view = render(
+      <ShellProvider>
+        <MobileShell workspace={workspace} name={<span>My workspace</span>} settings={null} assistant={null} onSettings={() => {}} />
+      </ShellProvider>
+    );
+
+    // Switch to w1
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Windows, \d+ open$/ })); });
+    await act(async () => { fireEvent.click(within(screen.getByRole('list', { name: 'Open windows' })).getByText('/tracks/roadmap')); });
+    
+    expect(screen.getByTestId('window-titlebar').textContent).toContain('/tracks/roadmap');
+
+    // Server focuses w2
+    const nextWorkspace = { ...workspace, focused_window_id: 'w2' } as unknown as WorkspaceEntity;
+    view.rerender(
+      <ShellProvider>
+        <MobileShell workspace={nextWorkspace} name={<span>My workspace</span>} settings={null} assistant={null} onSettings={() => {}} />
+      </ShellProvider>
+    );
+
+    expect(screen.getByTestId('window-titlebar').textContent).toContain('/tracks/board');
+  });
 describe('Back and Forward on a phone', () => {
   const backButton = () => screen.getByTestId('history-back') as HTMLButtonElement;
   const forwardButton = () => screen.getByTestId('history-forward') as HTMLButtonElement;

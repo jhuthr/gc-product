@@ -9,7 +9,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useEntities, useEntityQuery } from '@graphcore/react-kernel';
+import { useEntities, useEntityQuery, useEntity } from '@graphcore/react-kernel';
 
 import { addressOn } from './addresses';
 import { CanvasState, modeOf, useCanvasState } from './canvasState';
@@ -19,7 +19,7 @@ import { useCanvasKeyboard } from './keyboard';
 import { computeSnap } from './layout';
 import { LiveWindows } from './live';
 import { CanvasBackground, CanvasMarks, ModeIndicator, ZoomControl } from './Overlays';
-import { WINDOW, useShell, type Run, type WindowEntity } from './shared';
+import { WINDOW, useShell, type Run, type WindowEntity, type WorkspaceEntity } from './shared';
 import { WindowNodeView } from './WindowNode';
 
 export { useCanvas } from './controller';
@@ -48,6 +48,24 @@ function SyncWindows({ canvas }: { canvas: CanvasController }) {
   const { ids, loading } = useEntityQuery({ typeIds: [WINDOW], parentId: canvas.workspaceId, all: true });
   const windows = useEntities(ids) as WindowEntity[];
   const versions = useRef(new Map<string, number | undefined>());
+
+  const workspace = useEntity(canvas.workspaceId) as WorkspaceEntity | null;
+  const seenFocusedId = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!workspace) return;
+    const next = workspace.focused_window_id ?? null;
+    if (seenFocusedId.current === undefined) {
+      seenFocusedId.current = next;
+      return;
+    }
+    if (next !== seenFocusedId.current) {
+      seenFocusedId.current = next;
+      if (next !== null) {
+        canvas.focusedFromServer(next);
+      }
+    }
+  }, [workspace, workspace?.focused_window_id, canvas]);
 
   useEffect(() => {
     const shown = windows.filter((w) => w && !w.deleted && !w.forbidden && w.entity_type_id === WINDOW);

@@ -246,6 +246,18 @@ export function MobileShell({ workspace, history: given, name, settings, assista
   // The windows shown in this visit, most recent first: their frames stay loaded.
   const [kept, setKept] = useState<string[]>([]);
 
+  const prevFocused = useRef(workspace.focused_window_id);
+  useEffect(() => {
+    const next = workspace.focused_window_id;
+    if (next !== prevFocused.current) {
+      prevFocused.current = next;
+      if (next) {
+        setChosen(next);
+        setSwitching(false);
+      }
+    }
+  }, [workspace.focused_window_id]);
+
   // The window chosen here; else the workspace's focused one, which is the highest.
   const shown = windows.find((w) => w.entity_id === chosen) ?? windows[0] ?? null;
   const shownId = shown?.entity_id ?? null;
